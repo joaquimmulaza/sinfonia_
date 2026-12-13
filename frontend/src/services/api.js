@@ -5,15 +5,29 @@ const getApiBase = () => (import.meta.env.VITE_API_URL || DEFAULT_API_BASE).repl
 
 const languageName = (language) => (language && language.name) || language;
 
+export const LIMIT_MESSAGE = "Chegaste ao limite de músicas desta hora. Tenta outra vez daqui a pouco.";
+
+// The calls that spend the Gemini and YouTube quota; the Vercel firewall limits them per person.
+const LIMITED_PATH = /^\/api\/(analyze|identify|video|lyrics\/analyze|lyrics\/[^/]+\/(translation|meaning))(\?|$)/;
+
 async function request(path, options = {}) {
     let response;
     try {
         response = await fetch(`${getApiBase()}${path}`, options);
     } catch (error) {
         console.error("Request failed:", error);
-        throw new Error(navigator.onLine === false
-            ? "Estás offline. Liga-te à internet para analisar uma música nova."
+        if (navigator.onLine === false) {
+            throw new Error("Estás offline. Liga-te à internet para analisar uma música nova.");
+        }
+        // The firewall's 429 carries no CORS headers, so the browser reports it as a failed request.
+        throw new Error(LIMITED_PATH.test(path)
+            ? "Não foi possível contactar o servidor. Se analisaste muitas músicas na última hora, chegaste ao limite: tenta outra vez daqui a pouco."
             : "Não foi possível contactar o servidor. Tenta outra vez.");
+    }
+    if (response.status === 429) {
+        const error = new Error(LIMIT_MESSAGE);
+        error.status = 429;
+        throw error;
     }
     if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));

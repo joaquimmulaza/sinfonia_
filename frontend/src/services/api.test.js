@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { analyzeMusic } from './api';
+import { analyzeMusic, getMeaning, searchSongs, LIMIT_MESSAGE } from './api';
 
 const okResponse = () => ({ ok: true, json: async () => ({ lyrics: [] }) });
 
@@ -95,5 +95,28 @@ describe('new endpoints', () => {
         vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
         const { searchSongs } = await import('./api');
         await expect(searchSongs('x y')).rejects.toThrow(/servidor|offline/);
+    });
+});
+
+
+describe('usage limit', () => {
+    afterEach(() => {
+        vi.unstubAllEnvs();
+        vi.unstubAllGlobals();
+    });
+
+    it('turns a 429 into a friendly message', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 429, statusText: 'Too Many Requests', json: async () => { throw new Error('html'); } }));
+        await expect(getMeaning(42, 'Portuguese')).rejects.toThrow(LIMIT_MESSAGE);
+    });
+
+    it('mentions the limit when a limited call is blocked without CORS headers', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+        await expect(getMeaning(42, 'Portuguese')).rejects.toThrow(/chegaste ao limite/i);
+    });
+
+    it('keeps the plain message for calls that are not limited', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+        await expect(searchSongs('queen')).rejects.toThrow('Não foi possível contactar o servidor. Tenta outra vez.');
     });
 });
