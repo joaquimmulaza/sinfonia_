@@ -1,4 +1,10 @@
-const API_URL = "http://localhost:8000/api/analyze";
+const DEFAULT_API_BASE = "http://localhost:8000";
+
+// Read at call time so the base URL can be configured per environment (VITE_API_URL).
+const getApiUrl = () => {
+    const base = (import.meta.env.VITE_API_URL || DEFAULT_API_BASE).replace(/\/+$/, "");
+    return `${base}/api/analyze`;
+};
 
 export const analyzeMusic = async ({ file, language }) => {
     const formData = new FormData();
@@ -7,7 +13,7 @@ export const analyzeMusic = async ({ file, language }) => {
     formData.append("target_language", language.name || language);
 
     try {
-        const response = await fetch(API_URL, {
+        const response = await fetch(getApiUrl(), {
             method: "POST",
             body: formData,
             // Content-Type header is not set manually to allow the browser to set the boundary

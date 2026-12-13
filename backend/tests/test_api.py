@@ -71,3 +71,77 @@ def test_analyze_endpoint_large_file(mock_gemini_response):
         
         assert response.status_code == 413
         assert "File too large" in response.json()["detail"] 
+
+
+# --- CORS ---
+
+def test_cors_allows_vite_alternate_port():
+    response = client.options(
+        "/api/analyze",
+        headers={
+            "Origin": "http://localhost:5175",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert response.headers.get("access-control-allow-origin") == "http://localhost:5175"
+
+
+def test_cors_rejects_unknown_origin():
+    response = client.options(
+        "/api/analyze",
+        headers={
+            "Origin": "https://evil.example.com",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_parse_origins_strips_whitespace_and_trailing_slashes():
+    from app.main import parse_origins
+
+    assert parse_origins(" https://a.com/ ,https://b.com,, ") == [
+        "https://a.com",
+        "https://b.com",
+    ]
+
+
+# --- Temp file extension ---
+
+def _post_file(filename):
+    with patch("app.main.analyze_audio") as mock_analyze:
+        mock_analyze.side_effect = lambda path, lang: (_ for _ in ()).throw(
+            RuntimeError(path)
+        )
+        client.post(
+            "/api/analyze",
+            files={"file": (filename, b"fake", "application/octet-stream")},
+            data={"target_language": "Portuguese"},
+        )
+        return mock_analyze.call_args[0][0]
+
+
+def test_temp_file_keeps_wav_extension():
+    assert _post_file("song.wav").endswith(".wav")
+
+
+def test_temp_file_extension_is_case_insensitive():
+    assert _post_file("SONG.FLAC").endswith(".flac")
+
+
+def test_temp_file_falls_back_to_mp3_for_unknown_extension():
+    assert _post_file("song.exe").endswith(".mp3")
+
+
+# --- Error surface ---
+
+def test_internal_error_does_not_leak_exception_details():
+    with patch("app.main.analyze_audio") as mock_analyze:
+        mock_analyze.side_effect = RuntimeError("secret internal path /srv/key")
+        response = client.post(
+            "/api/analyze",
+            files={"file": ("a.mp3", b"fake", "audio/mpeg")},
+            data={"target_language": "Portuguese"},
+        )
+    assert response.status_code == 500
+    assert "secret" not in response.json()["detail"]

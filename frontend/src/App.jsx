@@ -1,10 +1,12 @@
-import React, { useState } from 'react'
+import React, { Suspense, lazy, useState } from 'react'
 import UploadView from './components/UploadView'
 import LoadingState from './components/LoadingState'
-import KaraokeSession from './components/KaraokeSession'
 import { analyzeMusic } from './services/api'
 import { Button } from '@/components/ui/button'
 import { ArrowLeft, AlertCircle } from 'lucide-react'
+
+// Results UI is only needed after an analysis finishes, so load it on demand.
+const KaraokeSession = lazy(() => import('./components/KaraokeSession'))
 
 function App() {
     const [view, setView] = useState('upload') // upload, loading, results
@@ -87,7 +89,9 @@ function App() {
                                 <h1 className="text-3xl font-bold tracking-tight">{selectedFile?.name.replace(/\.[^/.]+$/, "")}</h1>
                                 <p className="text-muted-foreground">AI Analysis Result</p>
                             </div>
-                            <KaraokeSession data={data} audioFile={selectedFile} />
+                            <Suspense fallback={<LoadingState />}>
+                                <KaraokeSession data={data} audioFile={selectedFile} />
+                            </Suspense>
                         </div>
                     )}
                 </div>

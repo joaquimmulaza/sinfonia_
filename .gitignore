@@ -36,3 +36,8 @@ yarn-error.log*
 *.njsproj
 *.sln
 *.sw?
+
+# Saídas geradas por scripts/testes locais
+test_output.txt
+backend/models.txt
+test_audio.wav
