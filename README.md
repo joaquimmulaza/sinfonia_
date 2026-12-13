@@ -117,7 +117,7 @@ Para o frontend, copie `frontend/.env.example` para `frontend/.env` e ajuste se 
 São dois projetos na Vercel, a partir do mesmo repositório:
 
 1. **Backend**: *Root Directory* = `backend`. A Vercel deteta o FastAPI em `app/main.py`. `backend/vercel.json` dá até 120 s a cada pedido.
-   Variáveis: `GEMINI_API_KEY` (obrigatória), `CORS_ORIGINS` com o endereço do frontend e, para tocar a música, `YOUTUBE_API_KEY`.
+   Variáveis: `GEMINI_API_KEY` (obrigatória; basta permissão para `generateContent`, não é preciso ativar a Files API do Gemini), `CORS_ORIGINS` com o endereço do frontend e, para tocar a música, `YOUTUBE_API_KEY`.
 2. **Frontend**: *Root Directory* = `frontend`. A Vercel deteta o Vite e publica `dist/`.
    Variável: `VITE_API_URL` com o endereço do backend.
 
