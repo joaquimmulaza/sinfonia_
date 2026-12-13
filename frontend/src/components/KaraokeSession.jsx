@@ -74,15 +74,15 @@ export default function KaraokeSession({ data, audioFile }) {
     return (
         <div className="relative flex flex-col h-full">
             <div className="flex flex-wrap items-center gap-2 mb-2 px-4">
-                <div role="tablist" aria-label="Vista" className="inline-flex rounded-lg bg-muted p-1">
+                <div role="tablist" aria-label="Vista" className="inline-flex rounded-full bg-muted p-1">
                     <button type="button" role="tab" aria-selected={mode === 'list'} onClick={() => setMode('list')}
-                        className={`flex items-center gap-1 rounded-md px-3 min-h-[40px] text-sm ${mode === 'list' ? 'bg-background shadow-sm' : 'text-muted-foreground'}`}>
+                        className={`flex items-center gap-1 rounded-full px-4 min-h-[40px] text-sm transition-colors duration-150 ${mode === 'list' ? 'bg-foreground text-background font-medium' : 'text-muted-foreground'}`}>
                         <ListMusic className="w-4 h-4" aria-hidden="true" /> Letra completa
                     </button>
                     <button type="button" role="tab" aria-selected={mode === 'karaoke'} onClick={() => setMode('karaoke')}
                         disabled={!synced}
                         title={synced ? undefined : 'Esta letra não tem tempos, por isso não dá para seguir em karaoke.'}
-                        className={`flex items-center gap-1 rounded-md px-3 min-h-[40px] text-sm disabled:opacity-50 ${mode === 'karaoke' ? 'bg-background shadow-sm' : 'text-muted-foreground'}`}>
+                        className={`flex items-center gap-1 rounded-full px-4 min-h-[40px] text-sm transition-colors duration-150 disabled:opacity-50 ${mode === 'karaoke' ? 'bg-foreground text-background font-medium' : 'text-muted-foreground'}`}>
                         <Mic2 className="w-4 h-4" aria-hidden="true" /> Karaoke
                     </button>
                 </div>

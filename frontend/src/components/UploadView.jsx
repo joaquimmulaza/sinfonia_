@@ -82,7 +82,7 @@ export default function UploadView({ onAnalyze, initialMode = 'search' }) {
     return (
         <form onSubmit={handleSubmit} className="flex flex-col items-center justify-center p-4 sm:p-8 space-y-6 w-full max-w-2xl mx-auto">
             <div className="text-center space-y-2">
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">Que música queres perceber?</h2>
+                <h2 className="text-4xl sm:text-5xl font-semibold tracking-[-0.025em] leading-[1.05]">O que diz esta música, de verdade?</h2>
                 <p className="text-muted-foreground">Letra, tradução e significado, a partir do nome, de um link ou do ficheiro.</p>
             </div>
 
@@ -96,7 +96,7 @@ export default function UploadView({ onAnalyze, initialMode = 'search' }) {
                     requestAnimationFrame(() => document.getElementById(`tab-${next}`)?.focus())
                     return next
                 })
-            }} className="grid grid-cols-3 w-full max-w-md rounded-lg bg-muted p-1">
+            }} className="grid grid-cols-3 w-full max-w-md rounded-full bg-muted p-1">
                 {MODES.map(({ id, label, icon: Icon }) => (
                     <button
                         key={id}
@@ -106,7 +106,7 @@ export default function UploadView({ onAnalyze, initialMode = 'search' }) {
                         tabIndex={mode === id ? 0 : -1}
                         aria-selected={mode === id}
                         onClick={() => setMode(id)}
-                        className={`flex items-center justify-center gap-1.5 sm:gap-2 rounded-md min-h-[44px] text-sm font-medium transition-colors ${mode === id ? 'bg-background shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                        className={`flex items-center justify-center gap-1.5 sm:gap-2 rounded-full min-h-[44px] text-sm font-medium transition-colors duration-150 ${mode === id ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground'}`}
                     >
                         <Icon className="w-4 h-4" aria-hidden="true" />
                         {label}
@@ -124,7 +124,7 @@ export default function UploadView({ onAnalyze, initialMode = 'search' }) {
                         onChange={(e) => setQuery(e.target.value)}
                         placeholder="Ex.: Bohemian Rhapsody Queen"
                         maxLength={200}
-                        className="w-full rounded-md border border-input bg-background px-4 py-3 text-base shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                        className="w-full rounded-voice border border-transparent bg-card px-4 py-3.5 text-base placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                     />
                 </div>
             )}
@@ -140,7 +140,7 @@ export default function UploadView({ onAnalyze, initialMode = 'search' }) {
                         onChange={(e) => setUrl(e.target.value)}
                         placeholder="https://open.spotify.com/track/... ou https://youtu.be/..."
                         maxLength={500}
-                        className="w-full rounded-md border border-input bg-background px-4 py-3 text-base shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                        className="w-full rounded-voice border border-transparent bg-card px-4 py-3.5 text-base placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                     />
                     {url && !LINK_PATTERN.test(url) && (
                         <p className="text-sm text-destructive">Cola um link de uma música do Spotify ou de um vídeo do YouTube.</p>
@@ -150,8 +150,8 @@ export default function UploadView({ onAnalyze, initialMode = 'search' }) {
 
             {mode === 'file' && (
                 <div
-                    className={`w-full p-6 sm:p-10 border-2 border-dashed rounded-xl transition-all duration-300 ease-in-out cursor-pointer flex flex-col items-center justify-center gap-4 group ${isDragging
-                        ? 'border-primary bg-primary/10 scale-[1.02]'
+                    className={`w-full p-6 sm:p-10 border-2 border-dashed rounded-voice transition-colors duration-150 ease-out cursor-pointer flex flex-col items-center justify-center gap-4 group ${isDragging
+                        ? 'border-primary bg-primary/10'
                         : 'border-muted-foreground/25 hover:border-primary/50 hover:bg-muted/50'
                         } ${file ? 'border-primary bg-primary/5' : ''}`}
                     onDragOver={handleDragOver}
@@ -202,14 +202,14 @@ export default function UploadView({ onAnalyze, initialMode = 'search' }) {
                 <span id="language-label" className="text-sm font-medium leading-none">Traduzir para</span>
                 <Listbox value={selectedLanguage} onChange={setSelectedLanguage}>
                     <div className="relative mt-1">
-                        <Listbox.Button aria-labelledby="language-label" className="relative w-full cursor-default rounded-md bg-background py-2 pl-3 pr-10 text-left border border-input shadow-sm focus:outline-none focus:ring-1 focus:ring-ring focus:border-ring sm:text-sm">
+                        <Listbox.Button aria-labelledby="language-label" className="relative w-full cursor-default rounded-full bg-card py-2.5 pl-4 pr-10 text-left border border-transparent focus:outline-none focus:ring-1 focus:ring-ring focus:border-ring sm:text-sm">
                             <span className="block truncate">{selectedLanguage.label}</span>
                             <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2">
                                 <ChevronDown className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                             </span>
                         </Listbox.Button>
                         <Transition as={React.Fragment} leave="transition ease-in duration-100" leaveFrom="opacity-100" leaveTo="opacity-0">
-                            <Listbox.Options className="absolute mt-1 max-h-60 w-full overflow-auto rounded-md bg-popover text-popover-foreground py-1 text-base shadow-lg ring-1 ring-black/5 focus:outline-none sm:text-sm z-50">
+                            <Listbox.Options className="absolute mt-1 max-h-60 w-full overflow-auto rounded-voice bg-popover text-popover-foreground py-1 text-base shadow-lg ring-1 ring-black/5 focus:outline-none sm:text-sm z-50">
                                 {languages.map((language) => (
                                     <Listbox.Option
                                         key={language.id}

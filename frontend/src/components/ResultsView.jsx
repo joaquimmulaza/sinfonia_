@@ -24,7 +24,7 @@ function MeaningCard({ meaning, compact }) {
     const hasMore = Boolean(meaning.context) || (meaning.metaphors || []).length > 0
 
     return (
-        <Card className="bg-card/50 backdrop-blur-sm border-primary/20 shadow-lg">
+        <Card>
             <CardHeader className={compact ? 'p-4 pb-2' : undefined}>
                 <CardTitle className="flex items-center gap-2 text-xl md:text-2xl">
                     <span aria-hidden="true">{meaning.emoji}</span>
@@ -33,17 +33,17 @@ function MeaningCard({ meaning, compact }) {
                 <CardDescription>{meaning.sentiment}</CardDescription>
             </CardHeader>
             <CardContent className={`space-y-4 ${compact ? 'p-4 pt-0' : ''}`}>
-                <p className="text-base md:text-lg font-medium leading-relaxed">"{meaning.summary}"</p>
+                <p className="font-serif italic text-xl md:text-2xl leading-snug">{meaning.summary}</p>
                 {expanded && (
                     <>
                         {meaning.context && (
-                            <div className="bg-muted/50 p-4 rounded-lg text-sm text-muted-foreground italic">{meaning.context}</div>
+                            <div className="bg-background/60 p-4 rounded-voice text-sm text-muted-foreground">{meaning.context}</div>
                         )}
                         {(meaning.metaphors || []).length > 0 && (
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                                 {meaning.metaphors.map((meta, idx) => (
-                                    <div key={idx} className="bg-background/80 p-3 rounded-md border border-border">
-                                        <span className="block font-semibold text-primary mb-1">"{meta.text}"</span>
+                                    <div key={idx} className="bg-background/60 p-3 rounded-voice">
+                                        <span className="block font-semibold text-under mb-1">{meta.text}</span>
                                         <span className="text-sm text-muted-foreground">{meta.explanation}</span>
                                     </div>
                                 ))}
@@ -67,7 +67,7 @@ export default function ResultsView({ data, activeLineIndex = -1, currentTime = 
     const reduceMotion = useReducedMotion()
     const isMobile = useMediaQuery(MOBILE_QUERY)
     // Cap the entrance stagger so long songs don't take seconds to appear.
-    const enterDelay = (idx) => (reduceMotion ? 0 : Math.min(idx, 10) * 0.04)
+    const enterDelay = (idx) => (reduceMotion ? 0 : Math.min(idx, 10) * 0.03)
 
     const lineRefs = useRef([])
     const [layout, setLayoutState] = useState(readLayout)
@@ -95,7 +95,7 @@ export default function ResultsView({ data, activeLineIndex = -1, currentTime = 
                             const isSung = currentTime >= start
                             const isCurrentWord = currentTime >= start && currentTime <= end
                             return (
-                                <span key={wIdx} className={`transition-colors duration-150 ${isCurrentWord ? 'text-primary font-bold' : isSung ? 'text-primary' : ''}`}>
+                                <span key={wIdx} className={`transition-colors duration-150 ${isCurrentWord ? 'text-under font-semibold' : isSung ? 'text-under/80' : ''}`}>
                                     {w.word}
                                 </span>
                             )
@@ -115,7 +115,7 @@ export default function ResultsView({ data, activeLineIndex = -1, currentTime = 
                     <div className="flex flex-wrap gap-2 mt-1">
                         {lineExpressions.map((expr) => (
                             <button key={expr.phrase} type="button" onClick={(e) => { e.stopPropagation(); onOpenExpression(expr, idx) }}
-                                className="min-h-[36px] text-xs rounded-full border border-primary/40 px-3 text-primary hover:bg-primary/10">
+                                className="min-h-[36px] text-xs rounded-full border border-under/40 px-3 text-under hover:bg-under/10">
                                 {expr.phrase}
                             </button>
                         ))}
@@ -136,7 +136,7 @@ export default function ResultsView({ data, activeLineIndex = -1, currentTime = 
         return (
             <button type="button" onClick={(e) => { e.stopPropagation(); onLineTap(idx) }}
                 aria-label={`Seguir a partir de ${line.time}`}
-                className="text-xs text-muted-foreground mb-1 font-mono hover:text-primary">
+                className="text-xs text-muted-foreground mb-1 font-mono tabular-nums hover:text-foreground">
                 {line.time}
             </button>
         )
@@ -144,17 +144,17 @@ export default function ResultsView({ data, activeLineIndex = -1, currentTime = 
 
     return (
         <div className="w-full max-w-6xl mx-auto p-2 sm:p-4 space-y-6 h-full flex flex-col">
-            <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduceMotion ? 0 : 0.5 }}>
+            <motion.div initial={{ opacity: 0, y: reduceMotion ? 0 : 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: [0.23, 1, 0.32, 1] }}>
                 <MeaningCard meaning={meaning} compact={isMobile} />
             </motion.div>
 
             <section aria-labelledby="lyrics-heading" className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 py-2">
                     <h3 id="lyrics-heading" className="font-semibold text-lg">Letra e tradução</h3>
-                    <div role="radiogroup" aria-label="Como mostrar a tradução" className="inline-flex rounded-lg bg-muted p-1">
+                    <div role="radiogroup" aria-label="Como mostrar a tradução" className="inline-flex rounded-full bg-muted p-1">
                         {LAYOUTS.map(({ id, label }) => (
                             <button key={id} type="button" role="radio" aria-checked={layout === id} onClick={() => setLayout(id)}
-                                className={`min-h-[40px] rounded-md px-3 text-sm ${layout === id ? 'bg-background shadow-sm font-medium' : 'text-muted-foreground'}`}>
+                                className={`min-h-[40px] rounded-full px-4 text-sm transition-colors duration-150 ${layout === id ? 'bg-foreground text-background font-medium' : 'text-muted-foreground'}`}>
                                 {label}
                             </button>
                         ))}
@@ -162,7 +162,7 @@ export default function ResultsView({ data, activeLineIndex = -1, currentTime = 
                 </div>
 
                 {layout === 'side' && (
-                    <div className="grid grid-cols-2 gap-3 px-3 text-xs font-medium uppercase tracking-wide text-muted-foreground" aria-hidden="true">
+                    <div className="grid grid-cols-2 gap-3 px-3 text-sm font-medium text-muted-foreground" aria-hidden="true">
                         <span>Original</span>
                         <span>Tradução</span>
                     </div>
@@ -178,23 +178,23 @@ export default function ResultsView({ data, activeLineIndex = -1, currentTime = 
                                 ref={(el) => { lineRefs.current[idx] = el }}
                                 initial={{ opacity: 0, y: 6 }}
                                 animate={{ opacity: 1, y: 0 }}
-                                transition={{ delay: enterDelay(idx) }}
+                                transition={{ delay: enterDelay(idx), duration: 0.25, ease: [0.23, 1, 0.32, 1] }}
                                 aria-current={isActive ? 'true' : undefined}
                                 onClick={onLineTap ? () => onLineTap(idx) : undefined}
-                                className={`rounded-lg px-3 py-2 transition-colors ${onLineTap ? 'cursor-pointer' : ''} ${isActive ? 'bg-primary/10' : 'hover:bg-primary/5'}`}
+                                className={`rounded-voice px-3 py-2 transition-colors duration-150 ${onLineTap ? 'cursor-pointer' : ''} ${isActive ? 'bg-card' : 'hover:bg-card/60'}`}
                             >
                                 {timeLabel(line, idx)}
                                 {layout === 'side' ? (
                                     // Two aligned cards per line, like a bilingual songbook.
                                     <div className="grid grid-cols-2 gap-3 text-sm md:text-base">
-                                        <div className={isActive ? 'text-primary font-medium' : ''}>{renderOriginal(line, idx)}</div>
-                                        <p className={`leading-relaxed ${isActive ? 'text-foreground' : 'text-muted-foreground'}`}>{translated}</p>
+                                        <div className={isActive ? 'text-under font-medium' : ''}>{renderOriginal(line, idx)}</div>
+                                        <p className={`font-serif italic text-lg leading-snug ${isActive ? 'text-tongue' : 'text-tongue/70'}`}>{translated}</p>
                                     </div>
                                 ) : (
                                     <>
-                                        <div className={isActive ? 'text-primary font-medium' : ''}>{renderOriginal(line, idx)}</div>
+                                        <div className={isActive ? 'text-under font-medium' : ''}>{renderOriginal(line, idx)}</div>
                                         {translated && (
-                                            <p className={`mt-1 leading-relaxed text-sm md:text-base ${isActive ? 'text-foreground' : 'text-muted-foreground'}`}>{translated}</p>
+                                            <p className={`mt-0.5 font-serif italic text-lg leading-snug ${isActive ? 'text-tongue' : 'text-tongue/70'}`}>{translated}</p>
                                         )}
                                     </>
                                 )}

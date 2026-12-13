@@ -6,7 +6,18 @@ export default {
     ],
     theme: {
         extend: {
+            fontFamily: {
+                sans: ['"Outfit Variable"', 'Outfit', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+                serif: ['"Instrument Serif"', 'Georgia', 'serif'],
+            },
+            transitionTimingFunction: {
+                out: 'var(--ease-out)',
+                'in-out-strong': 'var(--ease-in-out)',
+                sheet: 'var(--ease-sheet)',
+            },
             colors: {
+                tongue: "hsl(var(--tongue))",
+                under: "hsl(var(--under))",
                 border: "hsl(var(--border))",
                 input: "hsl(var(--input))",
                 ring: "hsl(var(--ring))",
