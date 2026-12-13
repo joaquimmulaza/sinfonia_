@@ -101,6 +101,8 @@ Abra o navegador no endereço exibido (geralmente `http://localhost:5173`) e apr
 | `GEMINI_API_KEY` | `.env` na raiz / ambiente do backend | Chave da Gemini API | — (obrigatória) |
 | `GEMINI_MODEL` | ambiente do backend | Modelo do Gemini | `gemini-3.8-flash` |
 | `GEMINI_TIMEOUT_SECONDS` | ambiente do backend | Tempo máximo de cada chamada ao Gemini | `120` |
+| `GEMINI_THINKING_LEVEL` | ambiente do backend | Quanto o Gemini pensa (`low`, `medium`, `high`) | `low` |
+| `YOUTUBE_API_KEY` | ambiente do backend | Chave da YouTube Data API v3, para tocar a música dentro da app (sem ela, só a letra) | — (opcional) |
 | `CORS_ORIGINS` | ambiente do backend | Origens autorizadas, separadas por vírgula (ex.: `https://sinfonia.vercel.app`) | `localhost`, `:3000`, `:5173`, `:5175` |
 | `LRCLIB_BASE_URL` | ambiente do backend | Endereço do LRCLIB | `https://lrclib.net` |
 | `VITE_API_URL` | `frontend/.env` / ambiente do frontend | URL base do backend (sem `/api/...`) | `http://localhost:8000` |
@@ -115,7 +117,7 @@ Para o frontend, copie `frontend/.env.example` para `frontend/.env` e ajuste se 
 São dois projetos na Vercel, a partir do mesmo repositório:
 
 1. **Backend**: *Root Directory* = `backend`. A Vercel deteta o FastAPI em `app/main.py`. `backend/vercel.json` dá até 120 s a cada pedido.
-   Variáveis: `GEMINI_API_KEY` (obrigatória) e `CORS_ORIGINS` com o endereço do frontend.
+   Variáveis: `GEMINI_API_KEY` (obrigatória), `CORS_ORIGINS` com o endereço do frontend e, para tocar a música, `YOUTUBE_API_KEY`.
 2. **Frontend**: *Root Directory* = `frontend`. A Vercel deteta o Vite e publica `dist/`.
    Variável: `VITE_API_URL` com o endereço do backend.
 

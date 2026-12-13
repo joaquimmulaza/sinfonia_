@@ -11,6 +11,7 @@ vi.mock('../services/api', () => ({
     analyzeLyrics: vi.fn(),
     getLyrics: vi.fn(),
     getTranslation: vi.fn(),
+    getVideo: vi.fn(),
     getMeaning: vi.fn(),
     identifySong: vi.fn(),
     resolveLink: vi.fn(),
@@ -57,6 +58,7 @@ function mockLyricsFlow(result) {
     });
     api.getTranslation.mockResolvedValue({ translation: result.translation });
     api.getMeaning.mockResolvedValue({ meaning: result.meaning, expressions: result.expressions || [] });
+    api.getVideo.mockResolvedValue({ video_id: null });
 }
 
 describe('UploadView', () => {
@@ -190,6 +192,7 @@ describe('App flows', () => {
         await user.click(screen.getByRole('button', { name: /bohemian rhapsody/i }));
         await screen.findByText(/Mama, just killed a man/i);
         expect(document.querySelector('audio')).not.toBeNull();
+        expect(api.getVideo).not.toHaveBeenCalled();
     });
 
     it('file not found: falls back to the full-song analysis', async () => {
@@ -460,5 +463,86 @@ describe('Progressive loading and lyrics-only mode', () => {
         expect(screen.getByRole('link', { name: /ouvir no spotify/i })).toHaveAttribute('href', 'https://open.spotify.com/search/Queen%20Bohemian%20Rhapsody');
         expect(screen.getByRole('link', { name: /ouvir no youtube/i })).toHaveAttribute('href', 'https://www.youtube.com/results?search_query=Queen%20Bohemian%20Rhapsody');
         expect(screen.getByRole('button', { name: /seguir a letra sem som/i })).toBeInTheDocument();
+    });
+});
+
+
+describe('Playing the song from YouTube', () => {
+    let players;
+    beforeEach(() => {
+        players = [];
+        window.YT = {
+            PlayerState: { PLAYING: 1 },
+            Player: vi.fn(function Player(host, options) {
+                this.options = options;
+                this.state = 2;
+                this.time = 0;
+                this.getCurrentTime = () => this.time;
+                this.getPlayerState = () => this.state;
+                this.seekTo = vi.fn((t) => { this.time = t; });
+                this.playVideo = vi.fn(() => { this.state = 1; });
+                this.destroy = vi.fn();
+                players.push(this);
+            }),
+        };
+    });
+    afterEach(() => { delete window.YT; });
+
+    async function searchAndPick(user) {
+        api.searchSongs.mockResolvedValue(CANDIDATES);
+        render(<App />);
+        await user.type(screen.getByLabelText(/nome da música/i), 'queen');
+        await user.click(screen.getByRole('button', { name: /analisar música/i }));
+        await user.click(await screen.findByRole('button', { name: /bohemian rhapsody/i }));
+        await screen.findByText(/Mama, just killed a man/i);
+    }
+
+    it('search: finds the song on YouTube and plays it in the app', async () => {
+        const user = userEvent.setup();
+        mockLyricsFlow(RESULT);
+        api.getVideo.mockResolvedValue({ video_id: 'TOPIC000001' });
+        await searchAndPick(user);
+
+        await waitFor(() => expect(players).toHaveLength(1));
+        expect(api.getVideo).toHaveBeenCalledWith('Bohemian Rhapsody', 'Queen', 354);
+        expect(players[0].options.videoId).toBe('TOPIC000001');
+        expect(screen.queryByText(/só há a letra, sem som/i)).toBeNull();
+    });
+
+    it('link: a YouTube link plays that exact video without searching YouTube', async () => {
+        const user = userEvent.setup();
+        mockLyricsFlow(RESULT);
+        api.resolveLink.mockResolvedValue({ ...CANDIDATES, video_id: 'LINKED00001' });
+        render(<App />);
+        await user.click(screen.getByRole('tab', { name: /link/i }));
+        await user.type(screen.getByLabelText(/link do spotify/i), 'https://youtu.be/LINKED00001');
+        await user.click(screen.getByRole('button', { name: /analisar música/i }));
+        await user.click(await screen.findByRole('button', { name: /bohemian rhapsody/i }));
+
+        await waitFor(() => expect(players).toHaveLength(1));
+        expect(players[0].options.videoId).toBe('LINKED00001');
+        expect(api.getVideo).not.toHaveBeenCalled();
+    });
+
+    it('no video found: keeps the lyrics-only mode with the listen links', async () => {
+        const user = userEvent.setup();
+        mockLyricsFlow(RESULT);
+        await searchAndPick(user);
+
+        await waitFor(() => expect(screen.getByText(/só há a letra, sem som/i)).toBeInTheDocument());
+        expect(players).toHaveLength(0);
+    });
+
+    it('tapping a line while the video is paused jumps the video there and plays', async () => {
+        const user = userEvent.setup();
+        mockLyricsFlow(RESULT);
+        api.getVideo.mockResolvedValue({ video_id: 'TOPIC000001' });
+        await searchAndPick(user);
+        await waitFor(() => expect(players).toHaveLength(1));
+
+        await user.click(screen.getByRole('tab', { name: /karaoke/i }));
+        await user.click(screen.getByRole('button', { name: /toca aqui quando começar/i }));
+        expect(players[0].seekTo).toHaveBeenCalledWith(5, true);
+        expect(players[0].playVideo).toHaveBeenCalled();
     });
 });

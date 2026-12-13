@@ -62,3 +62,10 @@ export const getTranslation = (trackId, language) =>
 
 export const getMeaning = (trackId, language) =>
     request(`/api/lyrics/${encodeURIComponent(trackId)}/meaning?lang=${encodeURIComponent(languageName(language))}`);
+
+// The song on YouTube (its audio upload first) to play inside the app; { video_id: null } when there is none.
+export const getVideo = (title, artist, duration) => {
+    const params = new URLSearchParams({ title: title || "", artist: artist || "" });
+    if (duration > 0) params.set("duration", String(Math.round(duration)));
+    return request(`/api/video?${params}`);
+};

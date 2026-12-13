@@ -4,7 +4,7 @@ import LoadingState from './components/LoadingState'
 import CandidateList from './components/CandidateList'
 import RecentList from './components/RecentList'
 import InstallButton from './components/InstallButton'
-import { analyzeMusic, getLyrics, getMeaning, getTranslation, identifySong, resolveLink, searchSongs } from './services/api'
+import { analyzeMusic, getLyrics, getMeaning, getTranslation, getVideo, identifySong, resolveLink, searchSongs } from './services/api'
 import { makeClip } from './lib/audioClip'
 import { saveAnalysis, listAnalyses, getAnalysis, removeAnalysis } from './lib/history'
 import { useOnlineStatus } from './lib/useOnlineStatus'
@@ -153,6 +153,18 @@ function App() {
         }
     }
 
+    // The song on YouTube to play in the app. A pasted YouTube link keeps its own video.
+    const loadVideo = async (title, artist, duration, pick) => {
+        let videoId = null
+        try {
+            videoId = (await getVideo(title, artist, duration))?.video_id || null
+        } catch (err) {
+            console.warn('No YouTube video for this song', err)
+        }
+        if (pick !== pickRef.current) return
+        setData((prev) => (prev ? { ...prev, videoId } : prev))
+    }
+
     const handlePick = async (track) => {
         const pick = ++pickRef.current
         const language = request.language
@@ -166,10 +178,16 @@ function App() {
             return
         }
         if (pick !== pickRef.current) return
-        // Show the lyrics right away; translation and meaning fill in as they arrive.
+        const title = lyrics.title || track.title
+        const artist = lyrics.artist || track.artist || ''
+        const fromFile = request?.mode === 'file'
+        const linkedVideo = request?.mode === 'link' ? candidates?.video_id || null : null
+        // Show the lyrics right away; translation, meaning and the song's audio fill in as they arrive.
         setData({
-            title: lyrics.title || track.title,
-            artist: lyrics.artist || track.artist || '',
+            title,
+            artist,
+            // undefined while looking on YouTube, null when there is nothing to play there.
+            videoId: fromFile ? null : linkedVideo || undefined,
             synced: lyrics.synced,
             source: 'lrclib',
             lyrics: lyrics.lyrics,
@@ -184,15 +202,18 @@ function App() {
         setView('results')
         loadPart('translation', track.id, language, pick)
         loadPart('meaning', track.id, language, pick)
+        if (!fromFile && !linkedVideo) loadVideo(title, artist, track.duration, pick)
     }
 
     const handleOpenRecent = (id) => {
         const entry = getAnalysis(id)
         if (!entry) return
+        const pick = ++pickRef.current
         setRequest({ mode: 'recent', language: entry.language, file: null })
         setData({ ...entry.data, title: entry.title, artist: entry.artist })
         setError(null)
         setView('results')
+        if (entry.data?.source === 'lrclib' && entry.data?.videoId === undefined) loadVideo(entry.title, entry.artist, undefined, pick)
     }
 
     const handleRemoveRecent = (id) => {

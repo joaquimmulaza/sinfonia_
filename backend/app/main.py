@@ -18,8 +18,9 @@ from app.models import (
     LyricsResponse,
     MeaningResponse,
     TranslationResponse,
+    VideoResponse,
 )
-from app.services import links, lrclib
+from app.services import links, lrclib, youtube
 from app.services.gemini_service import (
     SUPPORTED_LANGUAGES,
     UnsupportedLanguageError,
@@ -157,7 +158,8 @@ async def resolve_link_endpoint(body: LinkRequest):
         raise HTTPException(status_code=422, detail="Could not read the song from that link.")
     query = links.build_query(link, title, author)
     candidates = await search_or_502(query)
-    return CandidatesResponse(query=query, candidates=candidates)
+    video_id = link.item_id if link.provider == "youtube" else None
+    return CandidatesResponse(query=query, candidates=candidates, video_id=video_id)
 
 
 @app.post("/api/identify", response_model=CandidatesResponse)
@@ -255,6 +257,23 @@ async def analyze_lyrics_endpoint(body: LyricsAnalysisRequest):
     )
 
 
+@app.get("/api/video", response_model=VideoResponse)
+async def video_endpoint(
+    response: Response,
+    title: str = Query(..., min_length=1, max_length=200),
+    artist: str = Query("", max_length=200),
+    duration: float | None = Query(None, ge=0, le=3600),
+):
+    """The song on YouTube to play in the app (its audio upload first), or null when none is found or no key is set."""
+    try:
+        video_id = await youtube.find_video(title, artist, duration)
+    except youtube.VideoServiceError:
+        return VideoResponse(video_id=None)
+    if video_id:
+        response.headers["Cache-Control"] = ANALYSIS_CACHE_HEADER
+    return VideoResponse(video_id=video_id)
+
+
 @app.get("/")
 def read_root():
     return {"message": "Sinfonia API is running"}
@@ -266,5 +285,6 @@ def health():
     return {
         "status": "ok",
         "gemini_key_configured": bool(os.getenv("GEMINI_API_KEY")),
+        "youtube_key_configured": youtube.is_configured(),
         "model": get_model_id(),
     }
