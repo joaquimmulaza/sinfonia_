@@ -1,6 +1,6 @@
 // Sinfonia service worker: keeps the app shell available offline.
 // API calls go to another origin and are never cached here.
-const VERSION = 'v1'
+const VERSION = 'v2'
 const SHELL_CACHE = `sinfonia-shell-${VERSION}`
 const ASSET_CACHE = `sinfonia-assets-${VERSION}`
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png']

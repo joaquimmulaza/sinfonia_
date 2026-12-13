@@ -14,7 +14,7 @@ export default function RecentList({ items, onOpen, onRemove }) {
                         <button
                             type="button"
                             onClick={() => onOpen(item.id)}
-                            className="flex-1 min-h-[44px] text-left rounded-md px-3 py-2 hover:bg-muted transition-colors truncate"
+                            className="flex-1 min-h-[44px] text-left rounded-voice px-3 py-2 hover:bg-card transition-colors duration-150 truncate"
                         >
                             <span className="font-medium">{item.title}</span>
                             {item.artist && <span className="text-muted-foreground"> · {item.artist}</span>}
@@ -24,7 +24,7 @@ export default function RecentList({ items, onOpen, onRemove }) {
                             type="button"
                             onClick={() => onRemove(item.id)}
                             aria-label={`Apagar ${item.title}`}
-                            className="h-11 w-11 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted"
+                            className="h-11 w-11 flex items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-card"
                         >
                             <X className="w-4 h-4" aria-hidden="true" />
                         </button>

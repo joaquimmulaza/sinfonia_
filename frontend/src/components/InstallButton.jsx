@@ -21,7 +21,7 @@ export default function InstallButton() {
                 <Download className="w-4 h-4" aria-hidden="true" /> Instalar
             </Button>
             {hintOpen && (
-                <div role="note" className="absolute right-0 mt-2 w-64 rounded-md border bg-popover p-3 text-sm shadow-lg z-50">
+                <div role="note" className="absolute right-0 mt-2 w-64 rounded-[1.5rem_0.375rem_1.5rem_1.5rem] bg-popover p-4 text-sm z-50">
                     No iPhone, toca em <Share className="inline w-4 h-4 align-text-bottom" aria-label="Partilhar" /> e depois em “Adicionar ao ecrã principal”.
                 </div>
             )}

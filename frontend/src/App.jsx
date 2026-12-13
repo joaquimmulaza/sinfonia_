@@ -10,6 +10,7 @@ import { saveAnalysis, listAnalyses, getAnalysis, removeAnalysis } from './lib/h
 import { useOnlineStatus } from './lib/useOnlineStatus'
 import { Button } from '@/components/ui/button'
 import { ArrowLeft, AlertCircle, WifiOff } from 'lucide-react'
+import { Wordmark } from './components/brand/Encontro'
 
 // Results UI is only needed after an analysis finishes, so load it on demand.
 const KaraokeSession = lazy(() => import('./components/KaraokeSession'))
@@ -230,13 +231,11 @@ function App() {
     }
 
     return (
-        <div className="min-h-screen bg-background text-foreground flex flex-col font-sans transition-colors duration-300">
+        <div className="min-h-screen bg-background text-foreground flex flex-col font-sans">
             {/* Header */}
             <header className="border-b border-border/40 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 pt-[env(safe-area-inset-top)]">
                 <div className="container flex h-14 max-w-screen-2xl items-center justify-between px-4 md:px-8">
-                    <div className="flex items-center gap-2 font-bold text-xl tracking-tighter">
-                        <span className="text-primary text-2xl">♪</span> Sinfonia
-                    </div>
+                    <Wordmark />
                     <div className="flex items-center gap-2">
                         {view === 'results' && (
                             <Button variant="ghost" size="sm" onClick={handleReset} className="gap-2 h-10">
@@ -258,16 +257,11 @@ function App() {
 
             {/* Main Content */}
             <main className="flex-1 flex flex-col relative overflow-hidden">
-                <div className="absolute inset-0 z-[-1] pointer-events-none">
-                    <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] rounded-full bg-primary/5 blur-3xl opacity-50" />
-                    <div className="absolute bottom-[-10%] right-[-10%] w-[500px] h-[500px] rounded-full bg-secondary/20 blur-3xl opacity-50" />
-                </div>
-
                 <div className="container max-w-screen-2xl py-4 sm:py-6 flex-1 flex flex-col px-3 sm:px-4 md:px-8">
                     {view === 'input' && (
-                        <div className="flex-1 flex flex-col items-center justify-center gap-6 animate-in fade-in zoom-in duration-500 w-full">
+                        <div className="flex-1 flex flex-col items-center justify-center gap-6 w-full">
                             {error && (
-                                <div role="alert" className="bg-destructive/10 text-destructive border border-destructive/20 w-full max-w-md p-4 rounded-xl flex items-start gap-3 shadow-sm animate-in fade-in slide-in-from-top-4">
+                                <div role="alert" className="bg-destructive/10 text-destructive w-full max-w-md p-4 rounded-reply flex items-start gap-3">
                                     <AlertCircle className="w-5 h-5 mt-0.5 shrink-0" />
                                     <div className="flex flex-col gap-1">
                                         <h4 className="font-semibold text-sm">Não foi possível analisar</h4>
@@ -281,7 +275,7 @@ function App() {
                     )}
 
                     {view === 'loading' && (
-                        <div className="flex-1 flex items-center justify-center animate-in fade-in duration-500">
+                        <div className="flex-1 flex items-center justify-center">
                             <LoadingState messages={loadingMessages} />
                         </div>
                     )}
@@ -297,9 +291,9 @@ function App() {
                     )}
 
                     {view === 'results' && data && (
-                        <div className="flex-1 animate-in slide-in-from-bottom-4 duration-700 h-full flex flex-col">
+                        <div className="flex-1 h-full flex flex-col">
                             <div className="mb-6">
-                                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight break-words">{data.title}</h1>
+                                <h1 className="text-3xl sm:text-4xl font-semibold tracking-[-0.02em] leading-[1.05] break-words">{data.title}</h1>
                                 <p className="text-muted-foreground">
                                     {data.artist ? `${data.artist} · ` : ''}
                                     {data.source === 'lrclib' ? 'Letra do LRCLIB, tradução e significado por IA' : 'Letra transcrita, tradução e significado por IA'}

@@ -6,7 +6,20 @@ export default {
     ],
     theme: {
         extend: {
+            fontFamily: {
+                // Brand fonts cover Latin. Other scripts fall back to Noto (built into Android) or Apple's
+                // system fonts, never to a random face: Cyrillic/Greek, Arabic, Hebrew, Devanagari, Korean, Japanese, Chinese.
+                sans: ['"Outfit Variable"', 'Outfit', '"Noto Sans"', '"Noto Sans Arabic"', '"Geeza Pro"', '"Noto Sans Hebrew"', '"Noto Sans Devanagari"', '"Noto Sans KR"', '"Apple SD Gothic Neo"', '"Noto Sans JP"', '"Hiragino Sans"', '"Noto Sans SC"', '"PingFang SC"', 'system-ui', 'sans-serif'],
+                serif: ['"Instrument Serif"', '"Noto Serif"', '"Noto Naskh Arabic"', '"Noto Serif Hebrew"', '"Noto Serif KR"', '"Noto Serif JP"', '"Hiragino Mincho ProN"', '"Noto Serif SC"', '"Songti SC"', 'Georgia', 'serif'],
+            },
+            transitionTimingFunction: {
+                out: 'var(--ease-out)',
+                'in-out-strong': 'var(--ease-in-out)',
+                sheet: 'var(--ease-sheet)',
+            },
             colors: {
+                tongue: "hsl(var(--tongue))",
+                under: "hsl(var(--under))",
                 border: "hsl(var(--border))",
                 input: "hsl(var(--input))",
                 ring: "hsl(var(--ring))",
