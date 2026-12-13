@@ -12,7 +12,7 @@ const formatClock = (seconds) => {
 // controls are hidden and Sinfonia's play, pause and seek drive the player; the player itself stays
 // visible, uncovered and at least 200 px high, as YouTube's terms ask. Reports its time like an
 // <audio> element and gives the parent seek/play/playing through controllerRef.
-export default function YouTubePlayer({ videoId, onTimeUpdate, onError, controllerRef }) {
+export default function YouTubePlayer({ videoId, title, artist, onTimeUpdate, onError, controllerRef, children }) {
     const hostRef = useRef(null)
     const playerRef = useRef(null)
     const [playing, setPlaying] = useState(false)
@@ -93,21 +93,33 @@ export default function YouTubePlayer({ videoId, onTimeUpdate, onError, controll
         callbacks.current.onTimeUpdate?.(seconds)
     }
 
+    // A compact dock: the official player at its smallest allowed size (200 x 200) on one side,
+    // Sinfonia's controls on the other, so the lyrics keep most of the screen.
     return (
-        <div className="flex w-full max-w-[356px] flex-col items-center gap-2">
-            <div className="h-[200px] w-full min-w-[200px] overflow-hidden rounded-md bg-black">
+        <div className="flex w-full items-stretch gap-3">
+            <div className="h-[200px] w-[200px] shrink-0 overflow-hidden rounded-[calc(var(--radius)*0.6)] bg-black">
                 <div ref={hostRef} title="A música no YouTube" className="h-full w-full" />
             </div>
-            <div className="flex w-full items-center gap-2">
-                <Button type="button" onClick={toggle} disabled={!ready} className="h-11 w-11 shrink-0 rounded-full p-0"
-                    aria-label={playing ? 'Pausa' : 'Tocar a música'}>
-                    {playing ? <Pause className="h-4 w-4" aria-hidden="true" /> : <Play className="h-4 w-4" aria-hidden="true" />}
-                </Button>
-                <span className="w-10 text-right font-mono text-xs tabular-nums text-muted-foreground">{formatClock(time)}</span>
+            <div className="flex min-w-0 flex-1 flex-col justify-between gap-2 py-1">
+                {(title || artist) && (
+                    <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold">{title}</p>
+                        <p className="truncate text-xs text-muted-foreground">{artist}</p>
+                    </div>
+                )}
+                <div className="flex items-center gap-2">
+                    <Button type="button" onClick={toggle} disabled={!ready} className="h-11 w-11 shrink-0 rounded-full p-0"
+                        aria-label={playing ? 'Pausa' : 'Tocar a música'}>
+                        {playing ? <Pause className="h-4 w-4" aria-hidden="true" /> : <Play className="h-4 w-4" aria-hidden="true" />}
+                    </Button>
+                    <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                        {formatClock(time)} / {formatClock(duration)}
+                    </span>
+                </div>
                 <input type="range" min="0" max={Math.max(1, Math.round(duration))} step="1" value={Math.min(Math.round(time), Math.round(duration) || 0)}
                     onChange={seek} disabled={!ready || !duration} aria-label="Posição na música"
-                    className="h-11 flex-1 accent-primary" />
-                <span className="w-10 font-mono text-xs tabular-nums text-muted-foreground">{formatClock(duration)}</span>
+                    className="h-6 w-full accent-primary" />
+                {children}
             </div>
         </div>
     )

@@ -123,7 +123,7 @@ export default function KaraokeSession({ data, audioFile }) {
                 )}
             </div>
 
-            <div className={`flex-1 overflow-hidden ${hasVideo ? 'pb-[22rem]' : showClock ? 'pb-56 sm:pb-44' : audioSrc ? 'pb-24' : ''}`}>
+            <div className={`flex-1 overflow-hidden ${hasVideo ? 'pb-72' : showClock ? 'pb-56 sm:pb-44' : audioSrc ? 'pb-24' : ''}`}>
                 {mode === 'karaoke' && synced ? (
                     <div className="max-w-3xl mx-auto">
                         <KaraokeMode
@@ -153,15 +153,20 @@ export default function KaraokeSession({ data, audioFile }) {
             {audioSrc && <AudioPlayer src={audioSrc} onTimeUpdate={handleTimeUpdate} audioRef={audioRef} />}
 
             {hasVideo && (
-                <div className="fixed bottom-0 left-0 right-0 bg-background/90 backdrop-blur-md border-t border-border px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] z-50">
-                    <div className="container max-w-screen-2xl mx-auto flex flex-col items-center gap-2">
-                        <YouTubePlayer videoId={videoId} onTimeUpdate={handleVideoTime} onError={handleVideoError} controllerRef={videoRef} />
+                <div className="fixed bottom-0 left-0 right-0 z-50 border-t border-border bg-background/95 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md">
+                    <div className="mx-auto max-w-2xl">
+                        <YouTubePlayer videoId={videoId} title={data?.title} artist={data?.artist}
+                            onTimeUpdate={handleVideoTime} onError={handleVideoError} controllerRef={videoRef}>
+                            {synced && (
+                                <div className="flex items-center gap-1">
+                                    <Button type="button" variant="outline" className="h-9 px-2 text-xs" onClick={() => setVideoOffset((o) => o + 0.5)} aria-label="Atrasar a letra meio segundo">−0,5 s</Button>
+                                    <Button type="button" variant="outline" className="h-9 px-2 text-xs" onClick={() => setVideoOffset((o) => o - 0.5)} aria-label="Adiantar a letra meio segundo">+0,5 s</Button>
+                                    <span className="sr-only">Letra fora de tempo? Toca na linha quando ela começar.</span>
+                                </div>
+                            )}
+                        </YouTubePlayer>
                         {synced && (
-                            <div className="flex flex-wrap items-center justify-center gap-2">
-                                <Button type="button" variant="outline" className="h-10 px-3" onClick={() => setVideoOffset((o) => o + 0.5)} aria-label="Atrasar a letra meio segundo">−0,5 s</Button>
-                                <span className="text-xs text-muted-foreground text-center max-w-[14rem]">Letra fora de tempo? Toca na linha quando ela começar.</span>
-                                <Button type="button" variant="outline" className="h-10 px-3" onClick={() => setVideoOffset((o) => o - 0.5)} aria-label="Adiantar a letra meio segundo">+0,5 s</Button>
-                            </div>
+                            <p className="mt-1 text-center text-[11px] text-muted-foreground" aria-hidden="true">Letra fora de tempo? Toca na linha quando ela começar.</p>
                         )}
                     </div>
                 </div>
