@@ -22,6 +22,25 @@ const LYRICS_MESSAGES = ['A buscar a letra...', 'A traduzir a letra...', 'A expl
 
 const stripExtension = (name = '') => name.replace(/\.[^/.]+$/, '')
 
+// The API answers in English; show the user the Portuguese version of the messages they can meet.
+const ERROR_TEXT = [
+    [/lyrics service is not responding/i, 'O serviço de letras não está a responder. Tenta outra vez daqui a pouco.'],
+    [/took too long/i, 'A análise demorou demasiado. Tenta outra vez.'],
+    [/unsupported language/i, 'Esse idioma não está disponível.'],
+    [/spotify track link or a youtube video link/i, 'Cola um link de uma música do Spotify ou de um vídeo do YouTube.'],
+    [/could not read the song from that link/i, 'Não consegui ler a música desse link.'],
+    [/instrumental/i, 'Esta música é instrumental, por isso não tem letra.'],
+    [/no lyrics found|song not found/i, 'Não encontrei a letra desta música.'],
+    [/too large/i, 'O ficheiro é demasiado grande.'],
+    [/failed to (analyze|recognise)/i, 'Não foi possível analisar a música. Tenta outra vez.'],
+]
+
+const toPortuguese = (message) => {
+    if (!message) return message
+    const match = ERROR_TEXT.find(([pattern]) => pattern.test(message))
+    return match ? match[1] : message
+}
+
 function App() {
     const [view, setView] = useState('input') // input, loading, candidates, results
     const [loadingMessages, setLoadingMessages] = useState(FINDING_MESSAGES)
@@ -43,7 +62,7 @@ function App() {
 
     const fail = (err, fallbackMessage) => {
         console.error(err)
-        setError(err?.message || fallbackMessage)
+        setError(toPortuguese(err?.message) || fallbackMessage)
         setView('input')
     }
 

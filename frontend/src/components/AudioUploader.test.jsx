@@ -17,8 +17,8 @@ vi.mock('../services/api', () => ({
 vi.mock('../lib/audioClip', () => ({ makeClip: vi.fn() }));
 
 // Mock matchMedia for Headless UI
-window.matchMedia = window.matchMedia || function () {
-    return { matches: false, addListener() { }, removeListener() { } };
+window.matchMedia = function () {
+    return { matches: false, addListener() { }, removeListener() { }, addEventListener() { }, removeEventListener() { } };
 };
 window.URL.createObjectURL = vi.fn().mockReturnValue('blob:mock-url');
 window.URL.revokeObjectURL = vi.fn();
@@ -59,7 +59,7 @@ describe('UploadView', () => {
         await user.type(screen.getByLabelText(/nome da música/i), 'queen bohemian');
         await user.click(button);
 
-        expect(onAnalyze).toHaveBeenCalledWith({ mode: 'search', query: 'queen bohemian', language: { id: 'pt', name: 'Portuguese' } });
+        expect(onAnalyze).toHaveBeenCalledWith({ mode: 'search', query: 'queen bohemian', language: expect.objectContaining({ id: 'pt', name: 'Portuguese' }) });
     });
 
     it('accepts Spotify and YouTube links only', async () => {
@@ -91,16 +91,32 @@ describe('UploadView', () => {
         expect(onAnalyze).toHaveBeenCalledWith(expect.objectContaining({ mode: 'file', file }));
     });
 
-    it('rejects invalid file types', () => {
-        const alertMock = vi.spyOn(window, 'alert').mockImplementation(() => { });
+    it('rejects invalid file types with an inline message', () => {
         render(<UploadView onAnalyze={vi.fn()} initialMode="file" />);
 
         const file = new File(['dummy content'], 'test.txt', { type: 'text/plain' });
         fireEvent.change(document.getElementById('file-upload'), { target: { files: [file] } });
 
-        expect(alertMock).toHaveBeenCalledWith('Please upload a valid audio file (.mp3, .wav)');
+        expect(screen.getByRole('alert')).toHaveTextContent(/não é de áudio/i);
         expect(screen.getByRole('button', { name: /analisar música/i })).toBeDisabled();
-        alertMock.mockRestore();
+    });
+
+    it('opens the file picker from the keyboard and moves between tabs with arrows', async () => {
+        const user = userEvent.setup();
+        render(<UploadView onAnalyze={vi.fn()} />);
+
+        screen.getByRole('tab', { name: /pesquisar/i }).focus();
+        await user.keyboard('{ArrowRight}');
+        expect(screen.getByRole('tab', { name: /link/i })).toHaveAttribute('aria-selected', 'true');
+        await user.keyboard('{ArrowLeft}{ArrowLeft}');
+        expect(screen.getByRole('tab', { name: /ficheiro/i })).toHaveAttribute('aria-selected', 'true');
+
+        const input = document.getElementById('file-upload');
+        const clickSpy = vi.spyOn(input, 'click');
+        await new Promise((resolve) => requestAnimationFrame(resolve)); // let the tab focus move first
+        screen.getByRole('button', { name: /escolher um ficheiro/i }).focus();
+        await user.keyboard('{Enter}');
+        expect(clickSpy).toHaveBeenCalled();
     });
 });
 
@@ -122,7 +138,7 @@ describe('App flows', () => {
             expect(screen.getByText(/A profound song about regret/i)).toBeInTheDocument();
         }, { timeout: 3000 });
         expect(api.searchSongs).toHaveBeenCalledWith('queen bohemian');
-        expect(api.analyzeLyrics).toHaveBeenCalledWith({ trackId: 42, language: { id: 'pt', name: 'Portuguese' } });
+        expect(api.analyzeLyrics).toHaveBeenCalledWith({ trackId: 42, language: expect.objectContaining({ id: 'pt', name: 'Portuguese' }) });
         // No audio file: no player is shown.
         expect(document.querySelector('audio')).toBeNull();
     });
@@ -176,7 +192,7 @@ describe('App flows', () => {
 
         await user.click(await screen.findByRole('button', { name: /ouvir a música toda/i }));
         expect(await screen.findByRole('heading', { name: 'minha musica' })).toBeInTheDocument();
-        expect(api.analyzeMusic).toHaveBeenCalledWith({ file, language: { id: 'pt', name: 'Portuguese' } });
+        expect(api.analyzeMusic).toHaveBeenCalledWith({ file, language: expect.objectContaining({ id: 'pt', name: 'Portuguese' }) });
     });
 
     it('saves results and reopens them from the recent list', async () => {
@@ -204,7 +220,7 @@ describe('App flows', () => {
         await user.type(screen.getByLabelText(/nome da música/i), 'queen');
         await user.click(screen.getByRole('button', { name: /analisar música/i }));
 
-        expect(await screen.findByRole('alert')).toHaveTextContent(/lyrics service is not responding/i);
+        expect(await screen.findByRole('alert')).toHaveTextContent(/serviço de letras não está a responder/i);
     });
 });
 

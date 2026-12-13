@@ -52,7 +52,7 @@ export default function KaraokeSession({ data, audioFile }) {
     }, [])
     const handleCloseExpression = useCallback(() => setOpenExpression(null), [])
 
-    if (audioFile && !audioSrc) return <div>Loading Audio...</div>
+    if (audioFile && !audioSrc) return <div role="status" className="p-4 text-muted-foreground">A preparar o áudio...</div>
 
     const showClock = !hasAudio && synced
 

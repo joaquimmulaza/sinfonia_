@@ -3,14 +3,15 @@ import { Upload, Music, Check, Search, Link2, ChevronDown } from 'lucide-react'
 import { Listbox, Transition } from '@headlessui/react'
 import { Button } from '@/components/ui/button'
 
+// name is what the API expects; label is what the user reads.
 export const languages = [
-    { id: 'en', name: 'English' },
-    { id: 'pt', name: 'Portuguese' },
-    { id: 'es', name: 'Spanish' },
-    { id: 'fr', name: 'French' },
-    { id: 'de', name: 'German' },
-    { id: 'it', name: 'Italian' },
-    { id: 'ja', name: 'Japanese' },
+    { id: 'en', name: 'English', label: 'Inglês' },
+    { id: 'pt', name: 'Portuguese', label: 'Português' },
+    { id: 'es', name: 'Spanish', label: 'Espanhol' },
+    { id: 'fr', name: 'French', label: 'Francês' },
+    { id: 'de', name: 'German', label: 'Alemão' },
+    { id: 'it', name: 'Italian', label: 'Italiano' },
+    { id: 'ja', name: 'Japanese', label: 'Japonês' },
 ]
 
 const MODES = [
@@ -33,12 +34,15 @@ export default function UploadView({ onAnalyze, initialMode = 'search' }) {
     const [file, setFile] = useState(null)
     const [query, setQuery] = useState('')
     const [url, setUrl] = useState('')
+    const [fileError, setFileError] = useState('')
 
     const validateAndSetFile = (candidate) => {
         if (isAudioFile(candidate)) {
             setFile(candidate)
+            setFileError('')
         } else {
-            alert('Please upload a valid audio file (.mp3, .wav)')
+            setFile(null)
+            setFileError('Este ficheiro não é de áudio. Escolhe um MP3, WAV, M4A ou parecido.')
         }
     }
 
@@ -82,12 +86,24 @@ export default function UploadView({ onAnalyze, initialMode = 'search' }) {
                 <p className="text-muted-foreground">Letra, tradução e significado, a partir do nome, de um link ou do ficheiro.</p>
             </div>
 
-            <div role="tablist" aria-label="Como escolher a música" className="grid grid-cols-3 w-full max-w-md rounded-lg bg-muted p-1">
+            <div role="tablist" aria-label="Como escolher a música" onKeyDown={(e) => {
+                const order = MODES.map((m) => m.id)
+                const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+                if (!step) return
+                e.preventDefault()
+                setMode((current) => {
+                    const next = order[(order.indexOf(current) + step + order.length) % order.length]
+                    requestAnimationFrame(() => document.getElementById(`tab-${next}`)?.focus())
+                    return next
+                })
+            }} className="grid grid-cols-3 w-full max-w-md rounded-lg bg-muted p-1">
                 {MODES.map(({ id, label, icon: Icon }) => (
                     <button
                         key={id}
                         type="button"
                         role="tab"
+                        id={`tab-${id}`}
+                        tabIndex={mode === id ? 0 : -1}
                         aria-selected={mode === id}
                         onClick={() => setMode(id)}
                         className={`flex items-center justify-center gap-2 rounded-md py-2 text-sm font-medium transition-colors ${mode === id ? 'bg-background shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
@@ -104,7 +120,6 @@ export default function UploadView({ onAnalyze, initialMode = 'search' }) {
                     <input
                         id="song-search"
                         type="search"
-                        autoFocus
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                         placeholder="Ex.: Bohemian Rhapsody Queen"
@@ -143,6 +158,16 @@ export default function UploadView({ onAnalyze, initialMode = 'search' }) {
                     onDragLeave={handleDragLeave}
                     onDrop={handleDrop}
                     onClick={() => document.getElementById('file-upload').click()}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            document.getElementById('file-upload').click()
+                        }
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={file ? `Ficheiro escolhido: ${file.name}. Escolher outro` : 'Escolher um ficheiro de música'}
+                    aria-describedby={fileError ? 'file-error' : undefined}
                 >
                     <input
                         id="file-upload"
@@ -169,13 +194,16 @@ export default function UploadView({ onAnalyze, initialMode = 'search' }) {
                     </div>
                 </div>
             )}
+            {mode === 'file' && fileError && (
+                <p id="file-error" role="alert" className="text-sm text-destructive -mt-2">{fileError}</p>
+            )}
 
             <div className="w-full max-w-xs space-y-2">
                 <span id="language-label" className="text-sm font-medium leading-none">Traduzir para</span>
                 <Listbox value={selectedLanguage} onChange={setSelectedLanguage}>
                     <div className="relative mt-1">
                         <Listbox.Button aria-labelledby="language-label" className="relative w-full cursor-default rounded-md bg-background py-2 pl-3 pr-10 text-left border border-input shadow-sm focus:outline-none focus:ring-1 focus:ring-ring focus:border-ring sm:text-sm">
-                            <span className="block truncate">{selectedLanguage.name}</span>
+                            <span className="block truncate">{selectedLanguage.label}</span>
                             <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2">
                                 <ChevronDown className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                             </span>
@@ -190,7 +218,7 @@ export default function UploadView({ onAnalyze, initialMode = 'search' }) {
                                     >
                                         {({ selected }) => (
                                             <>
-                                                <span className={`block truncate ${selected ? 'font-medium' : 'font-normal'}`}>{language.name}</span>
+                                                <span className={`block truncate ${selected ? 'font-medium' : 'font-normal'}`}>{language.label}</span>
                                                 {selected ? (
                                                     <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-primary">
                                                         <Check className="h-5 w-5" aria-hidden="true" />
