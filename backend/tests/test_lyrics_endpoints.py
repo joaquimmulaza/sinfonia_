@@ -1,0 +1,156 @@
+from unittest.mock import AsyncMock, patch
+
+import httpx
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.models import AnalysisResponse, LyricLine, Meaning, SongIdentification, TrackCandidate
+from app.services import links, lrclib
+
+client = TestClient(app)
+
+CANDIDATES = [TrackCandidate(id=42, title="Bohemian Rhapsody", artist="Queen", synced=True)]
+MEANING = Meaning(sentiment="Dramatic", emoji="🎭", summary="s", context="c", metaphors=[])
+TRACK = {"id": 42, "trackName": "Bohemian Rhapsody", "artistName": "Queen",
+         "syncedLyrics": "[00:05.00] Is this the real life?\n[00:09.00] Is this just fantasy?"}
+
+
+# --- /api/search ---
+
+def test_search_returns_candidates_with_cache_header():
+    with patch.object(lrclib, "search", AsyncMock(return_value=CANDIDATES)) as search:
+        response = client.get("/api/search", params={"q": " bohemian "})
+    assert response.status_code == 200
+    assert response.json()["candidates"][0]["id"] == 42
+    assert "s-maxage" in response.headers["cache-control"]
+    search.assert_awaited_once_with(" bohemian ")
+
+
+def test_search_requires_a_query():
+    assert client.get("/api/search", params={"q": "a"}).status_code == 422
+
+
+def test_search_lyrics_service_down_returns_502():
+    with patch.object(lrclib, "search", AsyncMock(side_effect=lrclib.LyricsServiceError())):
+        response = client.get("/api/search", params={"q": "queen"})
+    assert response.status_code == 502
+
+
+# --- /api/resolve-link ---
+
+def test_resolve_link_searches_the_title():
+    with patch.object(links, "fetch_title", AsyncMock(return_value=("Bohemian Rhapsody (Official Video)", "Queen Official"))), \
+         patch.object(lrclib, "search", AsyncMock(return_value=CANDIDATES)) as search:
+        response = client.post("/api/resolve-link", json={"url": "https://youtu.be/fJ9rUzIMcZQ"})
+    assert response.status_code == 200
+    assert response.json()["query"] == "Queen Bohemian Rhapsody"
+    search.assert_awaited_once_with("Queen Bohemian Rhapsody")
+
+
+def test_resolve_link_rejects_other_sites():
+    with patch.object(links, "fetch_title", AsyncMock()) as fetch:
+        response = client.post("/api/resolve-link", json={"url": "https://example.com/song"})
+    assert response.status_code == 422
+    fetch.assert_not_awaited()
+
+
+def test_resolve_link_unreadable_link():
+    with patch.object(links, "fetch_title", AsyncMock(side_effect=links.LinkLookupError())):
+        response = client.post("/api/resolve-link", json={"url": "https://youtu.be/fJ9rUzIMcZQ"})
+    assert response.status_code == 422
+
+
+# --- /api/identify ---
+
+def test_identify_recognized_song_searches_lyrics():
+    with patch("app.main.identify_song", return_value=SongIdentification(recognized=True, title="Bohemian Rhapsody", artist="Queen")), \
+         patch.object(lrclib, "search", AsyncMock(return_value=CANDIDATES)) as search:
+        response = client.post("/api/identify", files={"file": ("clip.wav", b"RIFF", "audio/wav")})
+    body = response.json()
+    assert response.status_code == 200
+    assert body["identified_title"] == "Bohemian Rhapsody"
+    assert body["candidates"][0]["id"] == 42
+    search.assert_awaited_once_with("Queen Bohemian Rhapsody")
+
+
+def test_identify_retries_with_title_only():
+    with patch("app.main.identify_song", return_value=SongIdentification(recognized=True, title="Song", artist="Someone")), \
+         patch.object(lrclib, "search", AsyncMock(side_effect=[[], CANDIDATES])) as search:
+        response = client.post("/api/identify", files={"file": ("clip.wav", b"RIFF", "audio/wav")})
+    assert response.json()["candidates"][0]["id"] == 42
+    assert search.await_args_list[1].args == ("Song",)
+
+
+def test_identify_unrecognized_returns_empty():
+    with patch("app.main.identify_song", return_value=SongIdentification(recognized=False)), \
+         patch.object(lrclib, "search", AsyncMock()) as search:
+        response = client.post("/api/identify", files={"file": ("clip.wav", b"RIFF", "audio/wav")})
+    assert response.json() == {"query": "", "candidates": [], "identified_title": None, "identified_artist": None}
+    search.assert_not_awaited()
+
+
+def test_identify_rejects_large_clip():
+    big = b"0" * (4 * 1024 * 1024 + 1)
+    with patch("app.main.identify_song") as identify:
+        response = client.post("/api/identify", files={"file": ("clip.wav", big, "audio/wav")})
+    assert response.status_code == 413
+    identify.assert_not_called()
+
+
+def test_identify_gemini_error_is_generic():
+    with patch("app.main.identify_song", side_effect=RuntimeError("secret key path")):
+        response = client.post("/api/identify", files={"file": ("clip.wav", b"RIFF", "audio/wav")})
+    assert response.status_code == 500
+    assert "secret" not in response.json()["detail"]
+
+
+# --- /api/lyrics/analyze ---
+
+def fake_explain(lines, title, artist, language, synced):
+    return AnalysisResponse(
+        lyrics=lines, translation=[LyricLine(time=l.time, text="T") for l in lines],
+        meaning=MEANING, source="lrclib", title=title, artist=artist, synced=synced,
+    )
+
+
+def test_analyze_lyrics_uses_lrclib_lines():
+    with patch.object(lrclib, "get_track", AsyncMock(return_value=TRACK)), \
+         patch("app.main.explain_lyrics", side_effect=fake_explain) as explain:
+        response = client.post("/api/lyrics/analyze", json={"track_id": 42, "target_language": "portuguese"})
+    body = response.json()
+    assert response.status_code == 200
+    assert body["source"] == "lrclib" and body["synced"] is True
+    assert body["lyrics"][0] == {"time": "0:05.00", "text": "Is this the real life?", "words": []}
+    assert body["title"] == "Bohemian Rhapsody"
+    assert explain.call_args.args[3] == "Portuguese"
+
+
+def test_analyze_lyrics_rejects_language_first():
+    with patch.object(lrclib, "get_track", AsyncMock()) as get:
+        response = client.post("/api/lyrics/analyze", json={"track_id": 42, "target_language": "Klingon"})
+    assert response.status_code == 422
+    get.assert_not_awaited()
+
+
+def test_analyze_lyrics_not_found():
+    with patch.object(lrclib, "get_track", AsyncMock(return_value=None)):
+        response = client.post("/api/lyrics/analyze", json={"track_id": 7, "target_language": "English"})
+    assert response.status_code == 404
+
+
+def test_analyze_lyrics_instrumental():
+    with patch.object(lrclib, "get_track", AsyncMock(return_value={**TRACK, "instrumental": True})):
+        response = client.post("/api/lyrics/analyze", json={"track_id": 42, "target_language": "English"})
+    assert response.status_code == 422
+
+
+def test_analyze_lyrics_timeout_returns_504():
+    with patch.object(lrclib, "get_track", AsyncMock(return_value=TRACK)), \
+         patch("app.main.explain_lyrics", side_effect=httpx.ReadTimeout("slow")):
+        response = client.post("/api/lyrics/analyze", json={"track_id": 42, "target_language": "English"})
+    assert response.status_code == 504
+
+
+def test_analyze_lyrics_rejects_bad_track_id():
+    response = client.post("/api/lyrics/analyze", json={"track_id": 0, "target_language": "English"})
+    assert response.status_code == 422

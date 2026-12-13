@@ -1,74 +1,124 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react'
+import React, { useState, useEffect, useMemo, useCallback } from 'react'
+import { Play, Pause, RotateCcw, ListMusic, Mic2 } from 'lucide-react'
 import AudioPlayer from './AudioPlayer'
 import ResultsView from './ResultsView'
+import KaraokeMode from './KaraokeMode'
+import { ExpressionNote } from './ExpressionText'
+import { Button } from '@/components/ui/button'
+import { parseTime, activeIndexAt } from '@/lib/time'
+import { groupByLine } from '@/lib/expressions'
+import { useSyncClock } from '@/lib/useSyncClock'
+
+const formatClock = (seconds) => {
+    const m = Math.floor(seconds / 60)
+    const s = Math.floor(seconds % 60).toString().padStart(2, '0')
+    return `${m}:${s}`
+}
 
 export default function KaraokeSession({ data, audioFile }) {
-    const [currentTime, setCurrentTime] = useState(0)
+    const [audioTime, setAudioTime] = useState(0)
     const [audioSrc, setAudioSrc] = useState(null)
+    const [mode, setMode] = useState('list') // list or karaoke
+    const [openExpression, setOpenExpression] = useState(null)
+    const clock = useSyncClock()
 
-    // Memoize timings parsing
-    // Robust time parser: handles MM:SS, H:MM:SS, etc.
-    const parseTime = (timeStr) => {
-        if (!timeStr) return 0
-        const parts = timeStr.trim().split(':').map(Number)
-        // Reverse parts to handle [SS, MM, HH] logic easily
-        // 0:45 -> [0, 45] -> 0*60 + 45
-        // 1:20:30 -> [1, 20, 30] -> 1*3600 + 20*60 + 30
-
-        let seconds = 0
-        if (parts.length === 2) {
-            seconds = parts[0] * 60 + parts[1]
-        } else if (parts.length === 3) {
-            seconds = parts[0] * 3600 + parts[1] * 60 + parts[2]
-        }
-        return seconds
-    }
-
-    // Create object URL for audio
+    // Create an object URL for the local audio file, when there is one.
     useEffect(() => {
-        if (audioFile) {
-            const url = URL.createObjectURL(audioFile)
-            setAudioSrc(url)
-            return () => URL.revokeObjectURL(url)
+        if (!audioFile) {
+            setAudioSrc(null)
+            return undefined
         }
+        const url = URL.createObjectURL(audioFile)
+        setAudioSrc(url)
+        return () => URL.revokeObjectURL(url)
     }, [audioFile])
 
-    const lineTimings = useMemo(() => {
-        if (!data || !data.lyrics) return []
-        return data.lyrics.map(line => parseTime(line.time))
-    }, [data])
+    const synced = data?.synced !== false
+    const hasAudio = Boolean(audioFile)
+    // Without a local file, synced lyrics follow a clock the user starts with the music.
+    const currentTime = hasAudio ? audioTime : clock.time
+    const following = synced && (hasAudio || clock.playing || clock.time > 0)
 
+    const lineTimings = useMemo(() => (data?.lyrics || []).map((line) => parseTime(line.time)), [data])
+    const activeLineIndex = useMemo(
+        () => (following ? activeIndexAt(lineTimings, currentTime) : -1),
+        [following, currentTime, lineTimings]
+    )
+    const expressionsByLine = useMemo(() => groupByLine(data?.expressions), [data])
 
-    // Optimization: Calculate active index efficiently
-    // We want the last index where timing <= currentTime
-    const activeLineIndex = useMemo(() => {
-        let index = -1
-        for (let i = 0; i < lineTimings.length; i++) {
-            if (currentTime >= lineTimings[i]) {
-                index = i
-            } else {
-                break
-            }
-        }
-        return index
-    }, [currentTime, lineTimings])
+    const handleTimeUpdate = useCallback((time) => setAudioTime(time), [])
+    const handleOpenExpression = useCallback((expr, lineIndex) => {
+        setOpenExpression((open) => (open && open.lineIndex === lineIndex && open.phrase === expr.phrase ? null : { ...expr, lineIndex }))
+    }, [])
+    const handleCloseExpression = useCallback(() => setOpenExpression(null), [])
 
+    if (audioFile && !audioSrc) return <div>Loading Audio...</div>
 
-    const handleTimeUpdate = (time) => {
-        // Batch updates if needed, but modern React handles this well
-        setCurrentTime(time)
-    }
-
-    if (!audioSrc) return <div>Loading Audio...</div>
+    const showClock = !hasAudio && synced
 
     return (
         <div className="relative flex flex-col h-full">
-            {/* Main content area padding bottom to avoid player overlap */}
-            <div className="flex-1 pb-24 overflow-hidden">
-                <ResultsView data={data} activeLineIndex={activeLineIndex} currentTime={currentTime} />
+            <div className="flex flex-wrap items-center gap-2 mb-2 px-4">
+                <div role="tablist" aria-label="Vista" className="inline-flex rounded-lg bg-muted p-1">
+                    <button type="button" role="tab" aria-selected={mode === 'list'} onClick={() => setMode('list')}
+                        className={`flex items-center gap-1 rounded-md px-3 py-1.5 text-sm ${mode === 'list' ? 'bg-background shadow-sm' : 'text-muted-foreground'}`}>
+                        <ListMusic className="w-4 h-4" aria-hidden="true" /> Letra completa
+                    </button>
+                    <button type="button" role="tab" aria-selected={mode === 'karaoke'} onClick={() => setMode('karaoke')}
+                        disabled={!synced}
+                        title={synced ? undefined : 'Esta letra não tem tempos, por isso não dá para seguir em karaoke.'}
+                        className={`flex items-center gap-1 rounded-md px-3 py-1.5 text-sm disabled:opacity-50 ${mode === 'karaoke' ? 'bg-background shadow-sm' : 'text-muted-foreground'}`}>
+                        <Mic2 className="w-4 h-4" aria-hidden="true" /> Karaoke
+                    </button>
+                </div>
+                {(data?.expressions?.length || 0) > 0 && (
+                    <span className="text-xs text-muted-foreground">Toca nas expressões sublinhadas para ver o que querem dizer.</span>
+                )}
             </div>
 
-            <AudioPlayer src={audioSrc} onTimeUpdate={handleTimeUpdate} />
+            <div className={`flex-1 overflow-hidden ${audioSrc || showClock ? 'pb-24' : ''}`}>
+                {mode === 'karaoke' && synced ? (
+                    <div className="max-w-3xl mx-auto">
+                        <KaraokeMode
+                            data={data}
+                            activeLineIndex={activeLineIndex}
+                            expressionsByLine={expressionsByLine}
+                            openExpression={openExpression}
+                            onOpenExpression={handleOpenExpression}
+                        />
+                        {openExpression && <div className="px-4"><ExpressionNote expression={openExpression} onClose={handleCloseExpression} /></div>}
+                    </div>
+                ) : (
+                    <ResultsView
+                        data={data}
+                        activeLineIndex={activeLineIndex}
+                        currentTime={following ? currentTime : -1}
+                        expressionsByLine={expressionsByLine}
+                        openExpression={openExpression}
+                        onOpenExpression={handleOpenExpression}
+                        onCloseExpression={handleCloseExpression}
+                    />
+                )}
+            </div>
+
+            {audioSrc && <AudioPlayer src={audioSrc} onTimeUpdate={handleTimeUpdate} />}
+
+            {showClock && (
+                <div className="fixed bottom-0 left-0 right-0 bg-background/80 backdrop-blur-md border-t border-border p-3 z-50">
+                    <div className="container max-w-screen-2xl mx-auto flex flex-wrap items-center justify-center gap-2">
+                        <span className="text-xs text-muted-foreground w-full text-center sm:w-auto">Põe a música a tocar e carrega em tocar ao mesmo tempo.</span>
+                        <Button type="button" size="sm" variant="outline" onClick={() => clock.nudge(-0.5)} aria-label="Atrasar meio segundo">−0,5 s</Button>
+                        {clock.playing ? (
+                            <Button type="button" size="sm" onClick={clock.pause} className="gap-1"><Pause className="w-4 h-4" aria-hidden="true" /> Pausa</Button>
+                        ) : (
+                            <Button type="button" size="sm" onClick={clock.play} className="gap-1"><Play className="w-4 h-4" aria-hidden="true" /> Tocar</Button>
+                        )}
+                        <Button type="button" size="sm" variant="outline" onClick={() => clock.nudge(0.5)} aria-label="Adiantar meio segundo">+0,5 s</Button>
+                        <Button type="button" size="sm" variant="ghost" onClick={clock.reset} aria-label="Recomeçar"><RotateCcw className="w-4 h-4" aria-hidden="true" /></Button>
+                        <span className="font-mono text-sm tabular-nums w-12 text-center" aria-live="off">{formatClock(clock.time)}</span>
+                    </div>
+                </div>
+            )}
         </div>
     )
 }

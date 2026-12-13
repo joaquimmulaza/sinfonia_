@@ -6,15 +6,23 @@ import shutil
 import tempfile
 
 import httpx
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
 
+from app.models import (
+    AnalysisResponse,
+    CandidatesResponse,
+    LinkRequest,
+    LyricsAnalysisRequest,
+)
+from app.services import links, lrclib
 from app.services.gemini_service import (
     SUPPORTED_LANGUAGES,
-    AnalysisResponse,
     UnsupportedLanguageError,
     analyze_audio,
+    explain_lyrics,
+    identify_song,
     normalize_language,
 )
 
@@ -26,7 +34,9 @@ DEFAULT_ORIGINS = "http://localhost,http://localhost:3000,http://localhost:5173,
 
 ALLOWED_AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".webm"}
 
-MAX_FILE_SIZE = 20 * 1024 * 1024  # 20 MB
+MAX_FILE_SIZE = 20 * 1024 * 1024  # 20 MB, full-song fallback
+MAX_CLIP_SIZE = 4 * 1024 * 1024  # 4 MB, fits under Vercel's default 4.5 MB request limit
+SEARCH_CACHE_HEADER = "public, s-maxage=3600, max-age=600"
 
 
 def parse_origins(value: str) -> list[str]:
@@ -53,50 +63,142 @@ app.add_middleware(
 )
 
 
-@app.post("/api/analyze", response_model=AnalysisResponse)
-async def analyze_endpoint(
-    file: UploadFile = File(...),
-    target_language: str = Form(...),
-):
+def require_language(value: str) -> str:
     try:
-        language = normalize_language(target_language)
+        return normalize_language(value)
     except UnsupportedLanguageError:
         raise HTTPException(
             status_code=422,
             detail=f"Unsupported language. Choose one of: {', '.join(SUPPORTED_LANGUAGES)}.",
         )
 
+
+def upload_size(file: UploadFile) -> int:
     # file.file is a SpooledTemporaryFile, so seek/tell gives the size without reading it into memory.
     file.file.seek(0, 2)
-    file_size = file.file.tell()
+    size = file.file.tell()
     file.file.seek(0)
+    return size
 
-    if file_size > MAX_FILE_SIZE:
-        raise HTTPException(status_code=413, detail="File too large. Maximum size is 20MB.")
 
+async def run_with_upload(file: UploadFile, func, *args, failure_detail: str):
+    """Save the upload to a temp file, run the blocking func(path, *args) in a worker thread, clean up."""
     tmp_path = None
     try:
         with tempfile.NamedTemporaryFile(delete=False, suffix=audio_suffix(file.filename)) as tmp:
             shutil.copyfileobj(file.file, tmp)
             tmp_path = tmp.name
-
         # The Gemini SDK call is blocking: run it in a worker thread so other requests keep being served.
-        return await run_in_threadpool(analyze_audio, tmp_path, language)
-
+        return await run_in_threadpool(func, tmp_path, *args)
     except HTTPException:
         raise
     except httpx.TimeoutException:
         logger.warning("Gemini call timed out")
         raise HTTPException(status_code=504, detail="The analysis took too long. Please try again.")
     except Exception:
-        logger.exception("Audio analysis failed")
-        raise HTTPException(status_code=500, detail="Failed to analyze audio. Please try again.")
+        logger.exception("Gemini call failed")
+        raise HTTPException(status_code=500, detail=failure_detail)
     finally:
         if tmp_path and os.path.exists(tmp_path):
             try:
                 os.remove(tmp_path)
             except OSError:
                 logger.warning("Could not remove temp file %s", tmp_path)
+
+
+async def search_or_502(query: str):
+    try:
+        return await lrclib.search(query)
+    except lrclib.LyricsServiceError:
+        raise HTTPException(status_code=502, detail="The lyrics service is not responding. Please try again.")
+
+
+@app.post("/api/analyze", response_model=AnalysisResponse)
+async def analyze_endpoint(
+    file: UploadFile = File(...),
+    target_language: str = Form(...),
+):
+    """Fallback: Gemini listens to the whole song. Used when the lyrics are not in LRCLIB."""
+    language = require_language(target_language)
+    if upload_size(file) > MAX_FILE_SIZE:
+        raise HTTPException(status_code=413, detail="File too large. Maximum size is 20MB.")
+    return await run_with_upload(
+        file, analyze_audio, language, failure_detail="Failed to analyze audio. Please try again."
+    )
+
+
+@app.get("/api/search", response_model=CandidatesResponse)
+async def search_endpoint(response: Response, q: str = Query(..., min_length=2, max_length=200)):
+    """Search songs by name and/or artist."""
+    candidates = await search_or_502(q)
+    response.headers["Cache-Control"] = SEARCH_CACHE_HEADER
+    return CandidatesResponse(query=q.strip(), candidates=candidates)
+
+
+@app.post("/api/resolve-link", response_model=CandidatesResponse)
+async def resolve_link_endpoint(body: LinkRequest):
+    """Read the song title from a Spotify track link or a YouTube video link, then search it."""
+    try:
+        link = links.parse_link(body.url)
+    except links.InvalidLinkError:
+        raise HTTPException(status_code=422, detail="Paste a Spotify track link or a YouTube video link.")
+    try:
+        title, author = await links.fetch_title(link)
+    except links.LinkLookupError:
+        raise HTTPException(status_code=422, detail="Could not read the song from that link.")
+    query = links.build_query(link, title, author)
+    candidates = await search_or_502(query)
+    return CandidatesResponse(query=query, candidates=candidates)
+
+
+@app.post("/api/identify", response_model=CandidatesResponse)
+async def identify_endpoint(file: UploadFile = File(...)):
+    """Recognise a short audio clip (the browser sends ~30 s), then search its lyrics."""
+    if upload_size(file) > MAX_CLIP_SIZE:
+        raise HTTPException(status_code=413, detail="Clip too large. Maximum size is 4MB.")
+    found = await run_with_upload(
+        file, identify_song, failure_detail="Failed to recognise the song. Please try again."
+    )
+    if not found.recognized:
+        return CandidatesResponse(query="", candidates=[])
+    query = f"{found.artist} {found.title}".strip()
+    candidates = await search_or_502(query)
+    if not candidates and found.artist:
+        candidates = await search_or_502(found.title)
+    return CandidatesResponse(
+        query=query,
+        candidates=candidates,
+        identified_title=found.title,
+        identified_artist=found.artist or None,
+    )
+
+
+@app.post("/api/lyrics/analyze", response_model=AnalysisResponse)
+async def analyze_lyrics_endpoint(body: LyricsAnalysisRequest):
+    """Fetch a song's lyrics from LRCLIB, then translate and explain them with Gemini (text only)."""
+    language = require_language(body.target_language)
+    try:
+        track = await lrclib.get_track(body.track_id)
+    except lrclib.LyricsServiceError:
+        raise HTTPException(status_code=502, detail="The lyrics service is not responding. Please try again.")
+    if track is None:
+        raise HTTPException(status_code=404, detail="Song not found.")
+    if track.get("instrumental"):
+        raise HTTPException(status_code=422, detail="This song is instrumental, so it has no lyrics.")
+    lines, synced = lrclib.lines_from_track(track)
+    if not lines:
+        raise HTTPException(status_code=404, detail="No lyrics found for this song.")
+
+    title = str(track.get("trackName") or track.get("name") or "")
+    artist = str(track.get("artistName") or "")
+    try:
+        return await run_in_threadpool(explain_lyrics, lines, title, artist, language, synced)
+    except httpx.TimeoutException:
+        logger.warning("Gemini call timed out")
+        raise HTTPException(status_code=504, detail="The analysis took too long. Please try again.")
+    except Exception:
+        logger.exception("Lyrics analysis failed")
+        raise HTTPException(status_code=500, detail="Failed to analyze the lyrics. Please try again.")
 
 
 @app.get("/")

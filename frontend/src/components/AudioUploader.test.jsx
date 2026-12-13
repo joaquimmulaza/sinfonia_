@@ -1,113 +1,273 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import UploadView from './UploadView';
 import App from '../App';
+import * as api from '../services/api';
+import * as audioClip from '../lib/audioClip';
+
+vi.mock('../services/api', () => ({
+    analyzeMusic: vi.fn(),
+    analyzeLyrics: vi.fn(),
+    identifySong: vi.fn(),
+    resolveLink: vi.fn(),
+    searchSongs: vi.fn(),
+}));
+
+vi.mock('../lib/audioClip', () => ({ makeClip: vi.fn() }));
 
 // Mock matchMedia for Headless UI
 window.matchMedia = window.matchMedia || function () {
-    return {
-        matches: false,
-        addListener: function () { },
-        removeListener: function () { }
-    };
+    return { matches: false, addListener() { }, removeListener() { } };
 };
-
-// Mock URL methods used for audio files
 window.URL.createObjectURL = vi.fn().mockReturnValue('blob:mock-url');
 window.URL.revokeObjectURL = vi.fn();
-URL.createObjectURL = window.URL.createObjectURL;
-URL.revokeObjectURL = window.URL.revokeObjectURL;
-
-// Mock scrollIntoView for jsdom
 window.HTMLElement.prototype.scrollIntoView = vi.fn();
 
-describe('AudioUploader Component', () => {
-    it('accepts .mp3 and .wav files', async () => {
+const RESULT = {
+    lyrics: [{ time: "0:05.00", text: "Mama, just killed a man" }],
+    translation: [{ time: "0:05.00", text: "Mama, acabei de matar um homem" }],
+    meaning: {
+        summary: "A profound song about regret and existensialism.",
+        context: "Bohemian Rhapsody by Queen",
+        sentiment: "Melancholic",
+        emoji: "🎭",
+        metaphors: [{ text: "Silhouetto", explanation: "Shadow of a man" }]
+    },
+    source: "lrclib", title: "Bohemian Rhapsody", artist: "Queen", synced: true,
+};
+
+const CANDIDATES = {
+    query: "queen bohemian",
+    candidates: [{ id: 42, title: "Bohemian Rhapsody", artist: "Queen", album: "A Night at the Opera", duration: 354, synced: true }],
+};
+
+beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+});
+
+describe('UploadView', () => {
+    it('starts on search and sends the query with the language', async () => {
         const user = userEvent.setup();
-        const onAnalyzeMock = vi.fn();
-        render(<UploadView onAnalyze={onAnalyzeMock} />);
-
-        const file = new File(['dummy content'], 'test.mp3', { type: 'audio/mpeg' });
-        // The input is hidden, so we need to target it directly or use the label
-        // In UploadView.jsx: <input id="file-upload" ... className="hidden" />
-        // And there is no <label for="file-upload"> explicitly text.
-        // But the drop zone has onClick={() => document.getElementById('file-upload').click()}
-        // For testing, we can upload to the input directly.
-        const input = document.getElementById('file-upload');
-
-        // user.upload might fail on hidden inputs, using fireEvent
-        fireEvent.change(input, { target: { files: [file] } });
-
-        expect(input.files[0]).toBe(file);
-        expect(input.files).toHaveLength(1);
-    });
-
-    it('rejects invalid file types', async () => {
-        const user = userEvent.setup();
-        const onAnalyzeMock = vi.fn();
-        const alertMock = vi.spyOn(window, 'alert').mockImplementation(() => { });
-        render(<UploadView onAnalyze={onAnalyzeMock} />);
-
-        const file = new File(['dummy content'], 'test.txt', { type: 'text/plain' });
-        const input = document.getElementById('file-upload');
-
-        fireEvent.change(input, { target: { files: [file] } });
-
-        expect(alertMock).toHaveBeenCalledWith('Please upload a valid audio file (.mp3, .wav)');
-        alertMock.mockRestore();
-    });
-
-    it('calls onAnalyze when analyze button is clicked', async () => {
-        const user = userEvent.setup();
-        const onAnalyzeMock = vi.fn();
-        render(<UploadView onAnalyze={onAnalyzeMock} />);
-
-        const file = new File(['dummy content'], 'test.mp3', { type: 'audio/mpeg' });
-        const input = document.getElementById('file-upload');
-        fireEvent.change(input, { target: { files: [file] } });
+        const onAnalyze = vi.fn();
+        render(<UploadView onAnalyze={onAnalyze} />);
 
         const button = screen.getByRole('button', { name: /analisar música/i });
+        expect(button).toBeDisabled();
+
+        await user.type(screen.getByLabelText(/nome da música/i), 'queen bohemian');
         await user.click(button);
 
-        expect(onAnalyzeMock).toHaveBeenCalled();
+        expect(onAnalyze).toHaveBeenCalledWith({ mode: 'search', query: 'queen bohemian', language: { id: 'pt', name: 'Portuguese' } });
+    });
+
+    it('accepts Spotify and YouTube links only', async () => {
+        const user = userEvent.setup();
+        const onAnalyze = vi.fn();
+        render(<UploadView onAnalyze={onAnalyze} />);
+
+        await user.click(screen.getByRole('tab', { name: /link/i }));
+        const input = screen.getByLabelText(/link do spotify/i);
+        await user.type(input, 'https://example.com/song');
+        expect(screen.getByRole('button', { name: /analisar música/i })).toBeDisabled();
+        expect(screen.getByText(/cola um link/i)).toBeInTheDocument();
+
+        await user.clear(input);
+        await user.type(input, 'https://youtu.be/fJ9rUzIMcZQ');
+        await user.click(screen.getByRole('button', { name: /analisar música/i }));
+        expect(onAnalyze).toHaveBeenCalledWith(expect.objectContaining({ mode: 'link', url: 'https://youtu.be/fJ9rUzIMcZQ' }));
+    });
+
+    it('accepts audio files', async () => {
+        const user = userEvent.setup();
+        const onAnalyze = vi.fn();
+        render(<UploadView onAnalyze={onAnalyze} initialMode="file" />);
+
+        const file = new File(['dummy content'], 'test.m4a', { type: 'audio/mp4' });
+        fireEvent.change(document.getElementById('file-upload'), { target: { files: [file] } });
+        await user.click(screen.getByRole('button', { name: /analisar música/i }));
+
+        expect(onAnalyze).toHaveBeenCalledWith(expect.objectContaining({ mode: 'file', file }));
+    });
+
+    it('rejects invalid file types', () => {
+        const alertMock = vi.spyOn(window, 'alert').mockImplementation(() => { });
+        render(<UploadView onAnalyze={vi.fn()} initialMode="file" />);
+
+        const file = new File(['dummy content'], 'test.txt', { type: 'text/plain' });
+        fireEvent.change(document.getElementById('file-upload'), { target: { files: [file] } });
+
+        expect(alertMock).toHaveBeenCalledWith('Please upload a valid audio file (.mp3, .wav)');
+        expect(screen.getByRole('button', { name: /analisar música/i })).toBeDisabled();
+        alertMock.mockRestore();
     });
 });
 
-describe('Integration Tests', () => {
-    it('shows loading state and then results', async () => {
+describe('App flows', () => {
+    it('search: shows matches, then lyrics, translation and meaning', async () => {
         const user = userEvent.setup();
-
-        vi.mock('../services/api', () => ({
-            analyzeMusic: vi.fn().mockResolvedValue({
-                lyrics: [{ time: "0:00", text: "Mama, just killed a man" }],
-                translation: [{ time: "0:00", text: "Mama, acabei de matar um homem" }],
-                meaning: {
-                    summary: "A profound song about regret and existensialism.",
-                    context: "Bohemian Rhapsody by Queen",
-                    sentiment: "Melancholic",
-                    emoji: "🎭",
-                    metaphors: [{ text: "Silhouetto", explanation: "Shadow of a man" }]
-                }
-            })
-        }));
-
+        api.searchSongs.mockResolvedValue(CANDIDATES);
+        api.analyzeLyrics.mockResolvedValue(RESULT);
         render(<App />);
 
-        // 1. Upload File
-        const file = new File(['dummy content'], 'bohemian.mp3', { type: 'audio/mpeg' });
-        const input = document.getElementById('file-upload');
-        fireEvent.change(input, { target: { files: [file] } });
+        await user.type(screen.getByLabelText(/nome da música/i), 'queen bohemian');
+        await user.click(screen.getByRole('button', { name: /analisar música/i }));
 
-        // 2. Click Analyze
-        const button = screen.getByRole('button', { name: /analisar música/i });
-        await user.click(button);
+        await user.click(await screen.findByRole('button', { name: /bohemian rhapsody/i }));
 
-        // 3. Verify Results
         await waitFor(() => {
             expect(screen.getByText(/Mama, just killed a man/i)).toBeInTheDocument();
             expect(screen.getByText(/Mama, acabei de matar um homem/i)).toBeInTheDocument();
-            expect(screen.getByText(/A profound song about regret and existensialism./i)).toBeInTheDocument();
+            expect(screen.getByText(/A profound song about regret/i)).toBeInTheDocument();
         }, { timeout: 3000 });
+        expect(api.searchSongs).toHaveBeenCalledWith('queen bohemian');
+        expect(api.analyzeLyrics).toHaveBeenCalledWith({ trackId: 42, language: { id: 'pt', name: 'Portuguese' } });
+        // No audio file: no player is shown.
+        expect(document.querySelector('audio')).toBeNull();
+    });
+
+    it('link: resolves the link and lists matches', async () => {
+        const user = userEvent.setup();
+        api.resolveLink.mockResolvedValue(CANDIDATES);
+        render(<App />);
+
+        await user.click(screen.getByRole('tab', { name: /link/i }));
+        await user.type(screen.getByLabelText(/link do spotify/i), 'https://open.spotify.com/track/7tFiyTwD0nx5a1eklYtX2J');
+        await user.click(screen.getByRole('button', { name: /analisar música/i }));
+
+        expect(await screen.findByRole('button', { name: /bohemian rhapsody/i })).toBeInTheDocument();
+        expect(api.resolveLink).toHaveBeenCalledWith('https://open.spotify.com/track/7tFiyTwD0nx5a1eklYtX2J');
+    });
+
+    it('file: sends only a clip to identify, then plays along with the local file', async () => {
+        const user = userEvent.setup();
+        const clip = new Blob(['wav'], { type: 'audio/wav' });
+        audioClip.makeClip.mockResolvedValue(clip);
+        api.identifySong.mockResolvedValue({ ...CANDIDATES, identified_title: 'Bohemian Rhapsody', identified_artist: 'Queen' });
+        api.analyzeLyrics.mockResolvedValue(RESULT);
+        render(<App />);
+
+        await user.click(screen.getByRole('tab', { name: /ficheiro/i }));
+        const file = new File(['dummy content'], 'bohemian.mp3', { type: 'audio/mpeg' });
+        fireEvent.change(document.getElementById('file-upload'), { target: { files: [file] } });
+        await user.click(screen.getByRole('button', { name: /analisar música/i }));
+
+        expect(await screen.findByText(/parece ser/i)).toBeInTheDocument();
+        expect(api.identifySong).toHaveBeenCalledWith(clip);
+        expect(api.analyzeMusic).not.toHaveBeenCalled();
+
+        await user.click(screen.getByRole('button', { name: /bohemian rhapsody/i }));
+        await screen.findByText(/Mama, just killed a man/i);
+        expect(document.querySelector('audio')).not.toBeNull();
+    });
+
+    it('file not found: falls back to the full-song analysis', async () => {
+        const user = userEvent.setup();
+        audioClip.makeClip.mockResolvedValue(new Blob(['wav']));
+        api.identifySong.mockResolvedValue({ query: '', candidates: [] });
+        api.analyzeMusic.mockResolvedValue({ ...RESULT, source: 'gemini_audio', title: null, artist: null });
+        render(<App />);
+
+        await user.click(screen.getByRole('tab', { name: /ficheiro/i }));
+        const file = new File(['dummy content'], 'minha musica.mp3', { type: 'audio/mpeg' });
+        fireEvent.change(document.getElementById('file-upload'), { target: { files: [file] } });
+        await user.click(screen.getByRole('button', { name: /analisar música/i }));
+
+        await user.click(await screen.findByRole('button', { name: /ouvir a música toda/i }));
+        expect(await screen.findByRole('heading', { name: 'minha musica' })).toBeInTheDocument();
+        expect(api.analyzeMusic).toHaveBeenCalledWith({ file, language: { id: 'pt', name: 'Portuguese' } });
+    });
+
+    it('saves results and reopens them from the recent list', async () => {
+        const user = userEvent.setup();
+        api.searchSongs.mockResolvedValue(CANDIDATES);
+        api.analyzeLyrics.mockResolvedValue(RESULT);
+        render(<App />);
+
+        await user.type(screen.getByLabelText(/nome da música/i), 'queen');
+        await user.click(screen.getByRole('button', { name: /analisar música/i }));
+        await user.click(await screen.findByRole('button', { name: /bohemian rhapsody/i }));
+        await screen.findByText(/Mama, just killed a man/i);
+
+        await user.click(screen.getByRole('button', { name: /nova análise/i }));
+        await user.click(screen.getByRole('button', { name: /^bohemian rhapsody/i }));
+        expect(await screen.findByText(/Mama, just killed a man/i)).toBeInTheDocument();
+        expect(api.analyzeLyrics).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows the server error message', async () => {
+        const user = userEvent.setup();
+        api.searchSongs.mockRejectedValue(new Error('The lyrics service is not responding. Please try again.'));
+        render(<App />);
+
+        await user.type(screen.getByLabelText(/nome da música/i), 'queen');
+        await user.click(screen.getByRole('button', { name: /analisar música/i }));
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(/lyrics service is not responding/i);
+    });
+});
+
+describe('Expressions and karaoke', () => {
+    const WITH_EXPRESSIONS = {
+        ...RESULT,
+        lyrics: [
+            { time: '0:00.50', text: 'Easy come, easy go' },
+            { time: '0:04.00', text: 'Will you let me go?' },
+        ],
+        translation: [
+            { time: '0:00.50', text: 'Vem fácil, vai fácil' },
+            { time: '0:04.00', text: 'Vais deixar-me ir?' },
+        ],
+        expressions: [{ line_index: 0, phrase: 'easy come, easy go', explanation: 'Não dar importância ao que se ganha ou perde.' }],
+    };
+
+    async function openResult(user) {
+        api.searchSongs.mockResolvedValue(CANDIDATES);
+        api.analyzeLyrics.mockResolvedValue(WITH_EXPRESSIONS);
+        render(<App />);
+        await user.type(screen.getByLabelText(/nome da música/i), 'queen');
+        await user.click(screen.getByRole('button', { name: /analisar música/i }));
+        await user.click(await screen.findByRole('button', { name: /bohemian rhapsody/i }));
+        await screen.findByText(/Vais deixar-me ir/);
+    }
+
+    it('shows the meaning of an expression when tapped', async () => {
+        const user = userEvent.setup();
+        await openResult(user);
+
+        await user.click(screen.getByRole('button', { name: 'Easy come, easy go' }));
+        expect(screen.getByRole('note')).toHaveTextContent(/Não dar importância/);
+
+        await user.click(screen.getByRole('button', { name: /fechar explicação/i }));
+        expect(screen.queryByRole('note')).toBeNull();
+    });
+
+    it('karaoke shows the current line with its translation, following the clock', async () => {
+        const user = userEvent.setup();
+        await openResult(user);
+
+        await user.click(screen.getByRole('tab', { name: /karaoke/i }));
+        const karaoke = screen.getByRole('region', { name: /modo karaoke/i });
+        expect(karaoke).toHaveTextContent('Vem fácil, vai fácil');
+
+        await user.click(screen.getByRole('button', { name: /adiantar meio segundo/i }));
+        for (let i = 0; i < 7; i++) await user.click(screen.getByRole('button', { name: /adiantar meio segundo/i }));
+        await waitFor(() => expect(karaoke).toHaveTextContent('Vais deixar-me ir?'));
+        expect(karaoke).toHaveTextContent('Will you let me go?');
+    });
+
+    it('karaoke is off for lyrics without times', async () => {
+        const user = userEvent.setup();
+        api.searchSongs.mockResolvedValue(CANDIDATES);
+        api.analyzeLyrics.mockResolvedValue({ ...WITH_EXPRESSIONS, synced: false });
+        render(<App />);
+        await user.type(screen.getByLabelText(/nome da música/i), 'queen');
+        await user.click(screen.getByRole('button', { name: /analisar música/i }));
+        await user.click(await screen.findByRole('button', { name: /bohemian rhapsody/i }));
+        await screen.findByText(/Vais deixar-me ir/);
+
+        expect(screen.getByRole('tab', { name: /karaoke/i })).toBeDisabled();
+        expect(screen.queryByRole('button', { name: /tocar/i })).toBeNull();
     });
 });

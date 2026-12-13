@@ -1,6 +1,22 @@
 # Sinfonia 🎵
 
-Sinfonia é um aplicativo Full Stack de inteligência artificial musical, que além de atuar como um Karaokê com letras sincronizadas, oferece análises profundas, extração de sentimentos e traduções das suas músicas usando a **Google Gemini Audio API**.
+Sinfonia é um aplicativo Full Stack de inteligência artificial musical, que além de atuar como um Karaokê com letras sincronizadas, oferece análises profundas, extração de sentimentos e traduções das suas músicas usando a **Google Gemini API**.
+
+## Como funciona
+
+Há três maneiras de escolher a música:
+
+1. **Pesquisar** pelo nome e artista.
+2. **Colar um link** de uma música do Spotify ou de um vídeo do YouTube (o título é lido pelo oEmbed público de cada serviço).
+3. **Carregar o ficheiro**: o navegador corta um excerto de 30 s (WAV mono, cerca de 1 MB) e só esse excerto é enviado para o Gemini reconhecer a música.
+
+Depois:
+
+- A letra, com tempos quando existem, vem do [LRCLIB](https://lrclib.net), uma base de letras aberta.
+- O Gemini recebe só o texto da letra e devolve a tradução linha a linha, o significado e as expressões e gírias explicadas.
+- Se a letra não existir no LRCLIB, o Gemini ouve a música inteira e transcreve-a (limite de 4 MB por omissão na Vercel).
+- Toca numa expressão sublinhada para ver o que quer dizer. O modo **Karaoke** mostra a linha cantada com a tradução por baixo; sem ficheiro, um relógio com tocar/pausa e ±0,5 s acompanha a música que estiver a tocar noutro lado.
+- A app é uma **PWA**: pode ser instalada, abre offline e guarda as últimas 15 análises para ver sem internet.
 
 ## Estrutura do Projeto
 
@@ -82,13 +98,32 @@ Abra o navegador no endereço exibido (geralmente `http://localhost:5173`) e apr
 
 | Variável | Onde | Para quê | Por omissão |
 |---|---|---|---|
-| `GEMINI_API_KEY` | `.env` na raiz | Chave da Gemini API | — (obrigatória) |
-| `CORS_ORIGINS` | ambiente do backend | Origens autorizadas, separadas por vírgula (ex.: `https://sinfonia.app,https://www.sinfonia.app`) | `localhost`, `:3000`, `:5173`, `:5175` |
-| `VITE_API_URL` | `frontend/.env` | URL base do backend (sem `/api/analyze`) | `http://localhost:8000` |
+| `GEMINI_API_KEY` | `.env` na raiz / ambiente do backend | Chave da Gemini API | — (obrigatória) |
+| `GEMINI_MODEL` | ambiente do backend | Modelo do Gemini (ex.: `gemini-3.8-flash`) | `gemini-3-flash-preview` |
+| `GEMINI_TIMEOUT_SECONDS` | ambiente do backend | Tempo máximo de cada chamada ao Gemini | `120` |
+| `CORS_ORIGINS` | ambiente do backend | Origens autorizadas, separadas por vírgula (ex.: `https://sinfonia.vercel.app`) | `localhost`, `:3000`, `:5173`, `:5175` |
+| `LRCLIB_BASE_URL` | ambiente do backend | Endereço do LRCLIB | `https://lrclib.net` |
+| `VITE_API_URL` | `frontend/.env` / ambiente do frontend | URL base do backend (sem `/api/...`) | `http://localhost:8000` |
+| `VITE_MAX_UPLOAD_MB` | `frontend/.env` / ambiente do frontend | Tamanho máximo do ficheiro enviado inteiro | `4` |
 
 Para o frontend, copie `frontend/.env.example` para `frontend/.env` e ajuste se o backend não estiver em `localhost:8000`.
 
-Para listar os modelos Gemini disponíveis para a sua chave: `cd backend && python list_models.py` (gera `models.txt`, que não é versionado).
+---
+
+## ☁️ Publicar na Vercel
+
+São dois projetos na Vercel, a partir do mesmo repositório:
+
+1. **Backend**: *Root Directory* = `backend`. A Vercel deteta o FastAPI em `app/main.py`. `backend/vercel.json` dá até 120 s a cada pedido.
+   Variáveis: `GEMINI_API_KEY` (obrigatória) e `CORS_ORIGINS` com o endereço do frontend.
+2. **Frontend**: *Root Directory* = `frontend`. A Vercel deteta o Vite e publica `dist/`.
+   Variável: `VITE_API_URL` com o endereço do backend.
+
+Limites a ter em conta:
+
+- A Vercel aceita cerca de 4,5 MB por pedido. O reconhecimento envia só um excerto de 30 s, por isso cabe. A transcrição da música inteira só funciona com ficheiros até `VITE_MAX_UPLOAD_MB`.
+- Os endpoints chamam o Gemini com a tua chave e não têm limite de pedidos. Convém ativar uma regra de *rate limiting* no Firewall da Vercel antes de divulgar o endereço.
+- O LRCLIB é gratuito e não pede chave, mas as letras são enviadas pela comunidade; confirma os direitos antes de uso comercial.
 
 ---
 

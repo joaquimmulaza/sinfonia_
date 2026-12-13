@@ -1,14 +1,15 @@
 import React, { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 
-const loadingMessages = [
+const defaultMessages = [
     "A fazer upload da faixa...",
     "A isolar os vocais e instrumentos...",
     "A traduzir as letras e gírias...",
     "A analisar a vibe e o significado..."
 ];
 
-export default function LoadingState() {
+export default function LoadingState({ messages = defaultMessages }) {
+    const loadingMessages = messages.length ? messages : defaultMessages
     const [messageIndex, setMessageIndex] = useState(0)
 
     useEffect(() => {
@@ -16,7 +17,7 @@ export default function LoadingState() {
             setMessageIndex((prev) => (prev + 1) % loadingMessages.length)
         }, 2500) // Change message every 2.5 seconds
         return () => clearInterval(interval)
-    }, [])
+    }, [loadingMessages.length])
 
     return (
         <div className="flex flex-col items-center justify-center h-full space-y-8 p-12">
@@ -65,7 +66,7 @@ export default function LoadingState() {
                         className="text-center space-y-2 w-full px-6"
                     >
                         <h3 className="text-xl md:text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-primary/80 to-primary leading-tight">
-                            {loadingMessages[messageIndex]}
+                            {loadingMessages[messageIndex % loadingMessages.length]}
                         </h3>
                         <p className="text-muted-foreground text-sm md:text-base animate-pulse">Sinfonia AI is processing...</p>
                     </motion.div>

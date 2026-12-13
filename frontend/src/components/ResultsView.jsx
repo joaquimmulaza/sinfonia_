@@ -1,31 +1,19 @@
 import React, { useEffect, useRef } from 'react'
 import { motion } from 'framer-motion'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { parseTime } from '@/lib/time'
+import ExpressionText, { ExpressionNote } from './ExpressionText'
 
 // I'll stick to standard div with overflow for scroll area to avoid missing components, or implement a simple one.
 // The prompt asked for "Button, Card, Skeleton, Select". It didn't ask for ScrollArea or Tabs explicitly, but "painel sincronizado... ou em aba".
 // I'll implement a simple tab system or just use side-by-side.
 
-export default function ResultsView({ data, activeLineIndex = -1, currentTime = 0 }) {
+export default function ResultsView({ data, activeLineIndex = -1, currentTime = 0, expressionsByLine = new Map(), openExpression = null, onOpenExpression = () => { }, onCloseExpression = () => { } }) {
     const { lyrics, translation, meaning } = data
 
     // Refs for scrolling
     const originalRefs = useRef([])
     const translationRefs = useRef([])
-
-    const parseTime = (timeStr) => {
-        if (!timeStr) return 0
-        const parts = String(timeStr).trim().split(':').map(Number)
-        let seconds = 0
-        if (parts.length === 2) {
-            seconds = parts[0] * 60 + parts[1]
-        } else if (parts.length === 3) {
-            seconds = parts[0] * 3600 + parts[1] * 60 + parts[2]
-        } else if (parts.length === 1) {
-            seconds = parts[0] // fallback if it's just seconds
-        }
-        return seconds
-    }
 
     useEffect(() => {
         if (activeLineIndex >= 0) {
@@ -103,12 +91,12 @@ export default function ResultsView({ data, activeLineIndex = -1, currentTime = 
                                     transition={{ delay: idx * 0.05 }}
                                     className={`p-2 rounded transition-all duration-300 ${isActive ? 'bg-primary/10 font-medium' : 'hover:bg-primary/5'}`}
                                 >
-                                    <span className="text-xs text-muted-foreground block mb-1 font-mono">{line.time}</span>
+                                    {line.time && <span className="text-xs text-muted-foreground block mb-1 font-mono">{line.time}</span>}
                                     {line.words && line.words.length > 0 ? (
                                         <p className="text-base leading-relaxed flex flex-wrap gap-x-1">
                                             {line.words.map((w, wIdx) => {
-                                                const start = parseTime(w.start_time);
-                                                const end = parseTime(w.end_time);
+                                                const start = parseTime(w.start_time) ?? Infinity;
+                                                const end = parseTime(w.end_time) ?? -Infinity;
                                                 // If currentTime is past the word's end, it's sung.
                                                 // If currentTime is between start and end, it's currently being sung.
                                                 const isSung = currentTime >= start;
@@ -128,7 +116,27 @@ export default function ResultsView({ data, activeLineIndex = -1, currentTime = 
                                             })}
                                         </p>
                                     ) : (
-                                        <p className="text-base leading-relaxed">{line.text}</p>
+                                        <p className="text-base leading-relaxed">
+                                            <ExpressionText
+                                                text={line.text}
+                                                expressions={expressionsByLine.get(idx) || []}
+                                                openPhrase={openExpression?.lineIndex === idx ? openExpression.phrase : null}
+                                                onOpen={(expr) => onOpenExpression(expr, idx)}
+                                            />
+                                        </p>
+                                    )}
+                                    {line.words && line.words.length > 0 && (expressionsByLine.get(idx) || []).length > 0 && (
+                                        <div className="flex flex-wrap gap-2 mt-1">
+                                            {expressionsByLine.get(idx).map((expr) => (
+                                                <button key={expr.phrase} type="button" onClick={() => onOpenExpression(expr, idx)}
+                                                    className="text-xs rounded-full border border-primary/40 px-2 py-0.5 text-primary hover:bg-primary/10">
+                                                    {expr.phrase}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+                                    {openExpression?.lineIndex === idx && (
+                                        <ExpressionNote expression={openExpression} onClose={onCloseExpression} />
                                     )}
                                 </motion.div>
                             )
@@ -158,7 +166,7 @@ export default function ResultsView({ data, activeLineIndex = -1, currentTime = 
                                     transition={{ delay: idx * 0.05 }}
                                     className={`p-2 rounded transition-all duration-300 ${isActive ? 'bg-primary/10 font-medium' : 'hover:bg-primary/5'}`}
                                 >
-                                    <span className="text-xs text-muted-foreground block mb-1 font-mono">{line.time}</span>
+                                    {line.time && <span className="text-xs text-muted-foreground block mb-1 font-mono">{line.time}</span>}
                                     <p className="text-base leading-relaxed">{line.text}</p>
                                 </motion.div>
                             )

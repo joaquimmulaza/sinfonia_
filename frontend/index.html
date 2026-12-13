@@ -1,11 +1,39 @@
 <!doctype html>
-<html lang="en">
+<html lang="pt">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Sinfonia</title>
+    <meta name="description" content="Letra, tradução e significado de qualquer música." />
+    <meta name="theme-color" content="#0f172a" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Sinfonia" />
+    <style>
+      /* Startup screen: same background and mark as the installed app's native splash. */
+      #splash {
+        position: fixed; inset: 0; z-index: 9999;
+        display: flex; align-items: center; justify-content: center;
+        background: #0f172a; transition: opacity 0.25s ease-out;
+      }
+      #splash svg { width: 96px; height: 96px; animation: splash-pulse 0.9s ease-in-out 0.6s infinite alternate; }
+      #splash.splash-hide { opacity: 0; pointer-events: none; }
+      @keyframes splash-pulse { from { transform: scale(1); opacity: 1; } to { transform: scale(1.08); opacity: 0.85; } }
+      @media (prefers-reduced-motion: reduce) { #splash svg { animation: none; } #splash { transition: none; } }
+    </style>
   </head>
   <body>
+    <div id="splash" aria-hidden="true">
+      <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" fill="#ffffff">
+        <ellipse cx="38" cy="72" rx="18" ry="14" />
+        <rect x="49" y="18" width="7" height="56" />
+        <polygon points="56,18 80,36 80,46 56,30" />
+      </svg>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

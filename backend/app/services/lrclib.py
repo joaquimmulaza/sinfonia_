@@ -1,0 +1,128 @@
+"""Lyrics lookup through the public LRCLIB API (https://lrclib.net)."""
+import logging
+import os
+import re
+from typing import List, Optional
+
+import httpx
+
+from app.models import LyricLine, TrackCandidate
+
+logger = logging.getLogger(__name__)
+
+USER_AGENT = "Sinfonia (https://github.com/joaquimmulaza/sinfonia_)"
+MAX_CANDIDATES = 8
+TIMEOUT_SECONDS = 10.0
+
+_LRC_TIME = re.compile(r"\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]")
+# Word-level timestamps in "enhanced" LRC, e.g. <00:12.30>
+_WORD_TIME = re.compile(r"<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>")
+
+
+class LyricsServiceError(Exception):
+    """LRCLIB could not be reached or answered with an error."""
+
+
+def base_url() -> str:
+    return os.getenv("LRCLIB_BASE_URL", "https://lrclib.net").rstrip("/")
+
+
+def make_client() -> httpx.AsyncClient:
+    """Separate factory so tests can swap in a mock transport."""
+    return httpx.AsyncClient(
+        base_url=base_url(),
+        headers={"User-Agent": USER_AGENT},
+        timeout=TIMEOUT_SECONDS,
+    )
+
+
+def _to_candidate(item: dict) -> Optional[TrackCandidate]:
+    try:
+        if item.get("instrumental"):
+            return None
+        if not (item.get("syncedLyrics") or item.get("plainLyrics")):
+            return None
+        return TrackCandidate(
+            id=int(item["id"]),
+            title=str(item.get("trackName") or item.get("name") or ""),
+            artist=str(item.get("artistName") or ""),
+            album=item.get("albumName") or None,
+            duration=item.get("duration"),
+            synced=bool(item.get("syncedLyrics")),
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+async def search(query: str) -> List[TrackCandidate]:
+    """Return up to MAX_CANDIDATES tracks that have lyrics, synced ones first."""
+    query = query.strip()
+    if not query:
+        return []
+    try:
+        async with make_client() as client:
+            response = await client.get("/api/search", params={"q": query})
+            response.raise_for_status()
+            items = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("LRCLIB search failed: %s", exc)
+        raise LyricsServiceError("search failed") from exc
+
+    candidates = [c for c in (_to_candidate(i) for i in items if isinstance(i, dict)) if c]
+    # Stable sort keeps LRCLIB's relevance order inside each group.
+    candidates.sort(key=lambda c: not c.synced)
+    return candidates[:MAX_CANDIDATES]
+
+
+async def get_track(track_id: int) -> Optional[dict]:
+    """Return the raw LRCLIB track, or None if it does not exist."""
+    try:
+        async with make_client() as client:
+            response = await client.get(f"/api/get/{int(track_id)}")
+            if response.status_code == 404:
+                return None
+            response.raise_for_status()
+            data = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("LRCLIB get failed: %s", exc)
+        raise LyricsServiceError("get failed") from exc
+    return data if isinstance(data, dict) else None
+
+
+def _format_time(minutes: int, seconds: float) -> str:
+    return f"{minutes}:{seconds:05.2f}"
+
+
+def parse_synced(lrc: str) -> List[LyricLine]:
+    """Turn LRC text ("[01:23.45] words") into lines with "m:ss.xx" times, sorted by time.
+
+    Metadata tags like [ar:...] and empty lines are skipped. A line with several
+    timestamps (repeated chorus) is emitted once per timestamp.
+    """
+    entries = []
+    for raw in (lrc or "").splitlines():
+        stamps = list(_LRC_TIME.finditer(raw))
+        if not stamps:
+            continue
+        text = re.sub(r"\s{2,}", " ", _WORD_TIME.sub("", _LRC_TIME.sub("", raw))).strip()
+        if not text:
+            continue
+        for match in stamps:
+            minutes = int(match.group(1))
+            seconds = float(match.group(2).replace(":", "."))
+            entries.append((minutes * 60 + seconds, _format_time(minutes, seconds), text))
+    entries.sort(key=lambda e: e[0])
+    return [LyricLine(time=time, text=text) for _, time, text in entries]
+
+
+def parse_plain(plain: str) -> List[LyricLine]:
+    """Plain lyrics have no timing: every line gets an empty time."""
+    return [LyricLine(time="", text=line.strip()) for line in (plain or "").splitlines() if line.strip()]
+
+
+def lines_from_track(track: dict) -> tuple[List[LyricLine], bool]:
+    """Best available lyrics for a track and whether they are time-synced."""
+    synced = parse_synced(track.get("syncedLyrics") or "")
+    if synced:
+        return synced, True
+    return parse_plain(track.get("plainLyrics") or ""), False
