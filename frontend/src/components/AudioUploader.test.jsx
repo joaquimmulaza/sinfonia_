@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import UploadView from './UploadView';
 import App from '../App';
 import * as api from '../services/api';
@@ -285,5 +285,47 @@ describe('Expressions and karaoke', () => {
 
         expect(screen.getByRole('tab', { name: /karaoke/i })).toBeDisabled();
         expect(screen.queryByRole('button', { name: /tocar/i })).toBeNull();
+    });
+});
+
+describe('Phone layout', () => {
+    const PHONE = {
+        ...RESULT,
+        lyrics: [{ time: '0:01.00', text: 'Spill the beans' }, { time: '0:03.00', text: 'Second line' }],
+        translation: [{ time: '0:01.00', text: 'Conta tudo' }, { time: '0:03.00', text: 'Segunda linha' }],
+        expressions: [{ line_index: 0, phrase: 'Spill the beans', explanation: 'Revelar um segredo.' }],
+        meaning: { ...RESULT.meaning, context: 'Contexto longo', metaphors: [{ text: 'Silhouetto', explanation: 'Sombra' }] },
+    };
+
+    beforeEach(() => {
+        window.matchMedia = (query) => ({
+            matches: query.includes('max-width'),
+            addListener() { }, removeListener() { }, addEventListener() { }, removeEventListener() { },
+        });
+    });
+
+    afterEach(() => {
+        window.matchMedia = () => ({ matches: false, addListener() { }, removeListener() { }, addEventListener() { }, removeEventListener() { } });
+    });
+
+    it('shows each line with its translation under it, a collapsible meaning card, and tappable expressions', async () => {
+        const user = userEvent.setup();
+        api.searchSongs.mockResolvedValue(CANDIDATES);
+        api.analyzeLyrics.mockResolvedValue(PHONE);
+        render(<App />);
+        await user.type(screen.getByLabelText(/nome da música/i), 'queen');
+        await user.click(screen.getByRole('button', { name: /analisar música/i }));
+        await user.click(await screen.findByRole('button', { name: /bohemian rhapsody/i }));
+
+        const section = await screen.findByRole('region', { name: /letra e tradução/i });
+        expect(section).toHaveTextContent(/Spill the beans\s*Conta tudo/);
+        expect(screen.queryByText('Letra original')).toBeNull();
+
+        expect(screen.queryByText('Contexto longo')).toBeNull();
+        await user.click(screen.getByRole('button', { name: /ver contexto e metáforas/i }));
+        expect(screen.getByText('Contexto longo')).toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: 'Spill the beans' }));
+        expect(screen.getByRole('note')).toHaveTextContent(/Revelar um segredo/);
     });
 });

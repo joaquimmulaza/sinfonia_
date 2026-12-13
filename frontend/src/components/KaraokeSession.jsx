@@ -61,13 +61,13 @@ export default function KaraokeSession({ data, audioFile }) {
             <div className="flex flex-wrap items-center gap-2 mb-2 px-4">
                 <div role="tablist" aria-label="Vista" className="inline-flex rounded-lg bg-muted p-1">
                     <button type="button" role="tab" aria-selected={mode === 'list'} onClick={() => setMode('list')}
-                        className={`flex items-center gap-1 rounded-md px-3 py-1.5 text-sm ${mode === 'list' ? 'bg-background shadow-sm' : 'text-muted-foreground'}`}>
+                        className={`flex items-center gap-1 rounded-md px-3 min-h-[40px] text-sm ${mode === 'list' ? 'bg-background shadow-sm' : 'text-muted-foreground'}`}>
                         <ListMusic className="w-4 h-4" aria-hidden="true" /> Letra completa
                     </button>
                     <button type="button" role="tab" aria-selected={mode === 'karaoke'} onClick={() => setMode('karaoke')}
                         disabled={!synced}
                         title={synced ? undefined : 'Esta letra não tem tempos, por isso não dá para seguir em karaoke.'}
-                        className={`flex items-center gap-1 rounded-md px-3 py-1.5 text-sm disabled:opacity-50 ${mode === 'karaoke' ? 'bg-background shadow-sm' : 'text-muted-foreground'}`}>
+                        className={`flex items-center gap-1 rounded-md px-3 min-h-[40px] text-sm disabled:opacity-50 ${mode === 'karaoke' ? 'bg-background shadow-sm' : 'text-muted-foreground'}`}>
                         <Mic2 className="w-4 h-4" aria-hidden="true" /> Karaoke
                     </button>
                 </div>
@@ -76,7 +76,7 @@ export default function KaraokeSession({ data, audioFile }) {
                 )}
             </div>
 
-            <div className={`flex-1 overflow-hidden ${audioSrc || showClock ? 'pb-24' : ''}`}>
+            <div className={`flex-1 overflow-hidden ${showClock ? 'pb-36 sm:pb-24' : audioSrc ? 'pb-24' : ''}`}>
                 {mode === 'karaoke' && synced ? (
                     <div className="max-w-3xl mx-auto">
                         <KaraokeMode
@@ -104,17 +104,17 @@ export default function KaraokeSession({ data, audioFile }) {
             {audioSrc && <AudioPlayer src={audioSrc} onTimeUpdate={handleTimeUpdate} />}
 
             {showClock && (
-                <div className="fixed bottom-0 left-0 right-0 bg-background/80 backdrop-blur-md border-t border-border p-3 z-50">
+                <div className="fixed bottom-0 left-0 right-0 bg-background/90 backdrop-blur-md border-t border-border px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] z-50">
                     <div className="container max-w-screen-2xl mx-auto flex flex-wrap items-center justify-center gap-2">
                         <span className="text-xs text-muted-foreground w-full text-center sm:w-auto">Põe a música a tocar e carrega em tocar ao mesmo tempo.</span>
-                        <Button type="button" size="sm" variant="outline" onClick={() => clock.nudge(-0.5)} aria-label="Atrasar meio segundo">−0,5 s</Button>
+                        <Button type="button" variant="outline" className="h-11 px-3" onClick={() => clock.nudge(-0.5)} aria-label="Atrasar meio segundo">−0,5 s</Button>
                         {clock.playing ? (
-                            <Button type="button" size="sm" onClick={clock.pause} className="gap-1"><Pause className="w-4 h-4" aria-hidden="true" /> Pausa</Button>
+                            <Button type="button" onClick={clock.pause} className="h-11 gap-1 px-5"><Pause className="w-4 h-4" aria-hidden="true" /> Pausa</Button>
                         ) : (
-                            <Button type="button" size="sm" onClick={clock.play} className="gap-1"><Play className="w-4 h-4" aria-hidden="true" /> Tocar</Button>
+                            <Button type="button" onClick={clock.play} className="h-11 gap-1 px-5"><Play className="w-4 h-4" aria-hidden="true" /> Tocar</Button>
                         )}
-                        <Button type="button" size="sm" variant="outline" onClick={() => clock.nudge(0.5)} aria-label="Adiantar meio segundo">+0,5 s</Button>
-                        <Button type="button" size="sm" variant="ghost" onClick={clock.reset} aria-label="Recomeçar"><RotateCcw className="w-4 h-4" aria-hidden="true" /></Button>
+                        <Button type="button" variant="outline" className="h-11 px-3" onClick={() => clock.nudge(0.5)} aria-label="Adiantar meio segundo">+0,5 s</Button>
+                        <Button type="button" variant="ghost" className="h-11 w-11 p-0" onClick={clock.reset} aria-label="Recomeçar"><RotateCcw className="w-4 h-4" aria-hidden="true" /></Button>
                         <span className="font-mono text-sm tabular-nums w-12 text-center" aria-live="off">{formatClock(clock.time)}</span>
                     </div>
                 </div>

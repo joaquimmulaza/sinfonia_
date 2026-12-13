@@ -35,7 +35,7 @@ export function ExpressionNote({ expression, onClose }) {
         <div role="note" className="mt-2 rounded-md border border-primary/30 bg-primary/5 p-3 text-sm text-foreground">
             <div className="flex items-start justify-between gap-2">
                 <p><span className="font-semibold">“{expression.phrase}”</span>: {expression.explanation}</p>
-                <button type="button" onClick={onClose} aria-label="Fechar explicação" className="text-muted-foreground hover:text-foreground">×</button>
+                <button type="button" onClick={onClose} aria-label="Fechar explicação" className="-m-2 h-11 w-11 shrink-0 flex items-center justify-center text-lg text-muted-foreground hover:text-foreground">×</button>
             </div>
         </div>
     )

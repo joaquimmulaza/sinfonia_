@@ -82,7 +82,7 @@ export default function UploadView({ onAnalyze, initialMode = 'search' }) {
     return (
         <form onSubmit={handleSubmit} className="flex flex-col items-center justify-center p-4 sm:p-8 space-y-6 w-full max-w-2xl mx-auto">
             <div className="text-center space-y-2">
-                <h2 className="text-3xl font-bold tracking-tight">Que música queres perceber?</h2>
+                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">Que música queres perceber?</h2>
                 <p className="text-muted-foreground">Letra, tradução e significado, a partir do nome, de um link ou do ficheiro.</p>
             </div>
 
@@ -106,7 +106,7 @@ export default function UploadView({ onAnalyze, initialMode = 'search' }) {
                         tabIndex={mode === id ? 0 : -1}
                         aria-selected={mode === id}
                         onClick={() => setMode(id)}
-                        className={`flex items-center justify-center gap-2 rounded-md py-2 text-sm font-medium transition-colors ${mode === id ? 'bg-background shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                        className={`flex items-center justify-center gap-1.5 sm:gap-2 rounded-md min-h-[44px] text-sm font-medium transition-colors ${mode === id ? 'bg-background shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
                     >
                         <Icon className="w-4 h-4" aria-hidden="true" />
                         {label}
@@ -150,7 +150,7 @@ export default function UploadView({ onAnalyze, initialMode = 'search' }) {
 
             {mode === 'file' && (
                 <div
-                    className={`w-full p-10 border-2 border-dashed rounded-xl transition-all duration-300 ease-in-out cursor-pointer flex flex-col items-center justify-center gap-4 group ${isDragging
+                    className={`w-full p-6 sm:p-10 border-2 border-dashed rounded-xl transition-all duration-300 ease-in-out cursor-pointer flex flex-col items-center justify-center gap-4 group ${isDragging
                         ? 'border-primary bg-primary/10 scale-[1.02]'
                         : 'border-muted-foreground/25 hover:border-primary/50 hover:bg-muted/50'
                         } ${file ? 'border-primary bg-primary/5' : ''}`}

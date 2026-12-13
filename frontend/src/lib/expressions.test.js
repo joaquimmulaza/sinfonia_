@@ -67,3 +67,11 @@ describe('useSyncClock', () => {
         vi.useRealTimers();
     });
 });
+
+describe('isIos', async () => {
+    const { isIos } = await import('./useInstallPrompt');
+    it('detects iPhone and not Android', () => {
+        expect(isIos('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)')).toBe(true);
+        expect(isIos('Mozilla/5.0 (Linux; Android 15; Pixel 9)')).toBe(false);
+    });
+});

@@ -3,6 +3,7 @@ import UploadView from './components/UploadView'
 import LoadingState from './components/LoadingState'
 import CandidateList from './components/CandidateList'
 import RecentList from './components/RecentList'
+import InstallButton from './components/InstallButton'
 import { analyzeMusic, analyzeLyrics, identifySong, resolveLink, searchSongs } from './services/api'
 import { makeClip } from './lib/audioClip'
 import { saveAnalysis, listAnalyses, getAnalysis, removeAnalysis } from './lib/history'
@@ -156,17 +157,20 @@ function App() {
     return (
         <div className="min-h-screen bg-background text-foreground flex flex-col font-sans transition-colors duration-300">
             {/* Header */}
-            <header className="border-b border-border/40 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+            <header className="border-b border-border/40 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 pt-[env(safe-area-inset-top)]">
                 <div className="container flex h-14 max-w-screen-2xl items-center justify-between px-4 md:px-8">
                     <div className="flex items-center gap-2 font-bold text-xl tracking-tighter">
                         <span className="text-primary text-2xl">♪</span> Sinfonia
                     </div>
-                    {view === 'results' && (
-                        <Button variant="ghost" size="sm" onClick={handleReset} className="gap-2">
-                            <ArrowLeft className="w-4 h-4" />
-                            Nova análise
-                        </Button>
-                    )}
+                    <div className="flex items-center gap-2">
+                        {view === 'results' && (
+                            <Button variant="ghost" size="sm" onClick={handleReset} className="gap-2 h-10">
+                                <ArrowLeft className="w-4 h-4" />
+                                Nova análise
+                            </Button>
+                        )}
+                        {view !== 'results' && <InstallButton />}
+                    </div>
                 </div>
             </header>
 
@@ -184,7 +188,7 @@ function App() {
                     <div className="absolute bottom-[-10%] right-[-10%] w-[500px] h-[500px] rounded-full bg-secondary/20 blur-3xl opacity-50" />
                 </div>
 
-                <div className="container max-w-screen-2xl py-6 flex-1 flex flex-col px-4 md:px-8">
+                <div className="container max-w-screen-2xl py-4 sm:py-6 flex-1 flex flex-col px-3 sm:px-4 md:px-8">
                     {view === 'input' && (
                         <div className="flex-1 flex flex-col items-center justify-center gap-6 animate-in fade-in zoom-in duration-500 w-full">
                             {error && (
@@ -220,7 +224,7 @@ function App() {
                     {view === 'results' && data && (
                         <div className="flex-1 animate-in slide-in-from-bottom-4 duration-700 h-full flex flex-col">
                             <div className="mb-6">
-                                <h1 className="text-3xl font-bold tracking-tight">{data.title}</h1>
+                                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight break-words">{data.title}</h1>
                                 <p className="text-muted-foreground">
                                     {data.artist ? `${data.artist} · ` : ''}
                                     {data.source === 'lrclib' ? 'Letra do LRCLIB, tradução e significado por IA' : 'Letra transcrita, tradução e significado por IA'}
