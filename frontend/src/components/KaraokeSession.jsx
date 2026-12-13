@@ -123,7 +123,7 @@ export default function KaraokeSession({ data, audioFile }) {
                 )}
             </div>
 
-            <div className={`flex-1 overflow-hidden ${hasVideo ? 'pb-72' : showClock ? 'pb-56 sm:pb-44' : audioSrc ? 'pb-24' : ''}`}>
+            <div className={`flex-1 overflow-hidden ${hasVideo ? 'pb-[22rem]' : showClock ? 'pb-56 sm:pb-44' : audioSrc ? 'pb-24' : ''}`}>
                 {mode === 'karaoke' && synced ? (
                     <div className="max-w-3xl mx-auto">
                         <KaraokeMode

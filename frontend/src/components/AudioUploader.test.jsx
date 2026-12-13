@@ -481,8 +481,11 @@ describe('Playing the song from YouTube', () => {
                 this.getPlayerState = () => this.state;
                 this.seekTo = vi.fn((t) => { this.time = t; });
                 this.playVideo = vi.fn(() => { this.state = 1; });
+                this.pauseVideo = vi.fn(() => { this.state = 2; });
+                this.getDuration = () => 354;
                 this.destroy = vi.fn();
                 players.push(this);
+                options.events?.onReady?.();
             }),
         };
     });
@@ -544,5 +547,24 @@ describe('Playing the song from YouTube', () => {
         await user.click(screen.getByRole('button', { name: /toca aqui quando começar/i }));
         expect(players[0].seekTo).toHaveBeenCalledWith(5, true);
         expect(players[0].playVideo).toHaveBeenCalled();
+    });
+
+    it("uses Sinfonia's own controls with YouTube's hidden and a player at least 200 px high", async () => {
+        const user = userEvent.setup();
+        mockLyricsFlow(RESULT);
+        api.getVideo.mockResolvedValue({ video_id: 'TOPIC000001' });
+        await searchAndPick(user);
+        await waitFor(() => expect(players).toHaveLength(1));
+
+        expect(players[0].options.playerVars.controls).toBe(0);
+        expect(document.querySelector('[title="A música no YouTube"]').parentElement.className).toContain('h-[200px]');
+        await user.click(await screen.findByRole('button', { name: /tocar a música/i }));
+        expect(players[0].playVideo).toHaveBeenCalled();
+        await user.click(await screen.findByRole('button', { name: /pausa/i }));
+        expect(players[0].pauseVideo).toHaveBeenCalled();
+        const slider = screen.getByRole('slider', { name: /posição na música/i });
+        await waitFor(() => expect(slider).not.toBeDisabled());
+        fireEvent.change(slider, { target: { value: '60' } });
+        expect(players[0].seekTo).toHaveBeenCalledWith(60, true);
     });
 });
