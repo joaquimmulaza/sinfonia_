@@ -9,6 +9,9 @@ import * as audioClip from '../lib/audioClip';
 vi.mock('../services/api', () => ({
     analyzeMusic: vi.fn(),
     analyzeLyrics: vi.fn(),
+    getLyrics: vi.fn(),
+    getTranslation: vi.fn(),
+    getMeaning: vi.fn(),
     identifySong: vi.fn(),
     resolveLink: vi.fn(),
     searchSongs: vi.fn(),
@@ -46,6 +49,15 @@ beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
 });
+
+// The app loads lyrics first, then translation and meaning separately.
+function mockLyricsFlow(result) {
+    api.getLyrics.mockResolvedValue({
+        track_id: 42, title: result.title, artist: result.artist, synced: result.synced !== false, lyrics: result.lyrics,
+    });
+    api.getTranslation.mockResolvedValue({ translation: result.translation });
+    api.getMeaning.mockResolvedValue({ meaning: result.meaning, expressions: result.expressions || [] });
+}
 
 describe('UploadView', () => {
     it('starts on search and sends the query with the language', async () => {
@@ -124,7 +136,7 @@ describe('App flows', () => {
     it('search: shows matches, then lyrics, translation and meaning', async () => {
         const user = userEvent.setup();
         api.searchSongs.mockResolvedValue(CANDIDATES);
-        api.analyzeLyrics.mockResolvedValue(RESULT);
+        mockLyricsFlow(RESULT);
         render(<App />);
 
         await user.type(screen.getByLabelText(/nome da música/i), 'queen bohemian');
@@ -138,7 +150,9 @@ describe('App flows', () => {
             expect(screen.getByText(/A profound song about regret/i)).toBeInTheDocument();
         }, { timeout: 3000 });
         expect(api.searchSongs).toHaveBeenCalledWith('queen bohemian');
-        expect(api.analyzeLyrics).toHaveBeenCalledWith({ trackId: 42, language: expect.objectContaining({ id: 'pt', name: 'Portuguese' }) });
+        expect(api.getLyrics).toHaveBeenCalledWith(42);
+        expect(api.getTranslation).toHaveBeenCalledWith(42, expect.objectContaining({ name: 'Portuguese' }));
+        expect(api.getMeaning).toHaveBeenCalledWith(42, expect.objectContaining({ name: 'Portuguese' }));
         // No audio file: no player is shown.
         expect(document.querySelector('audio')).toBeNull();
     });
@@ -161,7 +175,7 @@ describe('App flows', () => {
         const clip = new Blob(['wav'], { type: 'audio/wav' });
         audioClip.makeClip.mockResolvedValue(clip);
         api.identifySong.mockResolvedValue({ ...CANDIDATES, identified_title: 'Bohemian Rhapsody', identified_artist: 'Queen' });
-        api.analyzeLyrics.mockResolvedValue(RESULT);
+        mockLyricsFlow(RESULT);
         render(<App />);
 
         await user.click(screen.getByRole('tab', { name: /ficheiro/i }));
@@ -198,7 +212,7 @@ describe('App flows', () => {
     it('saves results and reopens them from the recent list', async () => {
         const user = userEvent.setup();
         api.searchSongs.mockResolvedValue(CANDIDATES);
-        api.analyzeLyrics.mockResolvedValue(RESULT);
+        mockLyricsFlow(RESULT);
         render(<App />);
 
         await user.type(screen.getByLabelText(/nome da música/i), 'queen');
@@ -209,7 +223,7 @@ describe('App flows', () => {
         await user.click(screen.getByRole('button', { name: /nova análise/i }));
         await user.click(screen.getByRole('button', { name: /^bohemian rhapsody/i }));
         expect(await screen.findByText(/Mama, just killed a man/i)).toBeInTheDocument();
-        expect(api.analyzeLyrics).toHaveBeenCalledTimes(1);
+        expect(api.getLyrics).toHaveBeenCalledTimes(1);
     });
 
     it('shows the server error message', async () => {
@@ -240,7 +254,7 @@ describe('Expressions and karaoke', () => {
 
     async function openResult(user) {
         api.searchSongs.mockResolvedValue(CANDIDATES);
-        api.analyzeLyrics.mockResolvedValue(WITH_EXPRESSIONS);
+        mockLyricsFlow(WITH_EXPRESSIONS);
         render(<App />);
         await user.type(screen.getByLabelText(/nome da música/i), 'queen');
         await user.click(screen.getByRole('button', { name: /analisar música/i }));
@@ -276,7 +290,7 @@ describe('Expressions and karaoke', () => {
     it('karaoke is off for lyrics without times', async () => {
         const user = userEvent.setup();
         api.searchSongs.mockResolvedValue(CANDIDATES);
-        api.analyzeLyrics.mockResolvedValue({ ...WITH_EXPRESSIONS, synced: false });
+        mockLyricsFlow({ ...WITH_EXPRESSIONS, synced: false });
         render(<App />);
         await user.type(screen.getByLabelText(/nome da música/i), 'queen');
         await user.click(screen.getByRole('button', { name: /analisar música/i }));
@@ -311,7 +325,7 @@ describe('Phone layout', () => {
     it('shows each line with its translation under it, a collapsible meaning card, and tappable expressions', async () => {
         const user = userEvent.setup();
         api.searchSongs.mockResolvedValue(CANDIDATES);
-        api.analyzeLyrics.mockResolvedValue(PHONE);
+        mockLyricsFlow(PHONE);
         render(<App />);
         await user.type(screen.getByLabelText(/nome da música/i), 'queen');
         await user.click(screen.getByRole('button', { name: /analisar música/i }));
@@ -348,7 +362,7 @@ describe('Lyrics layout and one-tap sync', () => {
 
     async function open(user, data = SONG) {
         api.searchSongs.mockResolvedValue(CANDIDATES);
-        api.analyzeLyrics.mockResolvedValue(data);
+        mockLyricsFlow(data);
         render(<App />);
         await user.type(screen.getByLabelText(/nome da música/i), 'queen');
         await user.click(screen.getByRole('button', { name: /analisar música/i }));
@@ -394,5 +408,57 @@ describe('Lyrics layout and one-tap sync', () => {
         const user = userEvent.setup();
         await open(user, { ...SONG, synced: false });
         expect(screen.queryByRole('button', { name: /seguir a partir de/i })).toBeNull();
+    });
+});
+
+describe('Progressive loading and lyrics-only mode', () => {
+    async function pickSong(user) {
+        api.searchSongs.mockResolvedValue(CANDIDATES);
+        render(<App />);
+        await user.type(screen.getByLabelText(/nome da música/i), 'migos');
+        await user.click(screen.getByRole('button', { name: /analisar música/i }));
+        await user.click(await screen.findByRole('button', { name: /bohemian rhapsody/i }));
+    }
+
+    it('shows the lyrics before the translation and meaning arrive', async () => {
+        const user = userEvent.setup();
+        mockLyricsFlow(RESULT);
+        let finishTranslation;
+        api.getTranslation.mockReturnValue(new Promise((resolve) => { finishTranslation = resolve; }));
+        api.getMeaning.mockReturnValue(new Promise(() => { }));
+        await pickSong(user);
+
+        expect(await screen.findByText(/Mama, just killed a man/i)).toBeInTheDocument();
+        expect(screen.getByText(/a traduzir/i)).toBeInTheDocument();
+        expect(screen.getByText(/a explicar o significado/i)).toBeInTheDocument();
+
+        finishTranslation({ translation: RESULT.translation });
+        expect(await screen.findByText(/Mama, acabei de matar um homem/i)).toBeInTheDocument();
+        expect(screen.queryByText(/a traduzir/i)).toBeNull();
+    });
+
+    it('lets the user retry a part that failed', async () => {
+        const user = userEvent.setup();
+        mockLyricsFlow(RESULT);
+        api.getMeaning.mockRejectedValueOnce(new Error('Failed to analyze the lyrics. Please try again.'));
+        await pickSong(user);
+
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent(/não foi possível analisar/i);
+        await user.click(screen.getByRole('button', { name: /tentar outra vez/i }));
+        expect(await screen.findByText(/A profound song about regret/i)).toBeInTheDocument();
+        expect(api.getMeaning).toHaveBeenCalledTimes(2);
+    });
+
+    it('says there is no sound and links to Spotify and YouTube for the song', async () => {
+        const user = userEvent.setup();
+        mockLyricsFlow(RESULT);
+        await pickSong(user);
+        await screen.findByText(/Mama, just killed a man/i);
+
+        expect(screen.getByText(/só há a letra, sem som/i)).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: /ouvir no spotify/i })).toHaveAttribute('href', 'https://open.spotify.com/search/Queen%20Bohemian%20Rhapsody');
+        expect(screen.getByRole('link', { name: /ouvir no youtube/i })).toHaveAttribute('href', 'https://www.youtube.com/results?search_query=Queen%20Bohemian%20Rhapsody');
+        expect(screen.getByRole('button', { name: /seguir a letra sem som/i })).toBeInTheDocument();
     });
 });

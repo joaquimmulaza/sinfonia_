@@ -1,10 +1,10 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react'
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import UploadView from './components/UploadView'
 import LoadingState from './components/LoadingState'
 import CandidateList from './components/CandidateList'
 import RecentList from './components/RecentList'
 import InstallButton from './components/InstallButton'
-import { analyzeMusic, analyzeLyrics, identifySong, resolveLink, searchSongs } from './services/api'
+import { analyzeMusic, getLyrics, getMeaning, getTranslation, identifySong, resolveLink, searchSongs } from './services/api'
 import { makeClip } from './lib/audioClip'
 import { saveAnalysis, listAnalyses, getAnalysis, removeAnalysis } from './lib/history'
 import { useOnlineStatus } from './lib/useOnlineStatus'
@@ -20,7 +20,7 @@ const MAX_FULL_UPLOAD_MB = Number(import.meta.env.VITE_MAX_UPLOAD_MB) || 4
 
 const FINDING_MESSAGES = ['A procurar a música...', 'A procurar a letra...']
 const IDENTIFY_MESSAGES = ['A preparar um excerto da música...', 'A reconhecer a música...', 'A procurar a letra...']
-const LYRICS_MESSAGES = ['A buscar a letra...', 'A traduzir a letra...', 'A explicar o significado...']
+const LYRICS_MESSAGES = ['A buscar a letra...']
 
 const stripExtension = (name = '') => name.replace(/\.[^/.]+$/, '')
 
@@ -34,7 +34,7 @@ const ERROR_TEXT = [
     [/instrumental/i, 'Esta música é instrumental, por isso não tem letra.'],
     [/no lyrics found|song not found/i, 'Não encontrei a letra desta música.'],
     [/too large/i, 'O ficheiro é demasiado grande.'],
-    [/failed to (analyze|recognise)/i, 'Não foi possível analisar a música. Tenta outra vez.'],
+    [/failed to (analyze|recognise|translate)/i, 'Não foi possível analisar a música. Tenta outra vez.'],
 ]
 
 const toPortuguese = (message) => {
@@ -52,6 +52,8 @@ function App() {
     const [error, setError] = useState(null)
     const [recent, setRecent] = useState(() => listAnalyses())
     const online = useOnlineStatus()
+    // Each pick gets a number, so answers that arrive after the user moved on are ignored.
+    const pickRef = useRef(0)
 
     // Remove the HTML splash once React has mounted.
     useEffect(() => {
@@ -123,15 +125,66 @@ function App() {
         }
     }
 
+    const loadPart = async (part, trackId, language, pick) => {
+        const fetcher = part === 'translation' ? getTranslation : getMeaning
+        setData((prev) => (prev && pick === pickRef.current
+            ? { ...prev, pending: { ...prev.pending, [part]: true }, errors: { ...prev.errors, [part]: null } }
+            : prev))
+        try {
+            const result = await fetcher(trackId, language)
+            if (pick !== pickRef.current) return
+            setData((prev) => {
+                if (!prev) return prev
+                const next = part === 'translation'
+                    ? { ...prev, translation: result.translation }
+                    : { ...prev, meaning: result.meaning, expressions: result.expressions || [] }
+                next.pending = { ...prev.pending, [part]: false }
+                if (!next.pending.translation && !next.pending.meaning && !next.errors?.translation && !next.errors?.meaning) {
+                    const { pending, errors, retry, ...complete } = next
+                    saveAnalysis({ title: complete.title, artist: complete.artist, language: language.name || language, data: complete })
+                    setRecent(listAnalyses())
+                }
+                return next
+            })
+        } catch (err) {
+            if (pick !== pickRef.current) return
+            console.error(err)
+            const message = toPortuguese(err?.message) || 'Não foi possível carregar esta parte. Tenta outra vez.'
+            setData((prev) => (prev ? { ...prev, pending: { ...prev.pending, [part]: false }, errors: { ...prev.errors, [part]: message } } : prev))
+        }
+    }
+
     const handlePick = async (track) => {
+        const pick = ++pickRef.current
+        const language = request.language
         setLoadingMessages(LYRICS_MESSAGES)
         setView('loading')
+        let lyrics
         try {
-            const result = await analyzeLyrics({ trackId: track.id, language: request.language })
-            showResults(result, { language: request.language, file: request.mode === 'file' ? request.file : null, fallbackTitle: track.title })
+            lyrics = await getLyrics(track.id)
         } catch (err) {
-            fail(err, 'Não foi possível analisar a letra. Tenta outra vez.')
+            if (pick === pickRef.current) fail(err, 'Não foi possível buscar a letra. Tenta outra vez.')
+            return
         }
+        if (pick !== pickRef.current) return
+        // Show the lyrics right away; translation and meaning fill in as they arrive.
+        setData({
+            title: lyrics.title || track.title,
+            artist: lyrics.artist || track.artist || '',
+            synced: lyrics.synced,
+            source: 'lrclib',
+            lyrics: lyrics.lyrics,
+            translation: lyrics.lyrics.map((line) => ({ time: line.time, text: '' })),
+            meaning: null,
+            expressions: [],
+            pending: { translation: true, meaning: true },
+            errors: { translation: null, meaning: null },
+            retry: (part) => loadPart(part, track.id, language, pick),
+        })
+        setRequest((prev) => ({ ...prev, file: prev?.mode === 'file' ? prev.file : null }))
+        setView('results')
+        loadPart('translation', track.id, language, pick)
+        loadPart('meaning', track.id, language, pick)
     }
 
     const handleOpenRecent = (id) => {
@@ -149,6 +202,7 @@ function App() {
     }
 
     const handleReset = () => {
+        pickRef.current += 1
         setView('input')
         setData(null)
         setCandidates(null)
