@@ -150,21 +150,33 @@ def build_prompt(target_language: str) -> str:
         """
 
 
-def _upload_then(file_path: str, run):
-    """Upload the audio, call run(client, file_ref), and always delete the upload afterwards."""
+_AUDIO_MIME = {
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".m4a": "audio/mp4",
+    ".aac": "audio/aac",
+    ".ogg": "audio/ogg",
+    ".flac": "audio/flac",
+    ".webm": "audio/webm",
+}
+
+
+def _audio_mime_type(file_path: str) -> str:
+    ext = os.path.splitext(file_path)[1].lower()
+    return _AUDIO_MIME.get(ext, "audio/mpeg")
+
+
+def _audio_part(file_path: str) -> types.Part:
+    """Inline audio bytes in generateContent (avoids the Files API, which many keys cannot use)."""
+    with open(file_path, "rb") as handle:
+        data = handle.read()
+    return types.Part.from_bytes(data=data, mime_type=_audio_mime_type(file_path))
+
+
+def _with_audio(file_path: str, run):
+    """Pass inline audio to run(client, audio_part). Fits under the app's 20 MB upload cap."""
     client = get_client()
-    file_ref = None
-    try:
-        file_ref = client.files.upload(file=file_path)
-        logger.info("Uploaded audio to Gemini as %s", file_ref.name)
-        return run(client, file_ref)
-    finally:
-        # Always delete the uploaded file from the Gemini API, even when analysis failed.
-        if file_ref is not None:
-            try:
-                client.files.delete(name=file_ref.name)
-            except Exception:
-                logger.warning("Failed to delete %s from the Gemini API", file_ref.name, exc_info=True)
+    return run(client, _audio_part(file_path))
 
 
 def _generate(client, contents, schema):
@@ -189,10 +201,10 @@ def analyze_audio(file_path: str, target_language: str) -> AnalysisResponse:
     """
     language = normalize_language(target_language)
 
-    def run(client, file_ref):
-        return _generate(client, [file_ref, build_prompt(language)], AudioAnalysis)
+    def run(client, audio_part):
+        return _generate(client, [audio_part, build_prompt(language)], AudioAnalysis)
 
-    result = _upload_then(file_path, run)
+    result = _with_audio(file_path, run)
     return AnalysisResponse(
         lyrics=result.lyrics,
         translation=result.translation,
@@ -214,10 +226,10 @@ Never guess.
 def identify_song(file_path: str) -> SongIdentification:
     """Blocking: ask Gemini which song a short clip is. Returns recognized=False when unsure."""
 
-    def run(client, file_ref):
-        return _generate(client, [file_ref, IDENTIFY_PROMPT], SongIdentification)
+    def run(client, audio_part):
+        return _generate(client, [audio_part, IDENTIFY_PROMPT], SongIdentification)
 
-    result = _upload_then(file_path, run)
+    result = _with_audio(file_path, run)
     if not result.recognized or not result.title.strip():
         return SongIdentification(recognized=False)
     return SongIdentification(recognized=True, title=result.title.strip(), artist=result.artist.strip())
