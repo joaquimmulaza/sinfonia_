@@ -104,6 +104,17 @@ def test_identify_gemini_error_is_generic():
     assert "secret" not in response.json()["detail"]
 
 
+def test_identify_gemini_permission_denied_returns_503():
+    from app.services.gemini_service import GEMINI_UNAVAILABLE_DETAIL, GeminiAPIFailure
+
+    err = GeminiAPIFailure(503, GEMINI_UNAVAILABLE_DETAIL)
+    with patch("app.main.identify_song", side_effect=err):
+        response = client.post("/api/identify", files={"file": ("clip.wav", b"RIFF", "audio/wav")})
+    assert response.status_code == 503
+    assert response.json()["detail"] == GEMINI_UNAVAILABLE_DETAIL
+    assert "projects/" not in response.json()["detail"]
+
+
 # --- /api/lyrics/analyze ---
 
 def fake_explain(lines, title, artist, language, synced):
