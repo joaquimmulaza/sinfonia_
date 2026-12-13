@@ -1,0 +1,158 @@
+"""Find one embeddable YouTube video for a song, with the YouTube Data API v3.
+
+The API key comes from YOUTUBE_API_KEY. Without it, find_video returns None and the app
+falls back to lyrics only. Each search costs quota, so results are kept per instance and
+the endpoint is cached by the CDN.
+"""
+import html
+import logging
+import os
+import re
+from collections import OrderedDict
+from typing import Optional
+
+import httpx
+
+logger = logging.getLogger(__name__)
+
+SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
+TIMEOUT_SECONDS = 8.0
+CACHE_SIZE = 500
+_VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_CACHE: "OrderedDict[str, Optional[str]]" = OrderedDict()
+
+
+class VideoServiceError(Exception):
+    """YouTube could not be reached or refused the request (bad key, quota)."""
+
+
+def api_key() -> str:
+    return os.getenv("YOUTUBE_API_KEY", "").strip()
+
+
+def is_configured() -> bool:
+    return bool(api_key())
+
+
+def build_query(title: str, artist: str) -> str:
+    return " ".join(part.strip() for part in (artist, title) if part and part.strip())
+
+
+def make_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=TIMEOUT_SECONDS, follow_redirects=False)
+
+
+SEARCH_RESULTS = 8
+VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
+# Uploads that change the song itself, so the lyrics' timing would not match.
+_ALTERED = re.compile(
+    r"\b(8d|slowed|sped ?up|nightcore|reverb|remix|cover|karaoke|instrumental|live|acoustic|lyrics? video|mashup|bass ?boost(ed)?)\b",
+    re.IGNORECASE,
+)
+_ISO_DURATION = re.compile(r"^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$")
+
+
+def parse_duration(value: str) -> Optional[int]:
+    match = _ISO_DURATION.match(value or "")
+    if not match:
+        return None
+    hours, minutes, seconds = (int(part or 0) for part in match.groups())
+    return hours * 3600 + minutes * 60 + seconds
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (text or "").lower())
+
+
+def rank(item: dict, title: str, artist: str, duration: Optional[float]) -> Optional[int]:
+    """Lower is better; None drops the upload. The song's audio comes before any music video:
+    1) the artist's "- Topic" release, 2) official audio from the artist, 3) any audio upload, 4) a video."""
+    video_title = item.get("title", "")
+    channel = item.get("channel", "")
+    if _ALTERED.search(video_title) and not _ALTERED.search(title):
+        return None
+    core_title = _norm(re.sub(r"\s*[\(\[].*?[\)\]]", "", title or ""))
+    title_missing = bool(core_title) and core_title not in _norm(video_title)
+    artist_key = _norm(artist)
+    channel_key = _norm(re.sub(r"\s*-\s*Topic$", "", channel, flags=re.IGNORECASE))
+    from_artist = bool(artist_key) and (artist_key in channel_key or channel_key.replace("vevo", "") == artist_key)
+    is_audio = "audio" in video_title.lower()
+    if channel.lower().endswith("- topic") and from_artist:
+        score = 0
+    elif is_audio and from_artist:
+        score = 10
+    elif is_audio:
+        score = 20
+    else:
+        score = 30
+    if title_missing:
+        score += 40
+    if duration and item.get("seconds"):
+        gap = abs(item["seconds"] - duration)
+        if gap > 15:
+            score += 25
+        elif gap > 4:
+            score += 5
+    return score
+
+
+async def find_video(title: str, artist: str, duration: Optional[float] = None) -> Optional[str]:
+    """Return the id of the song's best embeddable upload on YouTube, preferring its audio, or None."""
+    key = api_key()
+    query = build_query(title, artist)
+    if not key or not query:
+        return None
+    cache_key = f"{query.lower()}|{round(duration or 0)}"
+    if cache_key in _CACHE:
+        _CACHE.move_to_end(cache_key)
+        return _CACHE[cache_key]
+    search_params = {
+        "part": "snippet",
+        "type": "video",
+        "maxResults": SEARCH_RESULTS,
+        "videoEmbeddable": "true",
+        "videoCategoryId": "10",  # Music
+        # "audio" favours the album upload, whose timing matches LRCLIB better than a music video's.
+        "q": f"{query} audio",
+        "key": key,
+    }
+    try:
+        async with make_client() as client:
+            response = await client.get(SEARCH_URL, params=search_params)
+            response.raise_for_status()
+            items = []
+            for item in response.json().get("items") or []:
+                video_id = str((item.get("id") or {}).get("videoId") or "")
+                if _VIDEO_ID.match(video_id):
+                    snippet = item.get("snippet") or {}
+                    items.append({
+                        "id": video_id,
+                        "title": html.unescape(str(snippet.get("title") or "")),
+                        "channel": html.unescape(str(snippet.get("channelTitle") or "")),
+                    })
+            if items and duration:
+                # One cheap call for all lengths, so an upload of the same song with a long intro ranks lower.
+                details = await client.get(VIDEOS_URL, params={
+                    "part": "contentDetails", "id": ",".join(i["id"] for i in items), "key": key,
+                })
+                details.raise_for_status()
+                lengths = {
+                    str(v.get("id")): parse_duration(str((v.get("contentDetails") or {}).get("duration") or ""))
+                    for v in details.json().get("items") or []
+                }
+                for item in items:
+                    item["seconds"] = lengths.get(item["id"])
+    except (httpx.HTTPError, ValueError) as exc:
+        # Never log the request URL: it carries the key.
+        logger.warning("YouTube search failed: %s", type(exc).__name__)
+        raise VideoServiceError("YouTube search failed") from exc
+    ranked = []
+    for position, item in enumerate(items):
+        score = rank(item, title, artist, duration)
+        if score is not None:
+            ranked.append((score, position, item["id"]))
+    video_id = min(ranked)[2] if ranked else None
+    _CACHE[cache_key] = video_id
+    while len(_CACHE) > CACHE_SIZE:
+        _CACHE.popitem(last=False)
+    return video_id

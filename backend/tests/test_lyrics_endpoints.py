@@ -85,7 +85,7 @@ def test_identify_unrecognized_returns_empty():
     with patch("app.main.identify_song", return_value=SongIdentification(recognized=False)), \
          patch.object(lrclib, "search", AsyncMock()) as search:
         response = client.post("/api/identify", files={"file": ("clip.wav", b"RIFF", "audio/wav")})
-    assert response.json() == {"query": "", "candidates": [], "identified_title": None, "identified_artist": None}
+    assert response.json() == {"query": "", "candidates": [], "identified_title": None, "identified_artist": None, "video_id": None}
     search.assert_not_awaited()
 
 

@@ -229,7 +229,7 @@ def test_health_reports_configuration_without_the_key(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "secret-value")
     monkeypatch.setenv("GEMINI_MODEL", "gemini-test")
     body = client.get("/api/health").json()
-    assert body == {"status": "ok", "gemini_key_configured": True, "model": "gemini-test"}
+    assert body == {"status": "ok", "gemini_key_configured": True, "youtube_key_configured": False, "model": "gemini-test"}
     assert "secret-value" not in str(body)
 
 

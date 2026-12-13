@@ -124,6 +124,12 @@ class CandidatesResponse(BaseModel):
     candidates: List[TrackCandidate]
     identified_title: Optional[str] = None
     identified_artist: Optional[str] = None
+    # Set when the user pasted a YouTube link: play that exact video.
+    video_id: Optional[str] = None
+
+
+class VideoResponse(BaseModel):
+    video_id: Optional[str] = None
 
 
 class LinkRequest(BaseModel):
