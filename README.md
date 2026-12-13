@@ -78,6 +78,20 @@ Abra o navegador no endereço exibido (geralmente `http://localhost:5173`) e apr
 
 ---
 
+## ⚙️ Variáveis de Ambiente
+
+| Variável | Onde | Para quê | Por omissão |
+|---|---|---|---|
+| `GEMINI_API_KEY` | `.env` na raiz | Chave da Gemini API | — (obrigatória) |
+| `CORS_ORIGINS` | ambiente do backend | Origens autorizadas, separadas por vírgula (ex.: `https://sinfonia.app,https://www.sinfonia.app`) | `localhost`, `:3000`, `:5173`, `:5175` |
+| `VITE_API_URL` | `frontend/.env` | URL base do backend (sem `/api/analyze`) | `http://localhost:8000` |
+
+Para o frontend, copie `frontend/.env.example` para `frontend/.env` e ajuste se o backend não estiver em `localhost:8000`.
+
+Para listar os modelos Gemini disponíveis para a sua chave: `cd backend && python list_models.py` (gera `models.txt`, que não é versionado).
+
+---
+
 ## 🧪 Testes
 
 ### Testes do Backend (Pytest)
