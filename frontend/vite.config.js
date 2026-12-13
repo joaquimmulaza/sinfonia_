@@ -13,9 +13,12 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          motion: ["framer-motion"],
-          ui: ["@headlessui/react", "@radix-ui/react-select", "lucide-react"],
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined
+          if (id.includes("/framer-motion/") || id.includes("/motion-dom/") || id.includes("/motion-utils/")) return "motion"
+          if (id.includes("/lucide-react/")) return "icons"
+          if (id.includes("/@headlessui/") || id.includes("/@radix-ui/") || id.includes("/@floating-ui/") || id.includes("/@react-aria/") || id.includes("/@tanstack/")) return "ui"
+          return undefined
         },
       },
     },

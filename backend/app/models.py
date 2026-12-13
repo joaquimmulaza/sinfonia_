@@ -1,19 +1,24 @@
+from typing import List, Literal, Optional
+
 from pydantic import BaseModel, Field
-from typing import List
+
 
 class WordTimestamp(BaseModel):
     word: str = Field(description="The word itself")
     start_time: str = Field(description="Start time of the word, e.g., '0:15.2'")
     end_time: str = Field(description="End time of the word, e.g., '0:15.8'")
 
+
 class LyricLine(BaseModel):
     time: str = Field(description="Start timestamp of the lyric line, e.g., '0:15'")
     text: str = Field(description="Full text of the lyric line")
     words: List[WordTimestamp] = Field(description="List of words in the line with detailed timestamps", default_factory=list)
 
+
 class Metaphor(BaseModel):
     text: str = Field(description="The metaphor text")
     explanation: str = Field(description="Explanation of the metaphor")
+
 
 class Meaning(BaseModel):
     sentiment: str = Field(description="Overall sentiment of the song")
@@ -22,7 +27,81 @@ class Meaning(BaseModel):
     context: str = Field(description="Contextual background of the song")
     metaphors: List[Metaphor] = Field(description="List of metaphors found in the song")
 
-class AnalysisResponse(BaseModel):
+
+class Expression(BaseModel):
+    """An idiom, slang term or cultural reference in one lyric line, as Gemini returns it."""
+    line_number: int = Field(description="1-based number of the lyric line that contains the phrase")
+    phrase: str = Field(description="The phrase copied exactly as it appears in that line, in the original language")
+    explanation: str = Field(description="What it means here, in plain words, in the target language")
+
+
+class ExpressionNote(BaseModel):
+    """An expression placed on a lyric line, as the API returns it."""
+    line_index: int
+    phrase: str
+    explanation: str
+
+
+# --- Schemas sent to Gemini as response_schema ---
+
+class AudioAnalysis(BaseModel):
+    """What Gemini returns when it listens to the whole song (fallback path)."""
     lyrics: List[LyricLine] = Field(description="Original lyrics with timestamps")
     translation: List[LyricLine] = Field(description="Translated lyrics with timestamps")
     meaning: Meaning = Field(description="Detailed analysis of the song")
+    expressions: List[Expression] = Field(default_factory=list, description="Idioms, slang and cultural references in the lyrics")
+
+
+class SongIdentification(BaseModel):
+    """What Gemini returns when asked to recognise a short audio clip."""
+    recognized: bool = Field(description="True only if you are confident which recorded song this is")
+    title: str = Field(default="", description="Song title, empty if not recognized")
+    artist: str = Field(default="", description="Main artist, empty if not recognized")
+
+
+class LyricsExplanation(BaseModel):
+    """What Gemini returns when given known lyrics as text."""
+    translated_lines: List[str] = Field(description="One translated line for each numbered input line, same order and count")
+    meaning: Meaning = Field(description="Detailed analysis of the song")
+    expressions: List[Expression] = Field(default_factory=list, description="Idioms, slang and cultural references in the lyrics")
+
+
+# --- API responses and requests ---
+
+LyricsSource = Literal["lrclib", "gemini_audio"]
+
+
+class AnalysisResponse(BaseModel):
+    lyrics: List[LyricLine]
+    translation: List[LyricLine]
+    meaning: Meaning
+    expressions: List[ExpressionNote] = Field(default_factory=list)
+    source: LyricsSource = "gemini_audio"
+    title: Optional[str] = None
+    artist: Optional[str] = None
+    synced: bool = True
+
+
+class TrackCandidate(BaseModel):
+    id: int
+    title: str
+    artist: str
+    album: Optional[str] = None
+    duration: Optional[float] = None
+    synced: bool = False
+
+
+class CandidatesResponse(BaseModel):
+    query: str
+    candidates: List[TrackCandidate]
+    identified_title: Optional[str] = None
+    identified_artist: Optional[str] = None
+
+
+class LinkRequest(BaseModel):
+    url: str = Field(max_length=500)
+
+
+class LyricsAnalysisRequest(BaseModel):
+    track_id: int = Field(gt=0)
+    target_language: str = Field(max_length=40)

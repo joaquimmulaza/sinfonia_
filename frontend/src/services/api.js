@@ -1,32 +1,55 @@
 const DEFAULT_API_BASE = "http://localhost:8000";
 
 // Read at call time so the base URL can be configured per environment (VITE_API_URL).
-const getApiUrl = () => {
-    const base = (import.meta.env.VITE_API_URL || DEFAULT_API_BASE).replace(/\/+$/, "");
-    return `${base}/api/analyze`;
-};
+const getApiBase = () => (import.meta.env.VITE_API_URL || DEFAULT_API_BASE).replace(/\/+$/, "");
 
-export const analyzeMusic = async ({ file, language }) => {
+const languageName = (language) => (language && language.name) || language;
+
+async function request(path, options = {}) {
+    let response;
+    try {
+        response = await fetch(`${getApiBase()}${path}`, options);
+    } catch (error) {
+        console.error("Request failed:", error);
+        throw new Error(navigator.onLine === false
+            ? "Estás offline. Liga-te à internet para analisar uma música nova."
+            : "Não foi possível contactar o servidor. Tenta outra vez.");
+    }
+    if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        const detail = typeof errorData.detail === "string" ? errorData.detail : null;
+        const error = new Error(detail || `API Error: ${response.statusText}`);
+        error.status = response.status;
+        throw error;
+    }
+    return response.json();
+}
+
+const postJson = (path, body) => request(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+});
+
+// Fallback: Gemini listens to the whole song.
+export const analyzeMusic = ({ file, language }) => {
     const formData = new FormData();
     formData.append("file", file);
-    // Extract the language name (e.g., 'English', 'Portuguese') from the language object
-    formData.append("target_language", language.name || language);
-
-    try {
-        const response = await fetch(getApiUrl(), {
-            method: "POST",
-            body: formData,
-            // Content-Type header is not set manually to allow the browser to set the boundary
-        });
-
-        if (!response.ok) {
-            const errorData = await response.json().catch(() => ({}));
-            throw new Error(errorData.detail || `API Error: ${response.statusText}`);
-        }
-
-        return await response.json();
-    } catch (error) {
-        console.error("Analysis request failed:", error);
-        throw error; // Re-throw to be handled by the UI
-    }
+    formData.append("target_language", languageName(language));
+    // Content-Type is left to the browser so it can set the multipart boundary.
+    return request("/api/analyze", { method: "POST", body: formData });
 };
+
+export const searchSongs = (query) =>
+    request(`/api/search?q=${encodeURIComponent(query.trim())}`);
+
+export const resolveLink = (url) => postJson("/api/resolve-link", { url: url.trim() });
+
+export const identifySong = (clip) => {
+    const formData = new FormData();
+    formData.append("file", clip, "clip.wav");
+    return request("/api/identify", { method: "POST", body: formData });
+};
+
+export const analyzeLyrics = ({ trackId, language }) =>
+    postJson("/api/lyrics/analyze", { track_id: trackId, target_language: languageName(language) });
