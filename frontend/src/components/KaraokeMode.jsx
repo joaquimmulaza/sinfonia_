@@ -2,7 +2,7 @@ import React from 'react'
 import ExpressionText from './ExpressionText'
 
 // Big, centred view: the line being sung, its translation right under it, and the next line.
-export default function KaraokeMode({ data, activeLineIndex, expressionsByLine, openExpression, onOpenExpression }) {
+export default function KaraokeMode({ data, activeLineIndex, expressionsByLine, openExpression, onOpenExpression, onLineTap }) {
     const { lyrics = [], translation = [] } = data
     const index = Math.max(0, activeLineIndex)
     const started = activeLineIndex >= 0
@@ -26,8 +26,20 @@ export default function KaraokeMode({ data, activeLineIndex, expressionsByLine, 
                 </p>
                 <p className="text-xl md:text-2xl text-foreground/80">{translation[index]?.text || ''}</p>
             </div>
-            <p className="text-lg text-muted-foreground min-h-[1.75rem]">{next?.text || ''}</p>
-            {!started && <p className="text-sm text-muted-foreground">Carrega em tocar para começar.</p>}
+            {next ? (
+                <button type="button" onClick={() => onLineTap?.(index + 1)}
+                    className="text-lg text-muted-foreground min-h-[44px] px-2 rounded-md hover:bg-primary/5"
+                    aria-label={`Está a começar: ${next.text}`}>
+                    {next.text}
+                </button>
+            ) : <p className="min-h-[1.75rem]" />}
+            {!started && (
+                <button type="button" onClick={() => onLineTap?.(0)}
+                    className="mt-2 min-h-[44px] rounded-full bg-primary px-6 text-primary-foreground font-medium">
+                    Toca aqui quando começar a cantar
+                </button>
+            )}
+            {started && <p className="text-xs text-muted-foreground">Fora de tempo? Toca na próxima linha quando ela começar.</p>}
         </section>
     )
 }

@@ -5,6 +5,19 @@ import { parseTime } from '@/lib/time'
 import { useMediaQuery, MOBILE_QUERY } from '@/lib/useMediaQuery'
 import ExpressionText, { ExpressionNote } from './ExpressionText'
 
+const LAYOUT_KEY = 'sinfonia:layout'
+const LAYOUTS = [
+    { id: 'stacked', label: 'Linha a linha' },
+    { id: 'side', label: 'Lado a lado' },
+]
+const readLayout = () => {
+    try {
+        return localStorage.getItem(LAYOUT_KEY) === 'side' ? 'side' : 'stacked'
+    } catch {
+        return 'stacked'
+    }
+}
+
 function MeaningCard({ meaning, compact }) {
     const [expanded, setExpanded] = useState(!compact)
     useEffect(() => setExpanded(!compact), [compact])
@@ -49,29 +62,25 @@ function MeaningCard({ meaning, compact }) {
     )
 }
 
-export default function ResultsView({ data, activeLineIndex = -1, currentTime = 0, expressionsByLine = new Map(), openExpression = null, onOpenExpression = () => { }, onCloseExpression = () => { } }) {
+export default function ResultsView({ data, activeLineIndex = -1, currentTime = 0, expressionsByLine = new Map(), openExpression = null, onOpenExpression = () => { }, onCloseExpression = () => { }, onLineTap = null }) {
     const { lyrics, translation, meaning } = data
     const reduceMotion = useReducedMotion()
     const isMobile = useMediaQuery(MOBILE_QUERY)
     // Cap the entrance stagger so long songs don't take seconds to appear.
     const enterDelay = (idx) => (reduceMotion ? 0 : Math.min(idx, 10) * 0.04)
 
-    const originalRefs = useRef([])
-    const translationRefs = useRef([])
+    const lineRefs = useRef([])
+    const [layout, setLayoutState] = useState(readLayout)
+    const setLayout = (value) => {
+        setLayoutState(value)
+        try { localStorage.setItem(LAYOUT_KEY, value) } catch { /* ignore */ }
+    }
 
-    // Keep the line being sung in view, in whichever layout is shown.
+    // Keep the line being sung in the middle of the screen.
     useEffect(() => {
         if (activeLineIndex < 0) return
-        const behavior = reduceMotion ? 'auto' : 'smooth'
-        originalRefs.current[activeLineIndex]?.scrollIntoView({ behavior, block: isMobile ? 'center' : 'nearest' })
-        if (!isMobile) translationRefs.current[activeLineIndex]?.scrollIntoView({ behavior, block: 'nearest' })
-    }, [activeLineIndex, reduceMotion, isMobile])
-
-    const lineAnimation = (isActive) => ({
-        opacity: isActive ? 1 : 0.75,
-        x: 0,
-        scale: isActive && !reduceMotion ? 1.03 : 1,
-    })
+        lineRefs.current[activeLineIndex]?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' })
+    }, [activeLineIndex, reduceMotion])
 
     const renderOriginal = (line, idx) => {
         const lineExpressions = expressionsByLine.get(idx) || []
@@ -105,19 +114,33 @@ export default function ResultsView({ data, activeLineIndex = -1, currentTime = 
                 {hasWords && lineExpressions.length > 0 && (
                     <div className="flex flex-wrap gap-2 mt-1">
                         {lineExpressions.map((expr) => (
-                            <button key={expr.phrase} type="button" onClick={() => onOpenExpression(expr, idx)}
+                            <button key={expr.phrase} type="button" onClick={(e) => { e.stopPropagation(); onOpenExpression(expr, idx) }}
                                 className="min-h-[36px] text-xs rounded-full border border-primary/40 px-3 text-primary hover:bg-primary/10">
                                 {expr.phrase}
                             </button>
                         ))}
                     </div>
                 )}
-                {openExpression?.lineIndex === idx && <ExpressionNote expression={openExpression} onClose={onCloseExpression} />}
+                {openExpression?.lineIndex === idx && (
+                    <div onClick={(e) => e.stopPropagation()}>
+                        <ExpressionNote expression={openExpression} onClose={onCloseExpression} />
+                    </div>
+                )}
             </>
         )
     }
 
-    const timeLabel = (line) => line.time && <span className="text-xs text-muted-foreground block mb-1 font-mono">{line.time}</span>
+    const timeLabel = (line, idx) => {
+        if (!line.time) return null
+        if (!onLineTap) return <span className="text-xs text-muted-foreground block mb-1 font-mono">{line.time}</span>
+        return (
+            <button type="button" onClick={(e) => { e.stopPropagation(); onLineTap(idx) }}
+                aria-label={`Seguir a partir de ${line.time}`}
+                className="text-xs text-muted-foreground mb-1 font-mono hover:text-primary">
+                {line.time}
+            </button>
+        )
+    }
 
     return (
         <div className="w-full max-w-6xl mx-auto p-2 sm:p-4 space-y-6 h-full flex flex-col">
@@ -125,75 +148,61 @@ export default function ResultsView({ data, activeLineIndex = -1, currentTime = 
                 <MeaningCard meaning={meaning} compact={isMobile} />
             </motion.div>
 
-            {isMobile ? (
-                // Phone: one column, each line followed by its translation, scrolling with the page.
-                <section aria-labelledby="lyrics-heading" className="space-y-1">
-                    <h3 id="lyrics-heading" className="font-semibold text-lg py-2">Letra e tradução</h3>
-                    {lyrics.map((line, idx) => {
-                        const isActive = idx === activeLineIndex
-                        return (
-                            <div
-                                key={idx}
-                                ref={(el) => { originalRefs.current[idx] = el }}
-                                className={`rounded-lg px-3 py-2 transition-colors ${isActive ? 'bg-primary/10' : ''}`}
-                                aria-current={isActive ? 'true' : undefined}
-                            >
-                                {timeLabel(line)}
-                                <div className={isActive ? 'text-primary font-medium' : ''}>{renderOriginal(line, idx)}</div>
-                                {translation[idx]?.text && (
-                                    <p className="text-sm text-muted-foreground mt-1 leading-relaxed">{translation[idx].text}</p>
-                                )}
-                            </div>
-                        )
-                    })}
-                </section>
-            ) : (
-                <div className="flex-1 grid grid-cols-2 gap-6 min-h-0">
-                    <div className="flex flex-col space-y-2 h-[500px]">
-                        <h3 className="font-semibold text-lg flex items-center sticky top-0 bg-background/95 z-10 py-2">Letra original</h3>
-                        <div className="flex-1 overflow-y-auto pr-4 space-y-4 rounded-md border p-4 shadow-inner bg-muted/10 custom-scrollbar scroll-smooth">
-                            {lyrics.map((line, idx) => {
-                                const isActive = idx === activeLineIndex
-                                return (
-                                    <motion.div
-                                        key={idx}
-                                        ref={(el) => { originalRefs.current[idx] = el }}
-                                        initial={{ opacity: 0, x: -10 }}
-                                        animate={lineAnimation(isActive)}
-                                        transition={{ delay: enterDelay(idx) }}
-                                        className={`p-2 rounded transition-colors duration-300 ${isActive ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-primary/5'}`}
-                                    >
-                                        {timeLabel(line)}
-                                        {renderOriginal(line, idx)}
-                                    </motion.div>
-                                )
-                            })}
-                        </div>
-                    </div>
-
-                    <div className="flex flex-col space-y-2 h-[500px]">
-                        <h3 className="font-semibold text-lg flex items-center sticky top-0 bg-background/95 z-10 py-2">Tradução</h3>
-                        <div className="flex-1 overflow-y-auto pr-4 space-y-4 rounded-md border p-4 shadow-inner bg-muted/10 custom-scrollbar scroll-smooth">
-                            {translation.map((line, idx) => {
-                                const isActive = idx === activeLineIndex
-                                return (
-                                    <motion.div
-                                        key={idx}
-                                        ref={(el) => { translationRefs.current[idx] = el }}
-                                        initial={{ opacity: 0, x: 10 }}
-                                        animate={lineAnimation(isActive)}
-                                        transition={{ delay: enterDelay(idx) }}
-                                        className={`p-2 rounded transition-colors duration-300 ${isActive ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-primary/5'}`}
-                                    >
-                                        {timeLabel(line)}
-                                        <p className="text-base leading-relaxed">{line.text}</p>
-                                    </motion.div>
-                                )
-                            })}
-                        </div>
+            <section aria-labelledby="lyrics-heading" className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <h3 id="lyrics-heading" className="font-semibold text-lg">Letra e tradução</h3>
+                    <div role="radiogroup" aria-label="Como mostrar a tradução" className="inline-flex rounded-lg bg-muted p-1">
+                        {LAYOUTS.map(({ id, label }) => (
+                            <button key={id} type="button" role="radio" aria-checked={layout === id} onClick={() => setLayout(id)}
+                                className={`min-h-[40px] rounded-md px-3 text-sm ${layout === id ? 'bg-background shadow-sm font-medium' : 'text-muted-foreground'}`}>
+                                {label}
+                            </button>
+                        ))}
                     </div>
                 </div>
-            )}
+
+                {layout === 'side' && (
+                    <div className="grid grid-cols-2 gap-3 px-3 text-xs font-medium uppercase tracking-wide text-muted-foreground" aria-hidden="true">
+                        <span>Original</span>
+                        <span>Tradução</span>
+                    </div>
+                )}
+
+                <div className="space-y-1">
+                    {lyrics.map((line, idx) => {
+                        const isActive = idx === activeLineIndex
+                        const translated = translation[idx]?.text
+                        return (
+                            <motion.div
+                                key={idx}
+                                ref={(el) => { lineRefs.current[idx] = el }}
+                                initial={{ opacity: 0, y: 6 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{ delay: enterDelay(idx) }}
+                                aria-current={isActive ? 'true' : undefined}
+                                onClick={onLineTap ? () => onLineTap(idx) : undefined}
+                                className={`rounded-lg px-3 py-2 transition-colors ${onLineTap ? 'cursor-pointer' : ''} ${isActive ? 'bg-primary/10' : 'hover:bg-primary/5'}`}
+                            >
+                                {timeLabel(line, idx)}
+                                {layout === 'side' ? (
+                                    // Two aligned cards per line, like a bilingual songbook.
+                                    <div className="grid grid-cols-2 gap-3 text-sm md:text-base">
+                                        <div className={isActive ? 'text-primary font-medium' : ''}>{renderOriginal(line, idx)}</div>
+                                        <p className={`leading-relaxed ${isActive ? 'text-foreground' : 'text-muted-foreground'}`}>{translated}</p>
+                                    </div>
+                                ) : (
+                                    <>
+                                        <div className={isActive ? 'text-primary font-medium' : ''}>{renderOriginal(line, idx)}</div>
+                                        {translated && (
+                                            <p className={`mt-1 leading-relaxed text-sm md:text-base ${isActive ? 'text-foreground' : 'text-muted-foreground'}`}>{translated}</p>
+                                        )}
+                                    </>
+                                )}
+                            </motion.div>
+                        )
+                    })}
+                </div>
+            </section>
         </div>
     )
 }

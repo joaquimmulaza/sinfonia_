@@ -329,3 +329,70 @@ describe('Phone layout', () => {
         expect(screen.getByRole('note')).toHaveTextContent(/Revelar um segredo/);
     });
 });
+
+describe('Lyrics layout and one-tap sync', () => {
+    const SONG = {
+        ...RESULT,
+        lyrics: [
+            { time: '0:10.00', text: 'First line' },
+            { time: '0:20.00', text: 'Second line' },
+            { time: '0:30.00', text: 'Third line' },
+        ],
+        translation: [
+            { time: '0:10.00', text: 'Primeira linha' },
+            { time: '0:20.00', text: 'Segunda linha' },
+            { time: '0:30.00', text: 'Terceira linha' },
+        ],
+        expressions: [],
+    };
+
+    async function open(user, data = SONG) {
+        api.searchSongs.mockResolvedValue(CANDIDATES);
+        api.analyzeLyrics.mockResolvedValue(data);
+        render(<App />);
+        await user.type(screen.getByLabelText(/nome da música/i), 'queen');
+        await user.click(screen.getByRole('button', { name: /analisar música/i }));
+        await user.click(await screen.findByRole('button', { name: /bohemian rhapsody/i }));
+        await screen.findByText('Terceira linha');
+    }
+
+    it('switches between line by line and side by side, and remembers the choice', async () => {
+        const user = userEvent.setup();
+        await open(user);
+
+        expect(screen.getByRole('radio', { name: /linha a linha/i })).toHaveAttribute('aria-checked', 'true');
+        await user.click(screen.getByRole('radio', { name: /lado a lado/i }));
+        expect(screen.getByRole('radio', { name: /lado a lado/i })).toHaveAttribute('aria-checked', 'true');
+        expect(screen.getByText('Original')).toBeInTheDocument();
+        expect(localStorage.getItem('sinfonia:layout')).toBe('side');
+    });
+
+    it('tapping a line starts the clock from that line', async () => {
+        const user = userEvent.setup();
+        await open(user);
+
+        await user.click(screen.getByText('Second line'));
+        expect(screen.getByRole('button', { name: /pausa/i })).toBeInTheDocument();
+        const row = screen.getByText('Second line').closest('[aria-current]');
+        expect(row).toHaveAttribute('aria-current', 'true');
+    });
+
+    it('karaoke: one tap on the start button syncs the first line', async () => {
+        const user = userEvent.setup();
+        await open(user);
+
+        await user.click(screen.getByRole('tab', { name: /karaoke/i }));
+        await user.click(screen.getByRole('button', { name: /toca aqui quando começar/i }));
+        const karaoke = screen.getByRole('region', { name: /modo karaoke/i });
+        expect(karaoke).toHaveTextContent('Primeira linha');
+
+        await user.click(screen.getByRole('button', { name: /está a começar: second line/i }));
+        expect(karaoke).toHaveTextContent('Segunda linha');
+    });
+
+    it('lines are not tappable when the lyrics have no times', async () => {
+        const user = userEvent.setup();
+        await open(user, { ...SONG, synced: false });
+        expect(screen.queryByRole('button', { name: /seguir a partir de/i })).toBeNull();
+    });
+});

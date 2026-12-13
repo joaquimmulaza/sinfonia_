@@ -1,8 +1,9 @@
 import React, { useEffect, useRef } from 'react'
 import { motion } from 'framer-motion'
 
-export default function AudioPlayer({ src, onTimeUpdate }) {
-    const audioRef = useRef(null)
+export default function AudioPlayer({ src, onTimeUpdate, audioRef: externalRef }) {
+    const internalRef = useRef(null)
+    const audioRef = externalRef || internalRef
 
     useEffect(() => {
         const audio = audioRef.current

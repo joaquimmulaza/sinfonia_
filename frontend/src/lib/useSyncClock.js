@@ -38,5 +38,13 @@ export function useSyncClock({ tickMs = 100, now = () => performance.now() } = {
         })
     }, [])
 
-    return { time, playing, play, pause, reset, nudge }
+    // Jump to a moment and keep (or start) playing from there: used when the user taps a line.
+    const seek = useCallback((seconds) => {
+        const next = Math.max(0, seconds)
+        startedAt.current = nowRef.current() - next * 1000
+        setTime(next)
+        setPlaying(true)
+    }, [])
+
+    return { time, playing, play, pause, reset, nudge, seek }
 }

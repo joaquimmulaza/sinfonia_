@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react'
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { Play, Pause, RotateCcw, ListMusic, Mic2 } from 'lucide-react'
 import AudioPlayer from './AudioPlayer'
 import ResultsView from './ResultsView'
@@ -21,6 +21,7 @@ export default function KaraokeSession({ data, audioFile }) {
     const [mode, setMode] = useState('list') // list or karaoke
     const [openExpression, setOpenExpression] = useState(null)
     const clock = useSyncClock()
+    const audioRef = useRef(null)
 
     // Create an object URL for the local audio file, when there is one.
     useEffect(() => {
@@ -51,6 +52,20 @@ export default function KaraokeSession({ data, audioFile }) {
         setOpenExpression((open) => (open && open.lineIndex === lineIndex && open.phrase === expr.phrase ? null : { ...expr, lineIndex }))
     }, [])
     const handleCloseExpression = useCallback(() => setOpenExpression(null), [])
+
+    // One-tap sync: tapping a line says "this line starts now" (or jumps the local file to it).
+    const handleLineTap = useCallback((index) => {
+        const start = lineTimings[index]
+        if (start === null || start === undefined) return
+        if (hasAudio && audioRef.current) {
+            audioRef.current.currentTime = start
+            setAudioTime(start)
+            audioRef.current.play?.()?.catch?.(() => { })
+        } else {
+            clock.seek(start)
+        }
+    }, [lineTimings, hasAudio, clock])
+    const lineTap = synced ? handleLineTap : null
 
     if (audioFile && !audioSrc) return <div role="status" className="p-4 text-muted-foreground">A preparar o áudio...</div>
 
@@ -85,6 +100,7 @@ export default function KaraokeSession({ data, audioFile }) {
                             expressionsByLine={expressionsByLine}
                             openExpression={openExpression}
                             onOpenExpression={handleOpenExpression}
+                            onLineTap={lineTap}
                         />
                         {openExpression && <div className="px-4"><ExpressionNote expression={openExpression} onClose={handleCloseExpression} /></div>}
                     </div>
@@ -97,16 +113,17 @@ export default function KaraokeSession({ data, audioFile }) {
                         openExpression={openExpression}
                         onOpenExpression={handleOpenExpression}
                         onCloseExpression={handleCloseExpression}
+                        onLineTap={lineTap}
                     />
                 )}
             </div>
 
-            {audioSrc && <AudioPlayer src={audioSrc} onTimeUpdate={handleTimeUpdate} />}
+            {audioSrc && <AudioPlayer src={audioSrc} onTimeUpdate={handleTimeUpdate} audioRef={audioRef} />}
 
             {showClock && (
                 <div className="fixed bottom-0 left-0 right-0 bg-background/90 backdrop-blur-md border-t border-border px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] z-50">
                     <div className="container max-w-screen-2xl mx-auto flex flex-wrap items-center justify-center gap-2">
-                        <span className="text-xs text-muted-foreground w-full text-center sm:w-auto">Põe a música a tocar e carrega em tocar ao mesmo tempo.</span>
+                        <span className="text-xs text-muted-foreground w-full text-center sm:w-auto">Põe a música a tocar e toca numa linha quando ela começar.</span>
                         <Button type="button" variant="outline" className="h-11 px-3" onClick={() => clock.nudge(-0.5)} aria-label="Atrasar meio segundo">−0,5 s</Button>
                         {clock.playing ? (
                             <Button type="button" onClick={clock.pause} className="h-11 gap-1 px-5"><Pause className="w-4 h-4" aria-hidden="true" /> Pausa</Button>
