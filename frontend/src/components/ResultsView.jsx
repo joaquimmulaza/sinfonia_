@@ -88,7 +88,7 @@ export default function ResultsView({ data, activeLineIndex = -1, currentTime = 
         return (
             <>
                 {hasWords ? (
-                    <p className="text-base leading-relaxed flex flex-wrap gap-x-1">
+                    <p dir="auto" className="text-base leading-relaxed flex flex-wrap gap-x-1">
                         {line.words.map((w, wIdx) => {
                             const start = parseTime(w.start_time) ?? Infinity
                             const end = parseTime(w.end_time) ?? -Infinity
@@ -102,7 +102,7 @@ export default function ResultsView({ data, activeLineIndex = -1, currentTime = 
                         })}
                     </p>
                 ) : (
-                    <p className="text-base leading-relaxed">
+                    <p dir="auto" className="text-base leading-relaxed">
                         <ExpressionText
                             text={line.text}
                             expressions={lineExpressions}
@@ -188,13 +188,13 @@ export default function ResultsView({ data, activeLineIndex = -1, currentTime = 
                                     // Two aligned cards per line, like a bilingual songbook.
                                     <div className="grid grid-cols-2 gap-3 text-sm md:text-base">
                                         <div className={isActive ? 'text-under font-medium' : ''}>{renderOriginal(line, idx)}</div>
-                                        <p className={`font-serif italic text-lg leading-snug ${isActive ? 'text-tongue' : 'text-tongue/70'}`}>{translated}</p>
+                                        <p dir="auto" className={`font-serif text-[1.1875rem] leading-[1.35] ${isActive ? 'text-tongue' : 'text-tongue/70'}`}>{translated}</p>
                                     </div>
                                 ) : (
                                     <>
                                         <div className={isActive ? 'text-under font-medium' : ''}>{renderOriginal(line, idx)}</div>
                                         {translated && (
-                                            <p className={`mt-0.5 font-serif italic text-lg leading-snug ${isActive ? 'text-tongue' : 'text-tongue/70'}`}>{translated}</p>
+                                            <p dir="auto" className={`mt-0.5 font-serif text-[1.1875rem] leading-[1.35] ${isActive ? 'text-tongue' : 'text-tongue/70'}`}>{translated}</p>
                                         )}
                                     </>
                                 )}

@@ -23,7 +23,7 @@ export default function KaraokeMode({ data, activeLineIndex, expressionsByLine, 
                 animate={{ opacity: started ? 1 : 0.6, y: 0 }}
                 transition={{ duration: 0.25, ease: [0.23, 1, 0.32, 1] }}
                 className="space-y-3">
-                <p className="text-3xl md:text-4xl font-semibold leading-tight tracking-[-0.01em] text-under">
+                <p dir="auto" className="text-3xl md:text-4xl font-semibold leading-tight tracking-[-0.01em] text-under">
                     <ExpressionText
                         text={current.text}
                         expressions={expressionsByLine.get(index) || []}
@@ -31,7 +31,7 @@ export default function KaraokeMode({ data, activeLineIndex, expressionsByLine, 
                         onOpen={(expr) => onOpenExpression(expr, index)}
                     />
                 </p>
-                <p className="font-serif italic text-2xl md:text-3xl leading-snug text-tongue">{translation[index]?.text || ''}</p>
+                <p dir="auto" className="font-serif italic text-2xl md:text-3xl leading-snug text-tongue">{translation[index]?.text || ''}</p>
             </motion.div>
             {next ? (
                 <button type="button" onClick={() => onLineTap?.(index + 1)}
