@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { Play, Pause, RotateCcw, ListMusic, Mic2, ExternalLink } from 'lucide-react'
 import AudioPlayer from './AudioPlayer'
+import YouTubePlayer from './YouTubePlayer'
 import ResultsView from './ResultsView'
 import KaraokeMode from './KaraokeMode'
 import { ExpressionNote } from './ExpressionText'
@@ -17,6 +18,11 @@ const formatClock = (seconds) => {
 
 export default function KaraokeSession({ data, audioFile }) {
     const [audioTime, setAudioTime] = useState(0)
+    const [videoTime, setVideoTime] = useState(0)
+    const [videoFailed, setVideoFailed] = useState(false)
+    // Seconds of video before the lyrics' clock starts (an intro), set by tapping a line or the ±0,5 s buttons.
+    const [videoOffset, setVideoOffset] = useState(0)
+    const videoRef = useRef(null)
     const [audioSrc, setAudioSrc] = useState(null)
     const [mode, setMode] = useState('list') // list or karaoke
     const [openExpression, setOpenExpression] = useState(null)
@@ -34,11 +40,21 @@ export default function KaraokeSession({ data, audioFile }) {
         return () => URL.revokeObjectURL(url)
     }, [audioFile])
 
+    // A new song gets a fresh video state.
+    const videoId = audioFile ? null : data?.videoId
+    useEffect(() => {
+        setVideoFailed(false)
+        setVideoOffset(0)
+        setVideoTime(0)
+    }, [videoId])
+
     const synced = data?.synced !== false
     const hasAudio = Boolean(audioFile)
-    // Without a local file, synced lyrics follow a clock the user starts with the music.
-    const currentTime = hasAudio ? audioTime : clock.time
-    const following = synced && (hasAudio || clock.playing || clock.time > 0)
+    // One player: the user's file, else the song's YouTube video, else a clock the user starts with the music.
+    const hasVideo = !hasAudio && Boolean(videoId) && !videoFailed
+    const lookingForVideo = !hasAudio && videoId === undefined && Boolean(data?.lyrics?.length) && data?.source === 'lrclib'
+    const currentTime = hasAudio ? audioTime : hasVideo ? Math.max(0, videoTime - videoOffset) : clock.time
+    const following = synced && (hasAudio || (hasVideo && videoTime > 0) || clock.playing || clock.time > 0)
 
     const lineTimings = useMemo(() => (data?.lyrics || []).map((line) => parseTime(line.time)), [data])
     const activeLineIndex = useMemo(
@@ -48,6 +64,8 @@ export default function KaraokeSession({ data, audioFile }) {
     const expressionsByLine = useMemo(() => groupByLine(data?.expressions), [data])
 
     const handleTimeUpdate = useCallback((time) => setAudioTime(time), [])
+    const handleVideoTime = useCallback((time) => setVideoTime(time), [])
+    const handleVideoError = useCallback(() => setVideoFailed(true), [])
     const handleOpenExpression = useCallback((expr, lineIndex) => {
         setOpenExpression((open) => (open && open.lineIndex === lineIndex && open.phrase === expr.phrase ? null : { ...expr, lineIndex }))
     }, [])
@@ -57,19 +75,28 @@ export default function KaraokeSession({ data, audioFile }) {
     const handleLineTap = useCallback((index) => {
         const start = lineTimings[index]
         if (start === null || start === undefined) return
-        if (hasAudio && audioRef.current) {
+        if (hasVideo) {
+            const player = videoRef.current
+            if (player?.playing()) {
+                // "This line starts now": absorb the video's intro into the offset.
+                setVideoOffset(Math.max(0, videoTime - start))
+            } else if (player) {
+                player.seek(start + videoOffset)
+                player.play()
+            }
+        } else if (hasAudio && audioRef.current) {
             audioRef.current.currentTime = start
             setAudioTime(start)
             audioRef.current.play?.()?.catch?.(() => { })
         } else {
             clock.seek(start)
         }
-    }, [lineTimings, hasAudio, clock])
+    }, [lineTimings, hasAudio, hasVideo, videoTime, videoOffset, clock])
     const lineTap = synced ? handleLineTap : null
 
     if (audioFile && !audioSrc) return <div role="status" className="p-4 text-muted-foreground">A preparar o áudio...</div>
 
-    const showClock = !hasAudio && synced
+    const showClock = !hasAudio && !hasVideo && synced
     const songQuery = [data?.artist, data?.title].filter(Boolean).join(' ')
     const listenLinks = {
         spotify: `https://open.spotify.com/search/${encodeURIComponent(songQuery)}`,
@@ -96,7 +123,7 @@ export default function KaraokeSession({ data, audioFile }) {
                 )}
             </div>
 
-            <div className={`flex-1 overflow-hidden ${showClock ? 'pb-56 sm:pb-44' : audioSrc ? 'pb-24' : ''}`}>
+            <div className={`flex-1 overflow-hidden ${hasVideo ? 'pb-[22rem]' : showClock ? 'pb-56 sm:pb-44' : audioSrc ? 'pb-24' : ''}`}>
                 {mode === 'karaoke' && synced ? (
                     <div className="max-w-3xl mx-auto">
                         <KaraokeMode
@@ -125,11 +152,28 @@ export default function KaraokeSession({ data, audioFile }) {
 
             {audioSrc && <AudioPlayer src={audioSrc} onTimeUpdate={handleTimeUpdate} audioRef={audioRef} />}
 
+            {hasVideo && (
+                <div className="fixed bottom-0 left-0 right-0 bg-background/90 backdrop-blur-md border-t border-border px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] z-50">
+                    <div className="container max-w-screen-2xl mx-auto flex flex-col items-center gap-2">
+                        <YouTubePlayer videoId={videoId} onTimeUpdate={handleVideoTime} onError={handleVideoError} controllerRef={videoRef} />
+                        {synced && (
+                            <div className="flex flex-wrap items-center justify-center gap-2">
+                                <Button type="button" variant="outline" className="h-10 px-3" onClick={() => setVideoOffset((o) => o + 0.5)} aria-label="Atrasar a letra meio segundo">−0,5 s</Button>
+                                <span className="text-xs text-muted-foreground text-center max-w-[14rem]">Letra fora de tempo? Toca na linha quando ela começar.</span>
+                                <Button type="button" variant="outline" className="h-10 px-3" onClick={() => setVideoOffset((o) => o - 0.5)} aria-label="Adiantar a letra meio segundo">+0,5 s</Button>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
+
             {showClock && (
                 <div className="fixed bottom-0 left-0 right-0 bg-background/90 backdrop-blur-md border-t border-border px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] z-50">
                     <div className="container max-w-screen-2xl mx-auto flex flex-col items-center gap-2">
-                        <p className="text-xs text-muted-foreground text-center max-w-xl">
-                            Aqui só há a letra, sem som. Põe a música a tocar noutra app e toca na primeira linha quando começar a ser cantada.
+                        <p className="text-xs text-muted-foreground text-center max-w-xl" role="status">
+                            {lookingForVideo
+                                ? 'A procurar a música no YouTube...'
+                                : 'Aqui só há a letra, sem som. Põe a música a tocar noutra app e toca na primeira linha quando começar a ser cantada.'}
                         </p>
                         <div className="flex flex-wrap items-center justify-center gap-2">
                             <a href={listenLinks.spotify} target="_blank" rel="noopener noreferrer"
