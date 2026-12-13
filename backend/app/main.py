@@ -23,6 +23,7 @@ from app.models import (
 from app.services import links, lrclib, youtube
 from app.services.gemini_service import (
     SUPPORTED_LANGUAGES,
+    GeminiAPIFailure,
     UnsupportedLanguageError,
     analyze_audio,
     explain_lyrics,
@@ -102,6 +103,9 @@ async def run_with_upload(file: UploadFile, func, *args, failure_detail: str):
         return await run_in_threadpool(func, tmp_path, *args)
     except HTTPException:
         raise
+    except GeminiAPIFailure as exc:
+        logger.warning("Gemini API unavailable: %s", exc.detail)
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
     except httpx.TimeoutException:
         logger.warning("Gemini call timed out")
         raise HTTPException(status_code=504, detail="The analysis took too long. Please try again.")
@@ -207,6 +211,9 @@ async def run_gemini(func, *args, failure_detail: str):
         return await run_in_threadpool(func, *args)
     except UnsupportedLanguageError:
         raise HTTPException(status_code=422, detail="Unsupported language.")
+    except GeminiAPIFailure as exc:
+        logger.warning("Gemini API unavailable: %s", exc.detail)
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
     except httpx.TimeoutException:
         logger.warning("Gemini call timed out")
         raise HTTPException(status_code=504, detail="The analysis took too long. Please try again.")

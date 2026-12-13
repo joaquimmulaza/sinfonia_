@@ -6,6 +6,7 @@ from typing import List
 
 import google.genai as genai
 from dotenv import load_dotenv
+from google.genai import errors as genai_errors
 from google.genai import types
 
 from app.models import (
@@ -48,6 +49,45 @@ class UnsupportedLanguageError(ValueError):
     """Raised when the requested target language is not in SUPPORTED_LANGUAGES."""
 
 
+class GeminiAPIFailure(Exception):
+    """Gemini refused the call; carries an HTTP status and a safe user-facing message."""
+
+    def __init__(self, status_code: int, detail: str):
+        self.status_code = status_code
+        self.detail = detail
+        super().__init__(detail)
+
+
+GEMINI_UNAVAILABLE_DETAIL = (
+    "O Google Gemini recusou o pedido. Verifica a chave em aistudio.google.com/apikey "
+    "e se a faturação do projeto Google está ativa."
+)
+
+GEMINI_SUSPENDED_DETAIL = (
+    "A conta Google associada à chave Gemini está suspensa. "
+    "Reativa a faturação no Google Cloud ou cria uma chave num projeto novo."
+)
+
+
+def raise_gemini_api_failure(exc: BaseException) -> None:
+    """Re-raise as GeminiAPIFailure when the SDK reports a known API policy error."""
+    if isinstance(exc, genai_errors.ClientError):
+        blob = str(exc).lower()
+        if "consumer_suspended" in blob or "has been suspended" in blob:
+            raise GeminiAPIFailure(503, GEMINI_SUSPENDED_DETAIL) from exc
+        if exc.code == 403:
+            raise GeminiAPIFailure(503, GEMINI_UNAVAILABLE_DETAIL) from exc
+        if exc.code == 429:
+            raise GeminiAPIFailure(
+                429, "Limite de pedidos ao Gemini. Tenta outra vez daqui a pouco."
+            ) from exc
+    if isinstance(exc, RuntimeError) and "GEMINI_API_KEY" in str(exc):
+        raise GeminiAPIFailure(
+            503, "A análise por IA não está configurada no servidor (GEMINI_API_KEY)."
+        ) from exc
+    raise exc
+
+
 def normalize_language(value: str) -> str:
     """Return the canonical language name, or raise UnsupportedLanguageError."""
     canonical = _LANGUAGE_LOOKUP.get((value or "").strip().lower())
@@ -88,7 +128,9 @@ def get_client() -> genai.Client:
     """Create the Gemini client on first use, so importing the app never needs the key."""
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
-        raise RuntimeError("GEMINI_API_KEY not found in environment variables")
+        raise GeminiAPIFailure(
+            503, "A análise por IA não está configurada no servidor (GEMINI_API_KEY)."
+        )
     timeout_ms = int(get_timeout_seconds() * 1000)
     return genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=timeout_ms))
 
@@ -175,20 +217,26 @@ def _audio_part(file_path: str) -> types.Part:
 
 def _with_audio(file_path: str, run):
     """Pass inline audio to run(client, audio_part). Fits under the app's 20 MB upload cap."""
-    client = get_client()
-    return run(client, _audio_part(file_path))
+    try:
+        client = get_client()
+        return run(client, _audio_part(file_path))
+    except Exception as exc:
+        raise_gemini_api_failure(exc)
 
 
 def _generate(client, contents, schema):
-    response = client.models.generate_content(
-        model=get_model_id(),
-        contents=contents,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=schema,
-            thinking_config=types.ThinkingConfig(thinking_level=get_thinking_level()),
-        ),
-    )
+    try:
+        response = client.models.generate_content(
+            model=get_model_id(),
+            contents=contents,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=schema,
+                thinking_config=types.ThinkingConfig(thinking_level=get_thinking_level()),
+            ),
+        )
+    except Exception as exc:
+        raise_gemini_api_failure(exc)
     if response.parsed:
         return response.parsed
     return schema.model_validate_json(response.text)

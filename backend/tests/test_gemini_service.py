@@ -100,8 +100,43 @@ def test_model_can_be_changed_by_env(fake_client, monkeypatch, tmp_path):
 
 def test_get_client_requires_api_key(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    with pytest.raises(RuntimeError, match="GEMINI_API_KEY"):
+    with pytest.raises(svc.GeminiAPIFailure, match="GEMINI_API_KEY"):
         svc.get_client()
+
+
+def test_raise_gemini_api_failure_maps_permission_denied():
+    from google.genai import errors as genai_errors
+
+    err = genai_errors.ClientError(
+        403,
+        {"error": {"code": 403, "message": "Permission denied on the service.", "status": "PERMISSION_DENIED"}},
+        None,
+    )
+    with pytest.raises(svc.GeminiAPIFailure) as raised:
+        svc.raise_gemini_api_failure(err)
+    assert raised.value.status_code == 503
+    assert "aistudio.google.com" in raised.value.detail
+
+
+def test_raise_gemini_api_failure_maps_consumer_suspended():
+    from google.genai import errors as genai_errors
+
+    err = genai_errors.ClientError(
+        403,
+        {
+            "error": {
+                "code": 403,
+                "message": "Permission denied: Consumer 'projects/123' has been suspended.",
+                "status": "PERMISSION_DENIED",
+                "details": [{"reason": "CONSUMER_SUSPENDED"}],
+            }
+        },
+        None,
+    )
+    with pytest.raises(svc.GeminiAPIFailure) as raised:
+        svc.raise_gemini_api_failure(err)
+    assert raised.value.status_code == 503
+    assert "suspensa" in raised.value.detail.lower()
 
 
 def test_get_client_sets_default_timeout(monkeypatch):
