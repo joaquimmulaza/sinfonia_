@@ -95,7 +95,7 @@ export default function YouTubePlayer({ videoId, onTimeUpdate, onError, controll
 
     return (
         <div className="flex w-full max-w-[356px] flex-col items-center gap-2">
-            <div className="h-[200px] w-full min-w-[200px] overflow-hidden rounded-md bg-black">
+            <div className="h-[200px] w-full min-w-[200px] overflow-hidden rounded-voice bg-black">
                 <div ref={hostRef} title="A música no YouTube" className="h-full w-full" />
             </div>
             <div className="flex w-full items-center gap-2">
