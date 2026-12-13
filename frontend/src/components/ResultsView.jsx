@@ -62,8 +62,35 @@ function MeaningCard({ meaning, compact }) {
     )
 }
 
+function PartStatus({ pending, error, onRetry, pendingText }) {
+    if (pending) {
+        return (
+            <p role="status" className="text-sm text-muted-foreground flex items-center gap-2">
+                <span className="inline-block h-2 w-2 rounded-full bg-primary animate-pulse" aria-hidden="true" />
+                {pendingText}
+            </p>
+        )
+    }
+    if (error) {
+        return (
+            <div role="alert" className="text-sm text-destructive flex flex-wrap items-center gap-2">
+                <span>{error}</span>
+                {onRetry && (
+                    <button type="button" onClick={onRetry} className="min-h-[40px] rounded-md border border-destructive/40 px-3 font-medium hover:bg-destructive/10">
+                        Tentar outra vez
+                    </button>
+                )}
+            </div>
+        )
+    }
+    return null
+}
+
 export default function ResultsView({ data, activeLineIndex = -1, currentTime = 0, expressionsByLine = new Map(), openExpression = null, onOpenExpression = () => { }, onCloseExpression = () => { }, onLineTap = null }) {
     const { lyrics, translation, meaning } = data
+    const pending = data.pending || {}
+    const errors = data.errors || {}
+    const retry = data.retry
     const reduceMotion = useReducedMotion()
     const isMobile = useMediaQuery(MOBILE_QUERY)
     // Cap the entrance stagger so long songs don't take seconds to appear.
@@ -145,7 +172,22 @@ export default function ResultsView({ data, activeLineIndex = -1, currentTime = 
     return (
         <div className="w-full max-w-6xl mx-auto p-2 sm:p-4 space-y-6 h-full flex flex-col">
             <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduceMotion ? 0 : 0.5 }}>
-                <MeaningCard meaning={meaning} compact={isMobile} />
+                {meaning ? (
+                    <MeaningCard meaning={meaning} compact={isMobile} />
+                ) : (
+                    <Card className="bg-card/50 border-primary/20">
+                        <CardContent className="p-4 space-y-3">
+                            <PartStatus pending={pending.meaning} error={errors.meaning} onRetry={retry && (() => retry('meaning'))}
+                                pendingText="A explicar o significado e as expressões..." />
+                            {pending.meaning && (
+                                <div className="space-y-2" aria-hidden="true">
+                                    <div className="h-4 w-3/4 rounded bg-muted animate-pulse" />
+                                    <div className="h-4 w-1/2 rounded bg-muted animate-pulse" />
+                                </div>
+                            )}
+                        </CardContent>
+                    </Card>
+                )}
             </motion.div>
 
             <section aria-labelledby="lyrics-heading" className="space-y-2">
@@ -160,6 +202,9 @@ export default function ResultsView({ data, activeLineIndex = -1, currentTime = 
                         ))}
                     </div>
                 </div>
+
+                <PartStatus pending={pending.translation} error={errors.translation} onRetry={retry && (() => retry('translation'))}
+                    pendingText="A traduzir... a letra já está aqui." />
 
                 {layout === 'side' && (
                     <div className="grid grid-cols-2 gap-3 px-3 text-xs font-medium uppercase tracking-wide text-muted-foreground" aria-hidden="true">
@@ -188,14 +233,16 @@ export default function ResultsView({ data, activeLineIndex = -1, currentTime = 
                                     // Two aligned cards per line, like a bilingual songbook.
                                     <div className="grid grid-cols-2 gap-3 text-sm md:text-base">
                                         <div className={isActive ? 'text-primary font-medium' : ''}>{renderOriginal(line, idx)}</div>
-                                        <p className={`leading-relaxed ${isActive ? 'text-foreground' : 'text-muted-foreground'}`}>{translated}</p>
+                                        {translated
+                                            ? <p className={`leading-relaxed ${isActive ? 'text-foreground' : 'text-muted-foreground'}`}>{translated}</p>
+                                            : pending.translation && <div className="h-3 mt-1 w-4/5 rounded bg-muted animate-pulse" aria-hidden="true" />}
                                     </div>
                                 ) : (
                                     <>
                                         <div className={isActive ? 'text-primary font-medium' : ''}>{renderOriginal(line, idx)}</div>
-                                        {translated && (
+                                        {translated ? (
                                             <p className={`mt-1 leading-relaxed text-sm md:text-base ${isActive ? 'text-foreground' : 'text-muted-foreground'}`}>{translated}</p>
-                                        )}
+                                        ) : pending.translation && <div className="h-3 mt-2 w-3/5 rounded bg-muted animate-pulse" aria-hidden="true" />}
                                     </>
                                 )}
                             </motion.div>

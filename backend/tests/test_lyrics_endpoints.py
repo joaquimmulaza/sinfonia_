@@ -154,3 +154,74 @@ def test_analyze_lyrics_timeout_returns_504():
 def test_analyze_lyrics_rejects_bad_track_id():
     response = client.post("/api/lyrics/analyze", json={"track_id": 0, "target_language": "English"})
     assert response.status_code == 422
+
+
+# --- Split endpoints: lyrics first, then translation and meaning ---
+
+from app.models import ExpressionNote  # noqa: E402
+
+
+def test_lyrics_endpoint_returns_lines_fast_and_cacheable():
+    with patch.object(lrclib, "get_track", AsyncMock(return_value=TRACK)) as get, \
+         patch("app.main.translate_lines") as translate, patch("app.main.explain_meaning") as meaning:
+        response = client.get("/api/lyrics/42")
+    body = response.json()
+    assert response.status_code == 200
+    assert body["title"] == "Bohemian Rhapsody" and body["synced"] is True
+    assert body["lyrics"][0]["text"] == "Is this the real life?"
+    assert "s-maxage" in response.headers["cache-control"]
+    translate.assert_not_called()
+    meaning.assert_not_called()
+    get.assert_awaited_once_with(42)
+
+
+def test_lyrics_are_fetched_once_per_track_while_warm():
+    with patch.object(lrclib, "get_track", AsyncMock(return_value=TRACK)) as get, \
+         patch("app.main.translate_lines", return_value=[]):
+        client.get("/api/lyrics/42")
+        client.get("/api/lyrics/42/translation", params={"lang": "Portuguese"})
+    assert get.await_count == 1
+
+
+def test_translation_endpoint():
+    translated = [LyricLine(time="0:05.00", text="É esta a vida real?"), LyricLine(time="0:09.00", text="É só fantasia?")]
+    with patch.object(lrclib, "get_track", AsyncMock(return_value=TRACK)), \
+         patch("app.main.translate_lines", return_value=translated) as translate:
+        response = client.get("/api/lyrics/42/translation", params={"lang": "portuguese"})
+    assert response.status_code == 200
+    assert response.json()["translation"][1]["text"] == "É só fantasia?"
+    assert translate.call_args.args[3] == "Portuguese"
+    assert "s-maxage" in response.headers["cache-control"]
+
+
+def test_meaning_endpoint():
+    notes = [ExpressionNote(line_index=0, phrase="real life", explanation="vida real")]
+    with patch.object(lrclib, "get_track", AsyncMock(return_value=TRACK)), \
+         patch("app.main.explain_meaning", return_value=(MEANING, notes)):
+        response = client.get("/api/lyrics/42/meaning", params={"lang": "English"})
+    body = response.json()
+    assert response.status_code == 200
+    assert body["meaning"]["emoji"] == "🎭"
+    assert body["expressions"][0]["phrase"] == "real life"
+
+
+def test_split_endpoints_reject_language_before_gemini():
+    with patch.object(lrclib, "get_track", AsyncMock(return_value=TRACK)), \
+         patch("app.main.translate_lines") as translate:
+        response = client.get("/api/lyrics/42/translation", params={"lang": "Klingon"})
+    assert response.status_code == 422
+    translate.assert_not_called()
+
+
+def test_split_endpoint_errors_are_not_cached():
+    with patch.object(lrclib, "get_track", AsyncMock(return_value=TRACK)), \
+         patch("app.main.explain_meaning", side_effect=RuntimeError("boom")):
+        response = client.get("/api/lyrics/42/meaning", params={"lang": "English"})
+    assert response.status_code == 500
+    assert "s-maxage" not in response.headers.get("cache-control", "")
+    assert "boom" not in response.text
+
+
+def test_lyrics_endpoint_not_found():
+    with patch.object(lrclib, "get_track", AsyncMock(return_value=None)):
+        assert client.get("/api/lyrics/7").status_code == 404
