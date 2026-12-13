@@ -59,6 +59,17 @@ class SongIdentification(BaseModel):
     artist: str = Field(default="", description="Main artist, empty if not recognized")
 
 
+class LyricsTranslation(BaseModel):
+    """What Gemini returns when asked only to translate numbered lines."""
+    translated_lines: List[str] = Field(description="One translated line for each numbered input line, same order and count")
+
+
+class SongMeaning(BaseModel):
+    """What Gemini returns when asked only to explain a song."""
+    meaning: Meaning = Field(description="Detailed analysis of the song")
+    expressions: List[Expression] = Field(default_factory=list, description="Idioms, slang and cultural references in the lyrics")
+
+
 class LyricsExplanation(BaseModel):
     """What Gemini returns when given known lyrics as text."""
     translated_lines: List[str] = Field(description="One translated line for each numbered input line, same order and count")
@@ -80,6 +91,23 @@ class AnalysisResponse(BaseModel):
     title: Optional[str] = None
     artist: Optional[str] = None
     synced: bool = True
+
+
+class LyricsResponse(BaseModel):
+    track_id: int
+    title: str
+    artist: str
+    synced: bool
+    lyrics: List[LyricLine]
+
+
+class TranslationResponse(BaseModel):
+    translation: List[LyricLine]
+
+
+class MeaningResponse(BaseModel):
+    meaning: Meaning
+    expressions: List[ExpressionNote] = Field(default_factory=list)
 
 
 class TrackCandidate(BaseModel):

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
-import { Play, Pause, RotateCcw, ListMusic, Mic2 } from 'lucide-react'
+import { Play, Pause, RotateCcw, ListMusic, Mic2, ExternalLink } from 'lucide-react'
 import AudioPlayer from './AudioPlayer'
 import ResultsView from './ResultsView'
 import KaraokeMode from './KaraokeMode'
@@ -70,6 +70,11 @@ export default function KaraokeSession({ data, audioFile }) {
     if (audioFile && !audioSrc) return <div role="status" className="p-4 text-muted-foreground">A preparar o áudio...</div>
 
     const showClock = !hasAudio && synced
+    const songQuery = [data?.artist, data?.title].filter(Boolean).join(' ')
+    const listenLinks = {
+        spotify: `https://open.spotify.com/search/${encodeURIComponent(songQuery)}`,
+        youtube: `https://www.youtube.com/results?search_query=${encodeURIComponent(songQuery)}`,
+    }
 
     return (
         <div className="relative flex flex-col h-full">
@@ -91,7 +96,7 @@ export default function KaraokeSession({ data, audioFile }) {
                 )}
             </div>
 
-            <div className={`flex-1 overflow-hidden ${showClock ? 'pb-36 sm:pb-24' : audioSrc ? 'pb-24' : ''}`}>
+            <div className={`flex-1 overflow-hidden ${showClock ? 'pb-56 sm:pb-44' : audioSrc ? 'pb-24' : ''}`}>
                 {mode === 'karaoke' && synced ? (
                     <div className="max-w-3xl mx-auto">
                         <KaraokeMode
@@ -122,17 +127,33 @@ export default function KaraokeSession({ data, audioFile }) {
 
             {showClock && (
                 <div className="fixed bottom-0 left-0 right-0 bg-background/90 backdrop-blur-md border-t border-border px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] z-50">
-                    <div className="container max-w-screen-2xl mx-auto flex flex-wrap items-center justify-center gap-2">
-                        <span className="text-xs text-muted-foreground w-full text-center sm:w-auto">Põe a música a tocar e toca numa linha quando ela começar.</span>
-                        <Button type="button" variant="outline" className="h-11 px-3" onClick={() => clock.nudge(-0.5)} aria-label="Atrasar meio segundo">−0,5 s</Button>
-                        {clock.playing ? (
-                            <Button type="button" onClick={clock.pause} className="h-11 gap-1 px-5"><Pause className="w-4 h-4" aria-hidden="true" /> Pausa</Button>
-                        ) : (
-                            <Button type="button" onClick={clock.play} className="h-11 gap-1 px-5"><Play className="w-4 h-4" aria-hidden="true" /> Tocar</Button>
-                        )}
-                        <Button type="button" variant="outline" className="h-11 px-3" onClick={() => clock.nudge(0.5)} aria-label="Adiantar meio segundo">+0,5 s</Button>
-                        <Button type="button" variant="ghost" className="h-11 w-11 p-0" onClick={clock.reset} aria-label="Recomeçar"><RotateCcw className="w-4 h-4" aria-hidden="true" /></Button>
-                        <span className="font-mono text-sm tabular-nums w-12 text-center" aria-live="off">{formatClock(clock.time)}</span>
+                    <div className="container max-w-screen-2xl mx-auto flex flex-col items-center gap-2">
+                        <p className="text-xs text-muted-foreground text-center max-w-xl">
+                            Aqui só há a letra, sem som. Põe a música a tocar noutra app e toca na primeira linha quando começar a ser cantada.
+                        </p>
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                            <a href={listenLinks.spotify} target="_blank" rel="noopener noreferrer"
+                                className="inline-flex h-11 items-center gap-1 rounded-md border border-input px-3 text-sm font-medium hover:bg-accent">
+                                Ouvir no Spotify <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                            </a>
+                            <a href={listenLinks.youtube} target="_blank" rel="noopener noreferrer"
+                                className="inline-flex h-11 items-center gap-1 rounded-md border border-input px-3 text-sm font-medium hover:bg-accent">
+                                Ouvir no YouTube <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                            </a>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                            <Button type="button" variant="outline" className="h-11 px-3" onClick={() => clock.nudge(-0.5)} aria-label="Atrasar meio segundo">−0,5 s</Button>
+                            {clock.playing ? (
+                                <Button type="button" onClick={clock.pause} className="h-11 gap-1 px-5"><Pause className="w-4 h-4" aria-hidden="true" /> Pausa</Button>
+                            ) : (
+                                <Button type="button" onClick={clock.play} className="h-11 gap-1 px-5" aria-label="Seguir a letra sem som">
+                                    <Play className="w-4 h-4" aria-hidden="true" /> Seguir a letra
+                                </Button>
+                            )}
+                            <Button type="button" variant="outline" className="h-11 px-3" onClick={() => clock.nudge(0.5)} aria-label="Adiantar meio segundo">+0,5 s</Button>
+                            <Button type="button" variant="ghost" className="h-11 w-11 p-0" onClick={clock.reset} aria-label="Recomeçar"><RotateCcw className="w-4 h-4" aria-hidden="true" /></Button>
+                            <span className="font-mono text-sm tabular-nums w-12 text-center" aria-live="off">{formatClock(clock.time)}</span>
+                        </div>
                     </div>
                 </div>
             )}

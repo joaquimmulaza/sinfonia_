@@ -53,3 +53,12 @@ export const identifySong = (clip) => {
 
 export const analyzeLyrics = ({ trackId, language }) =>
     postJson("/api/lyrics/analyze", { track_id: trackId, target_language: languageName(language) });
+
+// Progressive loading: lyrics first (about a second), then translation and meaning side by side.
+export const getLyrics = (trackId) => request(`/api/lyrics/${encodeURIComponent(trackId)}`);
+
+export const getTranslation = (trackId, language) =>
+    request(`/api/lyrics/${encodeURIComponent(trackId)}/translation?lang=${encodeURIComponent(languageName(language))}`);
+
+export const getMeaning = (trackId, language) =>
+    request(`/api/lyrics/${encodeURIComponent(trackId)}/meaning?lang=${encodeURIComponent(languageName(language))}`);

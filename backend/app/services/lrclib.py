@@ -2,6 +2,7 @@
 import logging
 import os
 import re
+from collections import OrderedDict
 from typing import List, Optional
 
 import httpx
@@ -87,6 +88,25 @@ async def get_track(track_id: int) -> Optional[dict]:
         logger.warning("LRCLIB get failed: %s", exc)
         raise LyricsServiceError("get failed") from exc
     return data if isinstance(data, dict) else None
+
+
+# Lyrics never change for a given LRCLIB id, so a warm function instance keeps the last tracks
+# it fetched: the lyrics, translation and meaning requests for one song then hit LRCLIB once.
+_TRACK_CACHE: "OrderedDict[int, dict]" = OrderedDict()
+TRACK_CACHE_SIZE = 200
+
+
+async def get_track_cached(track_id: int) -> Optional[dict]:
+    key = int(track_id)
+    if key in _TRACK_CACHE:
+        _TRACK_CACHE.move_to_end(key)
+        return _TRACK_CACHE[key]
+    track = await get_track(key)
+    if track is not None:
+        _TRACK_CACHE[key] = track
+        while len(_TRACK_CACHE) > TRACK_CACHE_SIZE:
+            _TRACK_CACHE.popitem(last=False)
+    return track
 
 
 def _format_time(minutes: int, seconds: float) -> str:

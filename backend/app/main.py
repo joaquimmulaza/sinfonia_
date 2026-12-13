@@ -15,6 +15,9 @@ from app.models import (
     CandidatesResponse,
     LinkRequest,
     LyricsAnalysisRequest,
+    LyricsResponse,
+    MeaningResponse,
+    TranslationResponse,
 )
 from app.services import links, lrclib
 from app.services.gemini_service import (
@@ -22,9 +25,11 @@ from app.services.gemini_service import (
     UnsupportedLanguageError,
     analyze_audio,
     explain_lyrics,
+    explain_meaning,
     get_model_id,
     identify_song,
     normalize_language,
+    translate_lines,
 )
 
 logger = logging.getLogger(__name__)
@@ -38,6 +43,9 @@ ALLOWED_AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".w
 MAX_FILE_SIZE = 20 * 1024 * 1024  # 20 MB, full-song fallback
 MAX_CLIP_SIZE = 4 * 1024 * 1024  # 4 MB, fits under Vercel's default 4.5 MB request limit
 SEARCH_CACHE_HEADER = "public, s-maxage=3600, max-age=600"
+# Lyrics and their analysis don't change: let Vercel's CDN keep them so the next person gets them instantly.
+LYRICS_CACHE_HEADER = "public, s-maxage=86400, stale-while-revalidate=604800, max-age=3600"
+ANALYSIS_CACHE_HEADER = "public, s-maxage=604800, stale-while-revalidate=2592000, max-age=86400"
 
 
 def parse_origins(value: str) -> list[str]:
@@ -174,12 +182,10 @@ async def identify_endpoint(file: UploadFile = File(...)):
     )
 
 
-@app.post("/api/lyrics/analyze", response_model=AnalysisResponse)
-async def analyze_lyrics_endpoint(body: LyricsAnalysisRequest):
-    """Fetch a song's lyrics from LRCLIB, then translate and explain them with Gemini (text only)."""
-    language = require_language(body.target_language)
+async def load_lyrics(track_id: int):
+    """LRCLIB track -> (lines, synced, title, artist), or an HTTP error the user can understand."""
     try:
-        track = await lrclib.get_track(body.track_id)
+        track = await lrclib.get_track_cached(track_id)
     except lrclib.LyricsServiceError:
         raise HTTPException(status_code=502, detail="The lyrics service is not responding. Please try again.")
     if track is None:
@@ -189,17 +195,64 @@ async def analyze_lyrics_endpoint(body: LyricsAnalysisRequest):
     lines, synced = lrclib.lines_from_track(track)
     if not lines:
         raise HTTPException(status_code=404, detail="No lyrics found for this song.")
-
     title = str(track.get("trackName") or track.get("name") or "")
     artist = str(track.get("artistName") or "")
+    return lines, synced, title, artist
+
+
+async def run_gemini(func, *args, failure_detail: str):
     try:
-        return await run_in_threadpool(explain_lyrics, lines, title, artist, language, synced)
+        return await run_in_threadpool(func, *args)
+    except UnsupportedLanguageError:
+        raise HTTPException(status_code=422, detail="Unsupported language.")
     except httpx.TimeoutException:
         logger.warning("Gemini call timed out")
         raise HTTPException(status_code=504, detail="The analysis took too long. Please try again.")
     except Exception:
-        logger.exception("Lyrics analysis failed")
-        raise HTTPException(status_code=500, detail="Failed to analyze the lyrics. Please try again.")
+        logger.exception(failure_detail)
+        raise HTTPException(status_code=500, detail=failure_detail)
+
+
+@app.get("/api/lyrics/{track_id}", response_model=LyricsResponse)
+async def lyrics_endpoint(track_id: int, response: Response):
+    """Just the lyrics (about a second): the app shows them while translation and meaning load."""
+    if track_id <= 0:
+        raise HTTPException(status_code=422, detail="Song not found.")
+    lines, synced, title, artist = await load_lyrics(track_id)
+    response.headers["Cache-Control"] = LYRICS_CACHE_HEADER
+    return LyricsResponse(track_id=track_id, title=title, artist=artist, synced=synced, lyrics=lines)
+
+
+@app.get("/api/lyrics/{track_id}/translation", response_model=TranslationResponse)
+async def translation_endpoint(track_id: int, response: Response, lang: str = Query(..., max_length=40)):
+    language = require_language(lang)
+    lines, _, title, artist = await load_lyrics(track_id)
+    translation = await run_gemini(
+        translate_lines, lines, title, artist, language, failure_detail="Failed to translate the lyrics. Please try again."
+    )
+    response.headers["Cache-Control"] = ANALYSIS_CACHE_HEADER
+    return TranslationResponse(translation=translation)
+
+
+@app.get("/api/lyrics/{track_id}/meaning", response_model=MeaningResponse)
+async def meaning_endpoint(track_id: int, response: Response, lang: str = Query(..., max_length=40)):
+    language = require_language(lang)
+    lines, _, title, artist = await load_lyrics(track_id)
+    meaning, expressions = await run_gemini(
+        explain_meaning, lines, title, artist, language, failure_detail="Failed to analyze the lyrics. Please try again."
+    )
+    response.headers["Cache-Control"] = ANALYSIS_CACHE_HEADER
+    return MeaningResponse(meaning=meaning, expressions=expressions)
+
+
+@app.post("/api/lyrics/analyze", response_model=AnalysisResponse)
+async def analyze_lyrics_endpoint(body: LyricsAnalysisRequest):
+    """Everything in one answer (older clients). The translation and meaning calls run side by side."""
+    language = require_language(body.target_language)
+    lines, synced, title, artist = await load_lyrics(body.track_id)
+    return await run_gemini(
+        explain_lyrics, lines, title, artist, language, synced, failure_detail="Failed to analyze the lyrics. Please try again."
+    )
 
 
 @app.get("/")
