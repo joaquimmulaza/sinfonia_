@@ -99,7 +99,7 @@ Abra o navegador no endereço exibido (geralmente `http://localhost:5173`) e apr
 | Variável | Onde | Para quê | Por omissão |
 |---|---|---|---|
 | `GEMINI_API_KEY` | `.env` na raiz / ambiente do backend | Chave da Gemini API | — (obrigatória) |
-| `GEMINI_MODEL` | ambiente do backend | Modelo do Gemini (ex.: `gemini-3.8-flash`) | `gemini-3-flash-preview` |
+| `GEMINI_MODEL` | ambiente do backend | Modelo do Gemini | `gemini-3.8-flash` |
 | `GEMINI_TIMEOUT_SECONDS` | ambiente do backend | Tempo máximo de cada chamada ao Gemini | `120` |
 | `CORS_ORIGINS` | ambiente do backend | Origens autorizadas, separadas por vírgula (ex.: `https://sinfonia.vercel.app`) | `localhost`, `:3000`, `:5173`, `:5175` |
 | `LRCLIB_BASE_URL` | ambiente do backend | Endereço do LRCLIB | `https://lrclib.net` |

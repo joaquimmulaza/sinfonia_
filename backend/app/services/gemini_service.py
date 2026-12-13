@@ -22,7 +22,7 @@ load_dotenv()
 logger = logging.getLogger(__name__)
 
 # Model can be switched per environment (e.g. GEMINI_MODEL=gemini-3.8-flash) without a code change.
-DEFAULT_MODEL_ID = "gemini-3-flash-preview"
+DEFAULT_MODEL_ID = "gemini-3.8-flash"
 
 # Upper bound for each HTTP call to the Gemini API, so a stuck call can't hang the request forever.
 DEFAULT_TIMEOUT_SECONDS = 120
