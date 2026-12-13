@@ -221,3 +221,21 @@ def test_cors_does_not_allow_credentials():
         },
     )
     assert "access-control-allow-credentials" not in response.headers
+
+
+# --- Health ---
+
+def test_health_reports_configuration_without_the_key(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "secret-value")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-test")
+    body = client.get("/api/health").json()
+    assert body == {"status": "ok", "gemini_key_configured": True, "model": "gemini-test"}
+    assert "secret-value" not in str(body)
+
+
+def test_health_without_key(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    body = client.get("/api/health").json()
+    assert body["gemini_key_configured"] is False
+    assert body["model"] == "gemini-3.8-flash"

@@ -22,6 +22,7 @@ from app.services.gemini_service import (
     UnsupportedLanguageError,
     analyze_audio,
     explain_lyrics,
+    get_model_id,
     identify_song,
     normalize_language,
 )
@@ -204,3 +205,13 @@ async def analyze_lyrics_endpoint(body: LyricsAnalysisRequest):
 @app.get("/")
 def read_root():
     return {"message": "Sinfonia API is running"}
+
+
+@app.get("/api/health")
+def health():
+    """Configuration check without calling Gemini: is a key set, and which model will be used."""
+    return {
+        "status": "ok",
+        "gemini_key_configured": bool(os.getenv("GEMINI_API_KEY")),
+        "model": get_model_id(),
+    }
