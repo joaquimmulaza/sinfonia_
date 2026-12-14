@@ -9,6 +9,7 @@ import MeaningCard, { PartStatus } from './MeaningCard'
 import LyricsList from './LyricsList'
 import KaraokeView from './KaraokeView'
 import VerseSheet from './VerseSheet'
+import ShareSheet from './ShareSheet'
 import { useYouTube, YouTubeFrame, useFileAudio, PlayButton, SeekBar, NudgeButtons, formatClock } from './Player'
 
 export const DESKTOP_QUERY = '(min-width: 1024px)'
@@ -32,6 +33,7 @@ export default function SongScreen({ data, audioFile, onBack }) {
     const [tab, setTabState] = useState(readTab)
     const [openExpression, setOpenExpression] = useState(null)
     const [verseIndex, setVerseIndex] = useState(null)
+    const [shareIndex, setShareIndex] = useState(null)
     const [videoFailed, setVideoFailed] = useState(false)
     const [videoTime, setVideoTime] = useState(0)
     // Seconds of video before the lyrics' clock starts (an intro), set by syncing a line or the ±0,5 s buttons.
@@ -136,6 +138,8 @@ export default function SongScreen({ data, audioFile, onBack }) {
     }, [])
     const closeExpression = useCallback(() => setOpenExpression(null), [])
     const closeVerse = useCallback(() => setVerseIndex(null), [])
+    const closeShare = useCallback(() => setShareIndex(null), [])
+    const openShare = useCallback((index) => { setVerseIndex(null); setShareIndex(index) }, [])
 
     if (audioFile && !audioSrc) return <div role="status" className="p-4 text-muted-foreground">A preparar o áudio...</div>
 
@@ -287,7 +291,7 @@ export default function SongScreen({ data, audioFile, onBack }) {
                                 activeLineIndex={activeLineIndex} currentTime={following ? currentTime : -1}
                                 expressionsByLine={expressionsByLine} openExpression={openExpression}
                                 onOpenExpression={openExpressionAt} onCloseExpression={closeExpression}
-                                onLineOpen={setVerseIndex} lineRefs={lineRefs} />
+                                onLineOpen={setVerseIndex} onLineShare={openShare} lineRefs={lineRefs} />
                         </div>
                     </div>
                 )}
@@ -304,7 +308,7 @@ export default function SongScreen({ data, audioFile, onBack }) {
             </AnimatePresence>
             {!desktop && verse && (
                 <VerseSheet verse={verse} variant="sheet" onClose={closeVerse}
-                    onSync={synced ? syncTo : null} syncLabel={playing ? 'Este verso começa agora' : 'Tocar a partir daqui'} />
+                    onSync={synced ? syncTo : null} syncLabel={playing ? 'Este verso começa agora' : 'Tocar a partir daqui'} onShare={openShare} />
             )}
         </div>
     )
@@ -321,9 +325,10 @@ export default function SongScreen({ data, audioFile, onBack }) {
                     {player}
                     {verse && (
                         <VerseSheet verse={verse} variant="panel" onClose={closeVerse}
-                            onSync={synced ? syncTo : null} syncLabel={playing ? 'Este verso começa agora' : 'Tocar a partir daqui'} />
+                            onSync={synced ? syncTo : null} syncLabel={playing ? 'Este verso começa agora' : 'Tocar a partir daqui'} onShare={openShare} />
                     )}
                 </aside>
+                {shareIndex !== null && <ShareSheet data={data} index={shareIndex} expressionsByLine={expressionsByLine} desktop onClose={closeShare} />}
             </div>
         )
     }
@@ -338,6 +343,7 @@ export default function SongScreen({ data, audioFile, onBack }) {
                     {player}
                 </div>
             )}
+            {shareIndex !== null && <ShareSheet data={data} index={shareIndex} expressionsByLine={expressionsByLine} onClose={closeShare} />}
         </div>
     )
 }

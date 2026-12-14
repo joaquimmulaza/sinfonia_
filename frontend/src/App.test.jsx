@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Home from './components/home/Home';
@@ -419,6 +419,47 @@ describe('Lyrics layout and one-tap sync', () => {
         expect(screen.queryByRole('button', { name: /tocar a partir daqui/i })).toBeNull();
         await user.click(screen.getByRole('button', { name: /^fechar$/i }));
         expect(screen.queryByRole('dialog', { name: /este verso/i })).toBeNull();
+    });
+
+    it('a line can be shared as a card, with more lines and words in yellow, for the stories or the feed', async () => {
+        const getContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = () => null;
+        try {
+            const user = userEvent.setup();
+            await open(user);
+            await user.click(screen.getByText('Second line'));
+            await user.click(screen.getByRole('button', { name: /partilhar este verso/i }));
+            expect(screen.queryByRole('dialog', { name: /^este verso$/i })).toBeNull();
+            const share = screen.getByRole('dialog', { name: /partilhar este verso/i });
+            expect(screen.getByRole('img', { name: /cartão: second line\. segunda linha/i })).toBeInTheDocument();
+
+            // Add the next line, then mark a word.
+            const lines = within(share).getByRole('group', { name: /versos/i });
+            await user.click(within(lines).getByRole('button', { name: 'Third line' }));
+            expect(screen.getByRole('img', { name: /cartão: second line \/ third line\. segunda linha \/ terceira linha/i })).toBeInTheDocument();
+            expect(share).toHaveTextContent('21 de 150 caracteres');
+            const word = within(share).getByRole('button', { name: 'Third' });
+            expect(word).toHaveAttribute('aria-pressed', 'false');
+            await user.click(word);
+            expect(word).toHaveAttribute('aria-pressed', 'true');
+
+            // The line before joins too; tapping an end line drops it.
+            await user.click(within(lines).getByRole('button', { name: 'First line' }));
+            await user.click(within(lines).getByRole('button', { name: 'Third line' }));
+            expect(within(lines).getByRole('button', { name: 'First line' })).toHaveAttribute('aria-pressed', 'true');
+            expect(within(lines).getByRole('button', { name: 'Second line' })).toHaveAttribute('aria-pressed', 'true');
+            expect(within(lines).getByRole('button', { name: 'Third line' })).toHaveAttribute('aria-pressed', 'false');
+
+            expect(screen.getByRole('button', { name: /^stories$/i })).toHaveAttribute('aria-pressed', 'true');
+            await user.click(screen.getByRole('button', { name: /^feed$/i }));
+            expect(screen.getByRole('button', { name: /^feed$/i })).toHaveAttribute('aria-pressed', 'true');
+            expect(localStorage.getItem('sinfonia:share-format')).toBe('feed');
+            expect(share).toHaveTextContent(/guardar imagem/i);
+            await user.click(within(share).getByRole('button', { name: /^fechar$/i }));
+            expect(screen.queryByRole('dialog', { name: /partilhar este verso/i })).toBeNull();
+        } finally {
+            HTMLCanvasElement.prototype.getContext = getContext;
+        }
     });
 });
 
