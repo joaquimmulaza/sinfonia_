@@ -45,6 +45,16 @@ const postJson = (path, body) => request(path, {
     body: JSON.stringify(body),
 });
 
+// The API runs on functions that sleep when idle, and the first call wakes them (a few seconds).
+// Called when a file is chosen, so the server is awake by the time the clip is sent. Once per page.
+let warming = null;
+export const warmUp = () => {
+    if (!warming) {
+        warming = fetch(`${getApiBase()}/api/health`).then(() => undefined, () => undefined);
+    }
+    return warming;
+};
+
 // Fallback: Gemini listens to the whole song.
 export const analyzeMusic = ({ file, language }) => {
     const formData = new FormData();

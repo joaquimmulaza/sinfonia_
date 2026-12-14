@@ -13,7 +13,7 @@ const EASE = [0.23, 1, 0.32, 1]
 
 // The home screen: one field that changes with the way the user chooses the song.
 // A pill slides between the three ways (200 ms), so it reads as one box changing shape, not three screens.
-export default function Home({ onAnalyze, initialMode = 'search' }) {
+export default function Home({ onAnalyze, onFileChosen, initialMode = 'search' }) {
     const [mode, setMode] = useState(initialMode)
     const [language, setLanguage] = useState(languages[1]) // Portuguese
     const [query, setQuery] = useState('')
@@ -29,6 +29,7 @@ export default function Home({ onAnalyze, initialMode = 'search' }) {
         if (isAudioFile(candidate)) {
             setFile(candidate)
             setFileError('')
+            onFileChosen?.(candidate)
         } else {
             setFile(null)
             setFileError('Este ficheiro não é de áudio. Escolhe um MP3, WAV, M4A ou parecido.')
