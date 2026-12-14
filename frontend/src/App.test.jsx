@@ -16,6 +16,7 @@ vi.mock('./services/api', () => ({
     identifySong: vi.fn(),
     resolveLink: vi.fn(),
     searchSongs: vi.fn(),
+    warmUp: vi.fn(),
 }));
 
 vi.mock('./lib/audioClip', () => ({ makeClip: vi.fn() }));
@@ -195,6 +196,28 @@ describe('App flows', () => {
         expect(api.getVideo).not.toHaveBeenCalled();
     });
 
+    it('file: prepares the clip and wakes the server as soon as the file is chosen', async () => {
+        const user = userEvent.setup();
+        const clip = new Blob(['wav'], { type: 'audio/wav' });
+        audioClip.makeClip.mockResolvedValue(clip);
+        api.identifySong.mockResolvedValue(CANDIDATES);
+        render(<App />);
+
+        await user.click(screen.getByRole('tab', { name: /ficheiro/i }));
+        const file = new File(['dummy content'], 'bohemian.mp3', { type: 'audio/mpeg' });
+        fireEvent.change(document.getElementById('file-upload'), { target: { files: [file] } });
+
+        // Before the button is pressed: the clip is being made and the server is starting.
+        expect(audioClip.makeClip).toHaveBeenCalledWith(file);
+        expect(api.warmUp).toHaveBeenCalled();
+
+        await user.click(screen.getByRole('button', { name: /ver o significado/i }));
+        expect(await screen.findByRole('button', { name: /bohemian rhapsody/i })).toBeInTheDocument();
+        // The clip made in advance is the one sent; the song is not decoded twice.
+        expect(audioClip.makeClip).toHaveBeenCalledTimes(1);
+        expect(api.identifySong).toHaveBeenCalledWith(clip);
+    });
+
     it('file not found: falls back to the full-song analysis', async () => {
         const user = userEvent.setup();
         audioClip.makeClip.mockResolvedValue(new Blob(['wav']));
@@ -210,6 +233,23 @@ describe('App flows', () => {
         await user.click(await screen.findByRole('button', { name: /ouvir a música toda/i }));
         expect(await screen.findByRole('heading', { name: 'minha musica' })).toBeInTheDocument();
         expect(api.analyzeMusic).toHaveBeenCalledWith({ file, language: expect.objectContaining({ id: 'pt', name: 'Portuguese' }) });
+    });
+
+    it('the song screen fills the whole height, so its waiting state stays centred', async () => {
+        const user = userEvent.setup();
+        api.searchSongs.mockResolvedValue(CANDIDATES);
+        mockLyricsFlow(RESULT);
+        render(<App />);
+
+        await user.type(screen.getByLabelText(/nome da música/i), 'queen bohemian');
+        await user.click(screen.getByRole('button', { name: /ver o significado/i }));
+        await user.click(await screen.findByRole('button', { name: /bohemian rhapsody/i }));
+        await screen.findByText(/Mama, just killed a man/i);
+
+        const shell = document.querySelector('#root-results');
+        expect(shell).not.toBeNull();
+        expect(shell.className).toMatch(/\bflex\b/);
+        expect(shell.className).toMatch(/\bflex-col\b/);
     });
 
     it('saves results and reopens them from the recent list', async () => {

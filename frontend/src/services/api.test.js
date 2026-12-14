@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { analyzeMusic, getMeaning, searchSongs, LIMIT_MESSAGE } from './api';
+import { analyzeMusic, getMeaning, searchSongs, warmUp, LIMIT_MESSAGE } from './api';
 
 const okResponse = () => ({ ok: true, json: async () => ({ lyrics: [] }) });
 
@@ -118,5 +118,24 @@ describe('usage limit', () => {
     it('keeps the plain message for calls that are not limited', async () => {
         vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
         await expect(searchSongs('queen')).rejects.toThrow('Não foi possível contactar o servidor. Tenta outra vez.');
+    });
+});
+
+describe('warmUp', () => {
+    afterEach(() => {
+        vi.unstubAllEnvs();
+        vi.unstubAllGlobals();
+    });
+
+    it('wakes the server once with the health check, and never throws', async () => {
+        vi.stubEnv('VITE_API_URL', 'https://api.sinfonia.test');
+        const fetchMock = vi.fn().mockRejectedValue(new Error('offline'));
+        vi.stubGlobal('fetch', fetchMock);
+
+        await warmUp();
+        await warmUp();
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(fetchMock.mock.calls[0][0]).toBe('https://api.sinfonia.test/api/health');
     });
 });

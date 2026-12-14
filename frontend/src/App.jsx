@@ -4,7 +4,7 @@ import SavedList from './components/home/SavedList'
 import Waiting from './components/Waiting'
 import Candidates from './components/Candidates'
 import InstallButton from './components/InstallButton'
-import { analyzeMusic, getLyrics, getMeaning, getTranslation, getVideo, identifySong, resolveLink, searchSongs } from './services/api'
+import { analyzeMusic, getLyrics, getMeaning, getTranslation, getVideo, identifySong, resolveLink, searchSongs, warmUp } from './services/api'
 import { makeClip } from './lib/audioClip'
 import { saveAnalysis, listAnalyses, getAnalysis, removeAnalysis } from './lib/history'
 import { useOnlineStatus } from './lib/useOnlineStatus'
@@ -13,8 +13,11 @@ import { Wordmark } from './components/brand/Encontro'
 import { CHALLENGE_PARAM, decodeChallenge } from './lib/challenge'
 import { weeklyChallenge } from './lib/weekly'
 
-// The song screen is only needed after an analysis finishes, so load it on demand.
-const SongScreen = lazy(() => import('./components/song/SongScreen'))
+// The song screen is only needed after an analysis finishes, so load it on demand, but start
+// fetching it as soon as an analysis starts, so it is ready when the answer arrives.
+const loadSongScreen = () => import('./components/song/SongScreen')
+const SongScreen = lazy(loadSongScreen)
+const preloadSongScreen = () => { loadSongScreen().catch(() => { /* lazy() will try again */ }) }
 
 // Full-song upload for the Gemini fallback. Vercel functions accept about 4.5 MB per request by default.
 const MAX_FULL_UPLOAD_MB = Number(import.meta.env.VITE_MAX_UPLOAD_MB) || 4
@@ -55,6 +58,18 @@ function App() {
     const online = useOnlineStatus()
     // Each pick gets a number, so answers that arrive after the user moved on are ignored.
     const pickRef = useRef(0)
+    // The clip is made as soon as a file is chosen, while the user is still on the form.
+    const clipRef = useRef(null)
+
+    const prepareFile = (file) => {
+        warmUp()
+        preloadSongScreen()
+        const promise = makeClip(file)
+        promise.catch(() => { /* handled when the user presses the button */ })
+        clipRef.current = { file, promise }
+    }
+
+    const clipFor = (file) => (clipRef.current?.file === file ? clipRef.current.promise : makeClip(file))
 
     // Remove the HTML splash once React has mounted.
     useEffect(() => {
@@ -97,6 +112,7 @@ function App() {
     }
 
     const handleAnalyze = async (payload) => {
+        preloadSongScreen()
         setError(null)
         setRequest(payload)
         setView('loading')
@@ -112,7 +128,7 @@ function App() {
                 setLoadingMessages(IDENTIFY_MESSAGES)
                 let clip
                 try {
-                    clip = await makeClip(payload.file)
+                    clip = await clipFor(payload.file)
                 } catch (clipError) {
                     console.warn('Could not make a clip, falling back to the full song', clipError)
                     return runFullAnalysis(payload.file, payload.language)
@@ -261,8 +277,8 @@ function App() {
 
     if (view === 'results' && data) {
         return (
-            <div className="min-h-[100dvh] bg-background text-foreground">
-                <Suspense fallback={<Waiting />}>
+            <div id="root-results" className="flex min-h-[100dvh] flex-col bg-background text-foreground">
+                <Suspense fallback={<Waiting messages={loadingMessages} />}>
                     <SongScreen data={data} audioFile={request?.file || null} language={request?.language?.name || request?.language || 'Portuguese'} onBack={handleReset} />
                 </Suspense>
             </div>
@@ -307,7 +323,7 @@ function App() {
                                 <span className="text-sm font-semibold">Jogar</span>
                             </button>
                         )}
-                        <Home onAnalyze={handleAnalyze} initialMode={request?.mode && request.mode !== 'recent' ? request.mode : 'search'} />
+                        <Home onAnalyze={handleAnalyze} onFileChosen={prepareFile} initialMode={request?.mode && request.mode !== 'recent' ? request.mode : 'search'} />
                         <SavedList items={recent} onOpen={handleOpenRecent} onRemove={handleRemoveRecent} />
                     </div>
                 )}
