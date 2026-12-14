@@ -138,6 +138,7 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
         },
         play: () => (hasAudio ? file.play() : hasVideo ? yt.play() : clock.play()),
         pause: () => (hasAudio ? file.pause() : hasVideo ? yt.pause() : clock.pause()),
+        setRate: (rate) => (hasAudio ? file.setRate(rate) : hasVideo ? yt.setRate(rate) : undefined),
     }), [hasVideo, hasAudio, yt, file, clock, videoOffset])
     const challengeTimed = synced && (hasVideo || hasAudio)
 

@@ -76,8 +76,10 @@ export function useYouTube(videoId, { onTimeUpdate, onError }) {
         const p = playerRef.current
         return Boolean(p && window.YT && p.getPlayerState?.() === window.YT.PlayerState.PLAYING)
     }, [])
+    // Slower or normal speed. YouTube takes it as a suggestion and rounds to a speed the video has.
+    const setRate = useCallback((rate) => { try { playerRef.current?.setPlaybackRate?.(rate) } catch { /* not supported */ } }, [])
 
-    return { hostRef, ready, playing, time, duration, play, pause, seek, isPlaying }
+    return { hostRef, ready, playing, time, duration, play, pause, seek, isPlaying, setRate }
 }
 
 // The video frame. On a phone it is a 200 px square; on a computer it fills the column at 200 px high.
@@ -125,7 +127,8 @@ export function useFileAudio(src, onTimeUpdate) {
         setTime(Math.max(0, seconds))
         cb.current?.(Math.max(0, seconds))
     }, [])
-    return { audioRef, playing, time, duration, play, pause, seek, ready: true }
+    const setRate = useCallback((rate) => { if (audioRef.current) audioRef.current.playbackRate = rate }, [])
+    return { audioRef, playing, time, duration, play, pause, seek, setRate, ready: true }
 }
 
 export function PlayButton({ playing, onToggle, disabled, playLabel = 'Tocar a música', size = 64 }) {
