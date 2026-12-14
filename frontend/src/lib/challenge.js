@@ -1,0 +1,208 @@
+// The language challenge: eight short questions about one song, made only from what the app
+// already has (lyrics, line times, translation and the explained expressions). No new requests.
+// "Ouvir": a word is missing from a line while the song plays; pick it from four (or type it).
+// "Perceber": what an explained expression means, from three explanations.
+// Everything here is pure, so the same seed and the same song give the same questions, which is
+// what lets a friend play exactly the same challenge from a link.
+
+import { parseTime } from './time'
+
+export const TOTAL = 8
+export const MEANING_COUNT = 3
+export const MAX_TRIES = 2
+
+// mulberry32: a small seeded random generator, good enough to shuffle a few words.
+export function seededRandom(seed) {
+    let a = (Number(seed) >>> 0) || 1
+    return () => {
+        a = (a + 0x6D2B79F5) >>> 0
+        let t = a
+        t = Math.imul(t ^ (t >>> 15), t | 1)
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+}
+
+export const newSeed = () => Math.floor(Math.random() * 2 ** 31) + 1
+
+function shuffle(list, rand) {
+    const out = [...list]
+    for (let i = out.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1))
+        ;[out[i], out[j]] = [out[j], out[i]]
+    }
+    return out
+}
+
+// For comparing answers: no case, accents, apostrophes or punctuation.
+export const normalize = (text = '') => text
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .toLowerCase().replace(/[’'`]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+// A line's words with the punctuation around each one kept apart, so the gap shows only the word.
+export function lineWords(text = '') {
+    return text.split(/\s+/).filter(Boolean).map((raw) => {
+        const m = raw.match(/^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/u)
+        return { raw, before: m[1], word: m[2], after: m[3] }
+    })
+}
+
+// A word worth asking for: four letters or more, no digits, not a sound like "ooh" or "yeah".
+const FILLERS = new Set(['yeah', 'ooh', 'oooh', 'uh', 'huh', 'woah', 'whoa', 'hey', 'baby', 'nah', 'yeh', 'gonna', 'wanna'])
+const isGoodWord = (w) => w.length >= 4 && !/\d/.test(w) && !FILLERS.has(normalize(w)) && !/^(.)\1+$/i.test(w)
+
+// When a line starts and when the next one does, so a question knows when its moment is over.
+function lineSpans(lyrics) {
+    const starts = lyrics.map((l) => parseTime(l.time))
+    return starts.map((start, i) => {
+        if (start === null) return null
+        let end = null
+        for (let j = i + 1; j < starts.length; j++) if (starts[j] !== null && starts[j] > start) { end = starts[j]; break }
+        return { start, end: end ?? start + 6 }
+    })
+}
+
+// Pick the words to ask for in the "Ouvir" part. Words from explained expressions first, then the
+// words missed last time, then the rest, shuffled by the seed. One question per line, never the
+// same word twice, never in the first seconds of the song.
+export function pickListenItems(data, { seed = 1, count = TOTAL - MEANING_COUNT, missed = [], timed = true } = {}) {
+    const lyrics = data?.lyrics || []
+    const rand = seededRandom(seed)
+    const spans = lineSpans(lyrics)
+    const expressionWords = new Set((data?.expressions || []).flatMap((e) => normalize(e.phrase).split(' ')))
+    const missedSet = new Set(missed.map(normalize))
+    const candidates = []
+    lyrics.forEach((line, lineIndex) => {
+        if (timed && (!spans[lineIndex] || spans[lineIndex].start < 8)) return
+        lineWords(line.text).forEach((w, wordIndex) => {
+            if (!isGoodWord(w.word)) return
+            const key = normalize(w.word)
+            const rank = expressionWords.has(key) ? 0 : missedSet.has(key) ? 1 : 2
+            candidates.push({ lineIndex, wordIndex, answer: w.word, key, rank, r: rand() })
+        })
+    })
+    candidates.sort((a, b) => a.rank - b.rank || a.r - b.r)
+    const usedLines = new Set()
+    const usedWords = new Set()
+    const chosen = []
+    for (const c of candidates) {
+        if (chosen.length >= count) break
+        if (usedLines.has(c.lineIndex) || usedWords.has(c.key)) continue
+        usedLines.add(c.lineIndex)
+        usedWords.add(c.key)
+        chosen.push(c)
+    }
+    // Same song, other plausible words: of a similar length, from other lines.
+    const pool = [...new Map(candidates.map((c) => [c.key, c.answer])).entries()]
+    return chosen.sort((a, b) => a.lineIndex - b.lineIndex).map((c) => {
+        const others = shuffle(pool.filter(([k]) => k !== c.key), rand)
+            .sort((a, b) => Math.abs(a[1].length - c.answer.length) - Math.abs(b[1].length - c.answer.length))
+            .slice(0, 3).map(([, w]) => w)
+        const span = spans[c.lineIndex]
+        const words = lineWords(lyrics[c.lineIndex].text)
+        // When the word is sung, roughly: its place in the line times the line's length.
+        const at = span ? span.start + ((span.end - span.start) * c.wordIndex) / Math.max(1, words.length) : null
+        return {
+            type: 'listen',
+            lineIndex: c.lineIndex,
+            wordIndex: c.wordIndex,
+            answer: c.answer,
+            options: shuffle([c.answer, ...others], rand),
+            start: span?.start ?? null,
+            end: span?.end ?? null,
+            sungAt: at,
+        }
+    })
+}
+
+// The first sentence of an explanation, short enough to read as an option.
+export const shortExplanation = (text = '') => {
+    const first = text.split(/(?<=[.!?])\s+/)[0] || text
+    return first.length > 140 ? `${first.slice(0, 137).trimEnd()}…` : first
+}
+
+// "Perceber": what an expression means. The right explanation and two from other expressions.
+export function pickMeaningItems(data, { seed = 1, count = MEANING_COUNT } = {}) {
+    const expressions = (data?.expressions || []).filter((e) => e.phrase && e.explanation)
+    const unique = [...new Map(expressions.map((e) => [normalize(e.phrase), e])).values()]
+    if (unique.length < 3) return []
+    const rand = seededRandom(seed * 7 + 3)
+    return shuffle(unique, rand).slice(0, count).map((e) => {
+        const others = shuffle(unique.filter((o) => o !== e), rand).slice(0, 2)
+        const answer = shortExplanation(e.explanation)
+        return {
+            type: 'meaning',
+            lineIndex: e.line_index,
+            phrase: e.phrase,
+            answer,
+            full: e.explanation,
+            options: shuffle([answer, ...others.map((o) => shortExplanation(o.explanation))], rand),
+        }
+    })
+}
+
+// The whole challenge. Fewer than three explained expressions: all eight questions are "Ouvir".
+export function buildChallenge(data, { seed = 1, missed = [], timed = true } = {}) {
+    const meaning = pickMeaningItems(data, { seed })
+    const listen = pickListenItems(data, { seed, missed, timed, count: TOTAL - meaning.length })
+    return [...listen, ...meaning]
+}
+
+// Whether an answer is right. Typed answers forgive case, accents and punctuation.
+export const isRight = (item, answer) => normalize(answer) === normalize(item.answer)
+
+// One result per question: 'now' (right before the word was sung), 'first', 'second' or 'missed'.
+export function resultFor({ right, tries, answeredAt, item }) {
+    if (!right) return 'missed'
+    if (tries === 1 && item.type === 'listen' && item.sungAt !== null && answeredAt !== null && answeredAt <= item.sungAt) return 'now'
+    return tries === 1 ? 'first' : 'second'
+}
+
+export function summarize(results) {
+    const correct = results.filter((r) => r !== 'missed').length
+    const onTime = results.filter((r) => r === 'now').length
+    return { correct, total: results.length, onTime }
+}
+
+// The spoiler-free grid, like Wordle: one square per question.
+const GRID = { now: '🟨', first: '🟨', second: '🟦', missed: '⬜' }
+export const gridText = (results) => results.map((r) => GRID[r]).join('')
+
+// A link that opens the same challenge for a friend: song, language, seed and the score to beat.
+// The app's own address, no server: everything sits in the link.
+export function encodeChallenge({ trackId, language, seed, correct, total, onTime, title, artist }) {
+    const payload = { t: String(trackId), l: language, s: seed, c: correct, n: total, h: onTime, ti: title, a: artist }
+    const json = JSON.stringify(payload)
+    const b64 = typeof btoa === 'function'
+        ? btoa(unescape(encodeURIComponent(json)))
+        : Buffer.from(json, 'utf8').toString('base64')
+    return b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+export function decodeChallenge(code) {
+    if (!code || typeof code !== 'string' || code.length > 2000) return null
+    try {
+        const b64 = code.replace(/-/g, '+').replace(/_/g, '/')
+        const json = typeof atob === 'function'
+            ? decodeURIComponent(escape(atob(b64)))
+            : Buffer.from(b64, 'base64').toString('utf8')
+        const p = JSON.parse(json)
+        if (!p || typeof p.t !== 'string' || !/^\d{1,12}$/.test(p.t) || !Number.isInteger(p.s) || p.s <= 0) return null
+        const num = (v, max) => (Number.isInteger(v) && v >= 0 && v <= max ? v : null)
+        return {
+            trackId: p.t,
+            language: typeof p.l === 'string' ? p.l.slice(0, 40) : 'Portuguese',
+            seed: p.s,
+            correct: num(p.c, 20),
+            total: num(p.n, 20),
+            onTime: num(p.h, 20),
+            title: typeof p.ti === 'string' ? p.ti.slice(0, 120) : '',
+            artist: typeof p.a === 'string' ? p.a.slice(0, 120) : '',
+        }
+    } catch {
+        return null
+    }
+}
+
+export const CHALLENGE_PARAM = 'desafio'
+export const challengeUrl = (origin, code) => `${origin.replace(/\/$/, '')}/?${CHALLENGE_PARAM}=${code}`

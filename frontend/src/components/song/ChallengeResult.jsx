@@ -1,0 +1,211 @@
+import React, { useEffect, useMemo, useState } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
+import { CHALLENGE_PARAM, encodeChallenge, gridText, summarize } from '@/lib/challenge'
+import { BADGES, monthSummary, streakOf } from '@/lib/progress'
+import { monthCard, renderResultCard, resultCard } from '@/lib/challengeCard'
+import { cardFileName } from '@/lib/shareCard'
+import { ShareIcon, LinkIcon, Restart, DownloadIcon } from '../icons'
+
+const SHAPE = 'M110 360V210A100 100 0 0 1 210 110H226A100 100 0 0 1 326 210V260A100 100 0 0 1 226 360Z'
+const EASE = [0.23, 1, 0.32, 1]
+
+function Shape({ result, i, reduce }) {
+    const look = result === 'second' ? { fill: '#29C5F6' } : result === 'missed' ? { fill: 'none', stroke: '#B8BEDD' } : { fill: '#FFE45C' }
+    return (
+        <motion.svg viewBox="100 100 236 270" className="h-7 w-7" aria-hidden="true"
+            initial={reduce ? { opacity: 0 } : { opacity: 0, x: i % 2 ? 10 : -10 }} animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.4, delay: reduce ? 0 : 0.35 + i * 0.05, ease: EASE }}>
+            <path d={SHAPE} fill={look.fill} stroke={look.stroke} strokeWidth={look.stroke ? 18 : 0} />
+        </motion.svg>
+    )
+}
+
+const canShareFiles = (file) => { try { return Boolean(file && navigator.canShare?.({ files: [file] })) } catch { return false } }
+
+function download(file) {
+    const url = URL.createObjectURL(file)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = file.name
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+// The end of a challenge: the result, what was learned, the progress, and the ways to share it.
+// Sharing comes right here, at the high point; the friend link opens the same eight questions.
+export default function ChallengeResult({ data, language, items, results, record, progress, seed, challenge, onStreakToggle, onAgain, onShowLyrics }) {
+    const reduce = useReducedMotion()
+    const summary = summarize(results)
+    const [status, setStatus] = useState('')
+    const [file, setFile] = useState(null)
+    const [monthFile, setMonthFile] = useState(null)
+    const month = useMemo(() => monthSummary(progress), [progress])
+    const streak = progress.streakOn !== false ? streakOf(progress.weeks) : null
+    const { level } = record
+
+    const link = data?.trackId
+        ? `${window.location.origin}/?${CHALLENGE_PARAM}=${encodeChallenge({ trackId: data.trackId, language, seed, correct: summary.correct, total: summary.total, onTime: summary.onTime, title: data.title, artist: data.artist })}`
+        : null
+    const song = [data?.title, data?.artist].filter(Boolean).join(' · ')
+    const text = `${song} no Sinfonia: ${summary.correct}/${summary.total}${summary.onTime ? `, ${summary.onTime} na hora` : ''}\n${gridText(results)}${link ? '\nConsegues bater?' : ''}`
+    const toBeat = challenge?.source === 'friend' ? challenge.toBeat : null
+
+    // The pictures are made before the tap: phones open the share menu only straight after one.
+    useEffect(() => {
+        let cancelled = false
+        renderResultCard(resultCard({ data, summary, results }))
+            .then((b) => { if (!cancelled) setFile(new File([b], cardFileName({ title: data?.title }, 'desafio'), { type: 'image/png' })) })
+            .catch(() => {})
+        renderResultCard(monthCard(month))
+            .then((b) => { if (!cancelled) setMonthFile(new File([b], `sinfonia-${month.month}.png`, { type: 'image/png' })) })
+            .catch(() => {})
+        return () => { cancelled = true }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [])
+
+    const share = async (raw, fallback) => {
+        setStatus('')
+        const payload = Object.fromEntries(Object.entries(raw).filter(([, v]) => v !== undefined && v !== null))
+        try {
+            if (navigator.share && (!payload.files || canShareFiles(payload.files[0]))) {
+                await navigator.share(payload)
+                return
+            }
+            await fallback()
+        } catch (e) {
+            if (e?.name !== 'AbortError') {
+                try { await fallback() } catch { setStatus('A partilha não abriu. Tenta outra vez.') }
+            }
+        }
+    }
+
+    const copy = async (value, done) => {
+        await navigator.clipboard.writeText(value)
+        setStatus(done)
+    }
+
+    const shareResult = () => share(
+        { files: file ? [file] : undefined, text: link ? `${text}\n${link}` : text },
+        async () => { if (file) download(file); await copy(link ? `${text}\n${link}` : text, file ? 'Imagem guardada e resultado copiado.' : 'Resultado copiado.') },
+    )
+    const challengeFriend = () => share(
+        { text: `Desafio-te: ${song}. Fiz ${summary.correct} de ${summary.total}. Consegues bater?`, url: link },
+        () => copy(link, 'Link copiado. Envia-o a quem quiseres desafiar.'),
+    )
+    const shareMonth = () => share(
+        { files: monthFile ? [monthFile] : undefined, text: `O meu mês no Sinfonia: ${month.mastered} palavras dominadas em ${month.songs} músicas.` },
+        async () => { if (monthFile) { download(monthFile); setStatus('Imagem guardada.') } },
+    )
+
+    const listenItems = items.map((it, i) => ({ it, r: results[i] })).filter(({ it }) => it.type === 'listen')
+    const meaningItems = items.map((it, i) => ({ it, r: results[i] })).filter(({ it }) => it.type === 'meaning')
+    const missed = listenItems.filter(({ r }) => r === 'missed').length
+
+    return (
+        <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 pt-1 pb-4">
+            <section aria-label="Resultado" className="flex flex-col items-center gap-2 text-center">
+                <motion.p initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.4, ease: EASE }}
+                    className="text-6xl font-semibold tabular-nums leading-none">
+                    {summary.correct} <span className="text-3xl text-muted-foreground">de {summary.total}</span>
+                </motion.p>
+                <p className="text-muted-foreground">
+                    {summary.onTime ? `${summary.onTime} na hora` : 'Nenhuma na hora'}
+                    {record.isBest ? (record.prevBest ? ' · o teu melhor nesta música' : '') : ` · o teu melhor é ${record.prevBest.correct} de ${record.prevBest.total}`}
+                </p>
+                {toBeat?.correct != null && (
+                    <p className="font-semibold text-under">
+                        {summary.correct > toBeat.correct ? `Bateste o teu amigo (${toBeat.correct} de ${toBeat.total}).`
+                            : summary.correct === toBeat.correct ? `Empataste com o teu amigo (${toBeat.correct} de ${toBeat.total}).`
+                                : `O teu amigo fez ${toBeat.correct} de ${toBeat.total}. Revanche?`}
+                    </p>
+                )}
+                <div className="mt-1 flex flex-wrap justify-center gap-1.5" role="img" aria-label={`Resultado por pergunta: ${summary.correct} certas de ${summary.total}`}>
+                    {results.map((r, i) => <Shape key={i} result={r} i={i} reduce={reduce} />)}
+                </div>
+            </section>
+
+            <div className="flex flex-col gap-2">
+                <button type="button" onClick={shareResult}
+                    className="flex min-h-[52px] items-center justify-center gap-2 rounded-full bg-primary font-semibold text-primary-foreground transition-transform duration-150 ease-out active:scale-[0.97]">
+                    <ShareIcon size={20} /> Partilhar resultado
+                </button>
+                {link && (
+                    <button type="button" onClick={challengeFriend}
+                        className="flex min-h-[48px] items-center justify-center gap-2 rounded-full font-semibold shadow-[inset_0_0_0_1.5px_hsl(var(--border))] transition-transform duration-150 ease-out active:scale-[0.97]">
+                        <LinkIcon size={20} /> {toBeat ? 'Responder com o teu resultado' : 'Desafiar um amigo'}
+                    </button>
+                )}
+                <p role="status" className="min-h-[1.25rem] text-center text-sm text-muted-foreground">{status}</p>
+            </div>
+
+            {(record.earned.length > 0 || record.levelUp || record.newlyMastered.length > 0) && (
+                <section aria-label="Novidades" className="flex flex-col gap-2 rounded-voice bg-under p-4 text-background">
+                    {record.levelUp && <p className="font-semibold">Subiste ao nível {level.level}.</p>}
+                    {record.newlyMastered.length > 0 && <p>Dominaste: <span className="font-semibold">{record.newlyMastered.join(', ')}</span>. Acertaste em dois dias diferentes, por isso fica.</p>}
+                    {record.earned.map((b) => <p key={b} className="font-semibold">Conquista: {BADGES[b]}</p>)}
+                </section>
+            )}
+
+            <section aria-label="Palavras deste desafio" className="flex flex-col gap-1.5">
+                <h3 className="text-sm text-muted-foreground">Palavras deste desafio</h3>
+                {listenItems.map(({ it, r }) => (
+                    <div key={`${it.lineIndex}-${it.wordIndex}`} className="flex items-baseline justify-between gap-3 rounded-voice bg-card px-4 py-2.5">
+                        <span className="font-semibold" dir="auto">{it.answer}</span>
+                        <span className={`text-sm ${r === 'missed' ? 'text-muted-foreground' : 'text-under'}`}>{r === 'missed' ? 'volta no próximo' : r === 'now' ? 'na hora' : 'certa'}</span>
+                    </div>
+                ))}
+                {meaningItems.map(({ it, r }) => (
+                    <div key={it.phrase} className="flex flex-col gap-0.5 rounded-voice bg-card px-4 py-2.5">
+                        <span className="font-semibold text-under" dir="auto">{it.phrase}</span>
+                        <span className="font-serif text-[17px] leading-snug text-tongue" dir="auto">{it.answer}</span>
+                        {r === 'missed' && <span className="text-sm text-muted-foreground">Falhada desta vez</span>}
+                    </div>
+                ))}
+            </section>
+
+            <section aria-label="O teu progresso" className="flex flex-col gap-3 rounded-voice bg-card p-4">
+                <div className="flex items-baseline justify-between">
+                    <h3 className="font-semibold">Nível {level.level}</h3>
+                    <span className="text-sm text-muted-foreground tabular-nums">{level.mastered} dominadas · {level.onTheWay} a caminho</span>
+                </div>
+                <div className="h-2 rounded-full bg-background/60" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(level.share * 100)} aria-label="Progresso até ao próximo nível">
+                    <motion.div className="h-2 rounded-full bg-under" initial={{ width: 0 }} animate={{ width: `${Math.max(4, level.share * 100)}%` }} transition={{ duration: reduce ? 0 : 0.6, ease: EASE }} />
+                </div>
+                <p className="text-sm text-muted-foreground">
+                    Faltam {level.toGo} para o nível {level.level + 1}. Uma palavra certa conta meia; certa noutro dia, fica dominada.
+                </p>
+                <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
+                    <p className="text-sm">
+                        {streak ? (
+                            <>{streak.weeks} {streak.weeks === 1 ? 'semana seguida' : 'semanas seguidas'}<span className="text-muted-foreground"> · uma semana sem jogar não a apaga</span></>
+                        ) : <span className="text-muted-foreground">Sequência de semanas desligada</span>}
+                    </p>
+                    <button type="button" onClick={() => onStreakToggle(!streak)} aria-pressed={Boolean(streak)}
+                        className="min-h-[40px] shrink-0 rounded-full px-3 text-sm text-muted-foreground shadow-[inset_0_0_0_1.5px_hsl(var(--border))] hover:text-foreground">
+                        {streak ? 'Desligar' : 'Ligar'}
+                    </button>
+                </div>
+            </section>
+
+            <section aria-label="A seguir" className="flex flex-col gap-2">
+                <h3 className="text-sm text-muted-foreground">A seguir</h3>
+                <button type="button" onClick={onAgain}
+                    className="flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-card font-semibold hover:bg-accent">
+                    <Restart size={18} /> {missed ? `Jogar outra vez, com as ${missed} falhadas primeiro` : 'Jogar outra vez, com outras palavras'}
+                </button>
+                <button type="button" onClick={onShowLyrics}
+                    className="min-h-[48px] rounded-full font-medium text-muted-foreground hover:text-foreground">
+                    Voltar à letra
+                </button>
+                {month.plays > 0 && (
+                    <button type="button" onClick={shareMonth}
+                        className="flex min-h-[48px] items-center justify-center gap-2 rounded-full text-sm font-medium text-tongue">
+                        <DownloadIcon size={18} /> Partilhar o resumo do mês ({month.mastered} dominadas em {month.songs} {month.songs === 1 ? 'música' : 'músicas'})
+                    </button>
+                )}
+            </section>
+        </div>
+    )
+}

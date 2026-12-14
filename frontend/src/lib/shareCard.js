@@ -21,9 +21,9 @@ export const COLORS = {
 
 export const APP_URL = 'sinfonia-six.vercel.app'
 
-const SANS = '"Outfit Variable", Outfit, "Noto Sans", system-ui, sans-serif'
-const SERIF = '"Instrument Serif", "Noto Serif", Georgia, serif'
-const SHAPE_A = 'M110 360V210A100 100 0 0 1 210 110H226A100 100 0 0 1 326 210V260A100 100 0 0 1 226 360Z'
+export const SANS = '"Outfit Variable", Outfit, "Noto Sans", system-ui, sans-serif'
+export const SERIF = '"Instrument Serif", "Noto Serif", Georgia, serif'
+export const SHAPE_A = 'M110 360V210A100 100 0 0 1 210 110H226A100 100 0 0 1 326 210V260A100 100 0 0 1 226 360Z'
 const SHAPE_B = 'M402 152V302A100 100 0 0 1 302 402H286A100 100 0 0 1 186 302V252A100 100 0 0 1 286 152Z'
 const RTL = /[֐-ࣿיִ-﷿ﹰ-﻿]/
 // Scripts written without spaces between words; these wrap between characters.
@@ -118,7 +118,7 @@ export function wrap(measure, runs, maxWidth) {
 }
 
 // Filled rounded rectangle; older Safari has no roundRect, so it gets square corners.
-function roundRect(ctx, x, y, w, h, r) {
+export function roundRect(ctx, x, y, w, h, r) {
     ctx.beginPath()
     if (ctx.roundRect) ctx.roundRect(x, y, w, h, r)
     else ctx.rect(x, y, w, h)
@@ -127,7 +127,7 @@ function roundRect(ctx, x, y, w, h, r) {
 
 const easeOut = (t) => 1 - Math.pow(1 - t, 4)
 
-function drawMark(ctx, x, y, size, progress, alpha = 1) {
+export function drawMark(ctx, x, y, size, progress, alpha = 1) {
     const k = size / 312
     // On the way in, the orange comes from the left and the blue from the right; they meet in place.
     const e = easeOut(progress)
@@ -289,7 +289,7 @@ export function drawShareCard(ctx, card, format = 'story', progress = 1) {
     ctx.restore()
 }
 
-function clip(ctx, text, max) {
+export function clip(ctx, text, max) {
     if (ctx.measureText(text).width <= max) return text
     let s = text
     while (s && ctx.measureText(`${s}…`).width > max) s = s.slice(0, -1)

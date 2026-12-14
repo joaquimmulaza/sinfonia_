@@ -1,0 +1,131 @@
+// The picture to share after a challenge (and the month's summary), drawn like the verse cards:
+// Noite background, the Encontro symbol out of the corner, the result in large type and one
+// Encontro shape per question, which shows how it went without giving away any answer (like Wordle).
+import { APP_URL, COLORS, FORMATS, SANS, SERIF, SHAPE_A, clip, drawMark, loadCardFonts } from './shareCard'
+
+const SHAPE_FOR = {
+    now: { fill: COLORS.under },
+    first: { fill: COLORS.under },
+    second: { fill: COLORS.tongue },
+    missed: { stroke: COLORS.mist },
+}
+
+function drawShape(ctx, x, y, size, look) {
+    const k = size / 216
+    ctx.save()
+    ctx.translate(x - 110 * k, y - 110 * k)
+    ctx.scale(k, k)
+    const path = typeof Path2D === 'function' ? new Path2D(SHAPE_A) : null
+    if (path) {
+        if (look.fill) { ctx.fillStyle = look.fill; ctx.fill(path) }
+        if (look.stroke) { ctx.strokeStyle = look.stroke; ctx.lineWidth = 14; ctx.stroke(path) }
+    }
+    ctx.restore()
+}
+
+// card: { kicker, big, small, grid (results), lines: [text], title, artist }
+export function drawResultCard(ctx, card, progress = 1) {
+    const { width, height } = FORMATS.story
+    const x = 96
+    ctx.save()
+    ctx.fillStyle = COLORS.night
+    ctx.fillRect(0, 0, width, height)
+    drawMark(ctx, width - 720 + 170, -120, 720, Math.min(1, progress / 0.85))
+    ctx.globalAlpha = Math.max(0, Math.min(1, (progress - 0.45) / 0.55))
+    ctx.textAlign = 'left'
+
+    let y = 700
+    ctx.fillStyle = COLORS.mist
+    ctx.font = `400 44px ${SANS}`
+    ctx.fillText(clip(ctx, card.kicker || '', width - x * 2), x, y)
+    y += 190
+    ctx.fillStyle = COLORS.white
+    ctx.font = `600 200px ${SANS}`
+    ctx.fillText(card.big || '', x - 8, y)
+    if (card.small) {
+        const w = ctx.measureText(card.big || '').width
+        ctx.fillStyle = COLORS.mist
+        ctx.font = `600 80px ${SANS}`
+        ctx.fillText(card.small, x + w + 20, y)
+    }
+    y += 80
+
+    if (card.grid?.length) {
+        const size = 104
+        const gap = 28
+        const perRow = Math.min(4, card.grid.length)
+        card.grid.forEach((r, i) => {
+            const col = i % perRow
+            const row = Math.floor(i / perRow)
+            drawShape(ctx, x + col * (size + gap), y + row * (size + gap), size, SHAPE_FOR[r] || SHAPE_FOR.missed)
+        })
+        y += Math.ceil(card.grid.length / perRow) * (size + gap) + 40
+    }
+
+    ctx.font = `italic 400 60px ${SERIF}`
+    ctx.fillStyle = COLORS.tongue
+    for (const line of card.lines || []) {
+        ctx.fillText(clip(ctx, line, width - x * 2), x, y + 50)
+        y += 76
+    }
+
+    // Footer: the song, the brand and where to find it.
+    const fy = 1600
+    ctx.fillStyle = COLORS.white
+    ctx.font = `600 34px ${SANS}`
+    ctx.fillText(clip(ctx, card.title || '', width / 2 - x), x, fy - 44)
+    ctx.fillStyle = COLORS.mist
+    ctx.font = `400 34px ${SANS}`
+    ctx.fillText(clip(ctx, card.artist || '', width / 2 - x), x, fy)
+    const right = width - x
+    ctx.font = `600 46px ${SANS}`
+    const wordW = ctx.measureText('sinfonia').width
+    ctx.fillStyle = COLORS.white
+    ctx.fillText('sinfonia', right - wordW, fy - 44)
+    drawMark(ctx, right - wordW - 62, fy - 44 - 42, 50, 1)
+    ctx.textAlign = 'right'
+    ctx.font = `400 29px ${SANS}`
+    ctx.fillStyle = COLORS.mist
+    ctx.fillText(APP_URL, right, fy)
+    ctx.restore()
+}
+
+export async function renderResultCard(card) {
+    await loadCardFonts()
+    const { width, height } = FORMATS.story
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext?.('2d')
+    if (!ctx) throw new Error('no canvas')
+    drawResultCard(ctx, card, 1)
+    return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png'))
+}
+
+const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
+export const monthName = (month) => MONTHS[Number(month.slice(5, 7)) - 1] || ''
+
+// The card content for one challenge.
+export const resultCard = ({ data, summary, results }) => ({
+    kicker: summary.onTime ? `Percebi esta música · ${summary.onTime} na hora` : 'Percebi esta música',
+    big: String(summary.correct),
+    small: `de ${summary.total}`,
+    grid: results,
+    lines: [],
+    title: data?.title || '',
+    artist: data?.artist || '',
+})
+
+// The card content for the month so far.
+export const monthCard = (m) => ({
+    kicker: `O meu ${monthName(m.month)} no Sinfonia`,
+    big: String(m.mastered),
+    small: m.mastered === 1 ? 'palavra dominada' : 'palavras dominadas',
+    grid: [],
+    lines: [
+        `${m.songs} ${m.songs === 1 ? 'música' : 'músicas'} · ${m.rate} % de respostas certas`,
+        ...(m.words.length ? [m.words.join(' · ')] : []),
+    ],
+    title: m.top?.title || '',
+    artist: m.top?.artist || '',
+})

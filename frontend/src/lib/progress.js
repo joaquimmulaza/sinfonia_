@@ -1,0 +1,147 @@
+// What the language challenge remembers on this phone (no account, no server): the words, the best
+// score per song, the weeks played and the small achievements. Kept honest on purpose:
+// a word only counts as mastered after it was right on two different days (spaced retrieval),
+// the streak counts weeks and forgives one empty week, and it can be switched off.
+
+import { normalize } from './challenge'
+
+export const PROGRESS_KEY = 'sinfonia:desafio:v1'
+const MAX_PLAYS = 200
+
+export const emptyProgress = () => ({ words: {}, best: {}, plays: [], weeks: [], streakOn: true, badges: [] })
+
+export function loadProgress(storage = globalThis.localStorage) {
+    try {
+        const p = JSON.parse(storage?.getItem(PROGRESS_KEY) || 'null')
+        if (!p || typeof p !== 'object') return emptyProgress()
+        return { ...emptyProgress(), ...p }
+    } catch {
+        return emptyProgress()
+    }
+}
+
+export function saveProgress(progress, storage = globalThis.localStorage) {
+    try { storage?.setItem(PROGRESS_KEY, JSON.stringify(progress)) } catch { /* full or blocked: keep playing */ }
+}
+
+// Local calendar day and Monday-based week number, so a week starts on the person's Monday.
+export const dayId = (date) => {
+    const d = new Date(date)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+export const weekIndex = (date) => {
+    const d = new Date(date)
+    const days = Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000)
+    return Math.floor((days + 3) / 7) // 1 January 1970 was a Thursday
+}
+
+// Weeks in a row with a challenge. One empty week in between is a free week and does not break it;
+// two empty weeks in a row start it again. Still alive if this week or last week was played.
+export function streakOf(weeks = [], now = Date.now()) {
+    const played = new Set(weeks)
+    let w = weekIndex(now)
+    if (!played.has(w)) w -= 1
+    if (!played.has(w)) {
+        // A free week: last week empty, but the week before played.
+        if (played.has(w - 1)) w -= 1
+        else return { weeks: 0, playedThisWeek: false, freeWeekUsed: false }
+    }
+    let count = 0
+    let freeUsed = false
+    while (true) {
+        if (played.has(w)) { count++; w--; continue }
+        if (played.has(w - 1)) { freeUsed = true; w--; continue }
+        break
+    }
+    return { weeks: count, playedThisWeek: played.has(weekIndex(now)), freeWeekUsed: freeUsed }
+}
+
+export const isMastered = (entry) => (entry?.days?.length || 0) >= 2
+
+// Levels by words mastered. Words right once count half: real progress on the way, not a gift.
+export const LEVELS = [0, 5, 15, 30, 50, 80, 120, 170, 230, 300, 400]
+
+export function levelOf(words = {}) {
+    const list = Object.values(words)
+    const mastered = list.filter(isMastered).length
+    const onTheWay = list.filter((e) => !isMastered(e) && (e.days?.length || 0) === 1).length
+    const points = mastered + onTheWay / 2
+    let level = 1
+    while (level < LEVELS.length && points >= LEVELS[level]) level++
+    const from = LEVELS[level - 1]
+    const to = LEVELS[level] ?? from + 100
+    return { level, mastered, onTheWay, points, from, to, toGo: Math.max(0, Math.ceil(to - points)), share: Math.min(1, (points - from) / (to - from)) }
+}
+
+// Words missed and not yet mastered, most missed first: they come back in the next challenge.
+export const missedWords = (progress, limit = 20) => Object.values(progress.words || {})
+    .filter((e) => e.misses > 0 && !isMastered(e))
+    .sort((a, b) => b.misses - a.misses)
+    .slice(0, limit)
+    .map((e) => e.word)
+
+export const songKey = (data) => [data?.title, data?.artist].map((v) => (v || '').toLowerCase().trim()).join('|')
+
+export const BADGES = {
+    first: 'Primeiro desafio',
+    perfect: '8 de 8',
+    onTime5: '5 na hora numa música',
+    songs10: '10 músicas',
+    words50: '50 palavras dominadas',
+    friend: 'Aceitaste um desafio de um amigo',
+    weekly: 'Desafio da semana',
+}
+
+// One finished challenge into the progress. Returns the new progress and what changed, for the result screen.
+export function recordPlay(progress, { data, items, results, language, source = null, now = Date.now() }) {
+    const p = { ...emptyProgress(), ...progress, words: { ...progress.words }, best: { ...progress.best } }
+    const today = dayId(now)
+    const before = levelOf(p.words)
+    const newlyMastered = []
+    items.forEach((item, i) => {
+        if (item.type !== 'listen') return
+        const key = normalize(item.answer)
+        if (!key) return
+        const entry = { word: item.answer, lang: language || '', days: [], misses: 0, ...(p.words[key] || {}) }
+        const wasMastered = isMastered(entry)
+        if (results[i] === 'missed') entry.misses = (entry.misses || 0) + 1
+        else if (!entry.days.includes(today)) entry.days = [...entry.days, today].slice(-5)
+        entry.last = today
+        p.words[key] = entry
+        if (!wasMastered && isMastered(entry)) newlyMastered.push(entry.word)
+    })
+    const correct = results.filter((r) => r !== 'missed').length
+    const onTime = results.filter((r) => r === 'now').length
+    const key = songKey(data)
+    const prevBest = p.best[key]
+    const isBest = !prevBest || correct > prevBest.correct || (correct === prevBest.correct && onTime > prevBest.onTime)
+    if (isBest) p.best[key] = { correct, total: results.length, onTime, at: today }
+    p.plays = [{ at: today, song: key, title: data?.title || '', artist: data?.artist || '', correct, total: results.length, onTime, language: language || '' }, ...(p.plays || [])].slice(0, MAX_PLAYS)
+    const week = weekIndex(now)
+    if (!p.weeks.includes(week)) p.weeks = [...p.weeks, week].slice(-60)
+
+    const after = levelOf(p.words)
+    const songs = new Set(p.plays.map((x) => x.song)).size
+    const earned = []
+    const earn = (id, cond) => { if (cond && !p.badges.includes(id)) earned.push(id) }
+    earn('first', true)
+    earn('perfect', results.length >= 8 && correct === results.length)
+    earn('onTime5', onTime >= 5)
+    earn('songs10', songs >= 10)
+    earn('words50', after.mastered >= 50)
+    earn('friend', source === 'friend')
+    earn('weekly', source === 'weekly')
+    p.badges = [...p.badges, ...earned]
+    return { progress: p, isBest, prevBest: prevBest || null, newlyMastered, earned, levelUp: after.level > before.level, level: after }
+}
+
+// The month so far, for a summary to share, like a small Wrapped.
+export function monthSummary(progress, now = Date.now()) {
+    const month = dayId(now).slice(0, 7)
+    const plays = (progress.plays || []).filter((x) => x.at.startsWith(month))
+    const songs = [...new Map(plays.map((x) => [x.song, x])).values()]
+    const mastered = Object.values(progress.words || {}).filter((e) => isMastered(e) && e.days[1]?.startsWith(month))
+    const right = plays.reduce((n, x) => n + x.correct, 0)
+    const asked = plays.reduce((n, x) => n + x.total, 0)
+    return { month, plays: plays.length, songs: songs.length, mastered: mastered.length, words: mastered.slice(-6).map((e) => e.word), rate: asked ? Math.round((right / asked) * 100) : 0, top: songs[0] || null }
+}
