@@ -682,3 +682,76 @@ describe('The player has its own place', () => {
         expect(aside).toContainElement(screen.getByRole('dialog', { name: /este verso/i }));
     });
 });
+
+describe('Language challenge', () => {
+    const LINES = [
+        'Intro sounds here tonight', 'I want all of the beef, I am not vegan', 'Call me Baby Hov, I control the rock',
+        "I'ma shoot by myself, like a technical foul", 'Started from the bottom with nothing', 'Money coming quickly through the door',
+        'Never ever sleeping when the city calls', 'Diamonds dancing brightly on my wrist', 'Everybody watching while the engine roars',
+        'Remember every promise that we made',
+    ];
+    const SONG = {
+        ...RESULT,
+        title: 'Sum 2 Prove', artist: 'Lil Baby',
+        lyrics: LINES.map((text, i) => ({ time: `0:${String(10 + i * 4).padStart(2, '0')}.00`, text })),
+        translation: LINES.map((_, i) => ({ time: '', text: `tradução ${i}` })),
+        expressions: [
+            { line_index: 1, phrase: 'beef', explanation: 'Conflito ou rivalidade.' },
+            { line_index: 2, phrase: 'Hov', explanation: 'Alcunha de Jay-Z.' },
+            { line_index: 3, phrase: 'technical foul', explanation: 'Falta técnica do basquete.' },
+        ],
+    };
+
+    afterEach(() => { window.history.replaceState(null, '', '/'); });
+
+    async function answerAll(user) {
+        for (let q = 1; q <= 8; q++) {
+            await screen.findByText(new RegExp(`${q} de 8`), {}, { timeout: 3000 });
+            const choices = () => screen.getAllByRole('button').filter((b) => b.hasAttribute('aria-keyshortcuts') && !b.disabled);
+            await user.click(choices()[0]);
+            if (screen.queryByText(/Ainda não/)) await user.click(choices()[0]);
+        }
+    }
+
+    it('plays eight questions, then shows the result, the words and the ways to share', async () => {
+        const user = userEvent.setup();
+        api.searchSongs.mockResolvedValue(CANDIDATES);
+        mockLyricsFlow(SONG);
+        render(<App />);
+        await user.type(screen.getByLabelText(/nome da música/i), 'lil baby');
+        await user.click(screen.getByRole('button', { name: /ver o significado/i }));
+        await user.click(await screen.findByRole('button', { name: /bohemian rhapsody/i }));
+        await screen.findByText('tradução 1');
+
+        await user.click(screen.getByRole('tab', { name: 'Desafio' }));
+        expect(screen.getByText(/5 palavras para ler e 3 expressões para perceber/)).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: /começar o desafio/i }));
+        await answerAll(user);
+
+        expect(await screen.findByRole('region', { name: 'Resultado' }, { timeout: 3000 })).toHaveTextContent(/de 8/);
+        expect(screen.getByRole('button', { name: /partilhar resultado/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /desafiar um amigo/i })).toBeInTheDocument();
+        expect(screen.getByRole('region', { name: 'O teu progresso' })).toHaveTextContent(/Nível/);
+        expect(screen.getByText(/Conquista: Primeiro desafio/)).toBeInTheDocument();
+        const saved = JSON.parse(localStorage.getItem('sinfonia:desafio:v1'));
+        expect(saved.plays).toHaveLength(1);
+    }, 20000);
+
+    it('opens a friend\'s challenge from the link, on the same song, with the score to beat', async () => {
+        const { encodeChallenge } = await import('./lib/challenge');
+        mockLyricsFlow(SONG);
+        const code = encodeChallenge({ trackId: 42, language: 'Portuguese', seed: 5, correct: 7, total: 8, onTime: 2, title: 'Sum 2 Prove', artist: 'Lil Baby' });
+        window.history.replaceState(null, '', `/?desafio=${code}`);
+        render(<App />);
+        expect(await screen.findByText(/Um amigo desafiou-te: fez 7 de 8, 2 na hora/)).toBeInTheDocument();
+        expect(api.getLyrics).toHaveBeenCalledWith('42');
+        expect(api.getTranslation).toHaveBeenCalledWith('42', 'Portuguese');
+        expect(window.location.search).toBe('');
+    });
+
+    it('says so when a challenge link is broken', async () => {
+        window.history.replaceState(null, '', '/?desafio=broken');
+        render(<App />);
+        expect(await screen.findByText(/link de desafio não está completo/i)).toBeInTheDocument();
+    });
+});

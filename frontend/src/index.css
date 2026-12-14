@@ -58,3 +58,14 @@
 
 /* Scripts without a true italic (Arabic, Korean, Japanese, Chinese) stay upright; never fake a slant. */
 body { font-synthesis-style: none; }
+
+/* The top of the screen. In the app installed on an iPhone, iOS 26 blurs a band of about 40 px
+   under the status bar (the Liquid Glass scroll edge), and no setting turns it off, so headers
+   start below that band there. Elsewhere they start just under the safe area. */
+.header-safe { padding-top: max(0.75rem, env(safe-area-inset-top)); }
+.header-home-safe { padding-top: env(safe-area-inset-top); }
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) and (orientation: portrait) {
+    .header-safe, .header-home-safe { padding-top: calc(env(safe-area-inset-top) + 2.5rem); }
+  }
+}

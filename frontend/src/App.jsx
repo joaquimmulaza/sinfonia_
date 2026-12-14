@@ -10,6 +10,8 @@ import { saveAnalysis, listAnalyses, getAnalysis, removeAnalysis } from './lib/h
 import { useOnlineStatus } from './lib/useOnlineStatus'
 import { Warning, WifiSlash } from './components/icons'
 import { Wordmark } from './components/brand/Encontro'
+import { CHALLENGE_PARAM, decodeChallenge } from './lib/challenge'
+import { weeklyChallenge } from './lib/weekly'
 
 // The song screen is only needed after an analysis finishes, so load it on demand.
 const SongScreen = lazy(() => import('./components/song/SongScreen'))
@@ -139,7 +141,7 @@ function App() {
                     : { ...prev, meaning: result.meaning, expressions: result.expressions || [] }
                 next.pending = { ...prev.pending, [part]: false }
                 if (!next.pending.translation && !next.pending.meaning && !next.errors?.translation && !next.errors?.meaning) {
-                    const { pending, errors, retry, ...complete } = next
+                    const { pending, errors, retry, challenge, ...complete } = next
                     saveAnalysis({ title: complete.title, artist: complete.artist, language: language.name || language, data: complete })
                     setRecent(listAnalyses())
                 }
@@ -165,9 +167,10 @@ function App() {
         setData((prev) => (prev ? { ...prev, videoId } : prev))
     }
 
-    const handlePick = async (track) => {
+    // opts.language and opts.challenge come from a challenge link or the challenge of the week.
+    const handlePick = async (track, opts = {}) => {
         const pick = ++pickRef.current
-        const language = request.language
+        const language = opts.language || request?.language
         setLoadingMessages(LYRICS_MESSAGES)
         setView('loading')
         let lyrics
@@ -180,12 +183,14 @@ function App() {
         if (pick !== pickRef.current) return
         const title = lyrics.title || track.title
         const artist = lyrics.artist || track.artist || ''
-        const fromFile = request?.mode === 'file'
-        const linkedVideo = request?.mode === 'link' ? candidates?.video_id || null : null
+        const fromFile = !opts.challenge && request?.mode === 'file'
+        const linkedVideo = !opts.challenge && request?.mode === 'link' ? candidates?.video_id || null : null
         // Show the lyrics right away; translation, meaning and the song's audio fill in as they arrive.
         setData({
             title,
             artist,
+            trackId: track.id,
+            challenge: opts.challenge || null,
             // undefined while looking on YouTube, null when there is nothing to play there.
             videoId: fromFile ? null : linkedVideo || undefined,
             synced: lyrics.synced,
@@ -204,6 +209,31 @@ function App() {
         loadPart('meaning', track.id, language, pick)
         if (!fromFile && !linkedVideo) loadVideo(title, artist, track.duration, pick)
     }
+
+    // A challenge from a friend's link (?desafio=...) or the challenge of the week: open that song
+    // straight on the "Desafio" tab, with the same questions.
+    const openChallenge = (c, source) => {
+        setError(null)
+        setRequest({ mode: 'challenge', language: c.language, file: null })
+        setCandidates(null)
+        handlePick({ id: c.trackId, title: c.title, artist: c.artist }, {
+            language: c.language,
+            challenge: { seed: c.seed, source, toBeat: source === 'friend' ? { correct: c.correct, total: c.total, onTime: c.onTime } : null },
+        })
+    }
+
+    useEffect(() => {
+        let code = null
+        try { code = new URLSearchParams(window.location.search).get(CHALLENGE_PARAM) } catch { /* no URL */ }
+        if (!code) return
+        try { window.history.replaceState(null, '', window.location.pathname) } catch { /* ignore */ }
+        const c = decodeChallenge(code)
+        if (c) openChallenge(c, 'friend')
+        else setError('Este link de desafio não está completo. Pede ao teu amigo para o enviar outra vez.')
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [])
+
+    const weekly = weeklyChallenge()
 
     const handleOpenRecent = (id) => {
         const entry = getAnalysis(id)
@@ -233,7 +263,7 @@ function App() {
         return (
             <div className="min-h-[100dvh] bg-background text-foreground">
                 <Suspense fallback={<Waiting />}>
-                    <SongScreen data={data} audioFile={request?.file || null} onBack={handleReset} />
+                    <SongScreen data={data} audioFile={request?.file || null} language={request?.language?.name || request?.language || 'Portuguese'} onBack={handleReset} />
                 </Suspense>
             </div>
         )
@@ -241,7 +271,7 @@ function App() {
 
     return (
         <div className="flex min-h-[100dvh] flex-col bg-background text-foreground">
-            <header className="pt-[env(safe-area-inset-top)]">
+            <header className="header-home-safe">
                 <div className="mx-auto flex h-14 w-full max-w-md items-center justify-between px-4 sm:max-w-2xl">
                     <Wordmark />
                     <InstallButton />
@@ -266,6 +296,16 @@ function App() {
                                     <p className="text-sm leading-relaxed text-muted-foreground">{error}</p>
                                 </div>
                             </div>
+                        )}
+                        {weekly && (
+                            <button type="button" onClick={() => openChallenge(weekly, 'weekly')}
+                                className="mx-auto mt-3 flex w-full max-w-md items-center gap-3 rounded-voice bg-under px-4 py-3 text-left text-background transition-transform duration-150 ease-out active:scale-[0.97]">
+                                <span className="flex-1">
+                                    <span className="block text-sm font-medium">Desafio da semana</span>
+                                    <span className="block truncate text-lg font-semibold">{weekly.title} · {weekly.artist}</span>
+                                </span>
+                                <span className="text-sm font-semibold">Jogar</span>
+                            </button>
                         )}
                         <Home onAnalyze={handleAnalyze} initialMode={request?.mode && request.mode !== 'recent' ? request.mode : 'search'} />
                         <SavedList items={recent} onOpen={handleOpenRecent} onRemove={handleRemoveRecent} />

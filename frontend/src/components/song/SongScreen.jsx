@@ -10,6 +10,7 @@ import LyricsList from './LyricsList'
 import KaraokeView from './KaraokeView'
 import VerseSheet from './VerseSheet'
 import ShareSheet from './ShareSheet'
+import ChallengeView from './ChallengeView'
 import { useYouTube, YouTubeFrame, useFileAudio, PlayButton, SeekBar, NudgeButtons, formatClock } from './Player'
 
 export const DESKTOP_QUERY = '(min-width: 1024px)'
@@ -18,6 +19,7 @@ const TABS = [
     { id: 'lyrics', label: 'Letra' },
     { id: 'karaoke', label: 'Karaoke' },
     { id: 'side', label: 'Lado a lado' },
+    { id: 'challenge', label: 'Desafio' },
 ]
 const readTab = () => {
     try { return localStorage.getItem(LAYOUT_KEY) === 'side' ? 'side' : 'lyrics' } catch { return 'lyrics' }
@@ -27,10 +29,10 @@ const vibrate = (ms) => { try { navigator.vibrate?.(ms) } catch { /* not support
 // The song: lyrics with translation, karaoke and side by side, with the player always in view.
 // The player has its own place (a bar under the lyrics on a phone, a column on the right on a
 // computer), so it never covers a line, and nothing opens behind it or on top of the video.
-export default function SongScreen({ data, audioFile, onBack }) {
+export default function SongScreen({ data, audioFile, language, onBack }) {
     const desktop = useMediaQuery(DESKTOP_QUERY)
     const reduce = useReducedMotion()
-    const [tab, setTabState] = useState(readTab)
+    const [tab, setTabState] = useState(() => (data?.challenge ? 'challenge' : readTab()))
     const [openExpression, setOpenExpression] = useState(null)
     const [verseIndex, setVerseIndex] = useState(null)
     const [shareIndex, setShareIndex] = useState(null)
@@ -50,7 +52,7 @@ export default function SongScreen({ data, audioFile, onBack }) {
     const setTab = (id) => {
         setTabState(id)
         setOpenExpression(null)
-        if (id !== 'karaoke') {
+        if (id === 'lyrics' || id === 'side') {
             try { localStorage.setItem(LAYOUT_KEY, id === 'side' ? 'side' : 'stacked') } catch { /* ignore */ }
         }
     }
@@ -90,7 +92,7 @@ export default function SongScreen({ data, audioFile, onBack }) {
     // Keep the line being sung in the top third of the lyrics, away from the player,
     // unless the user scrolled on their own in the last 4 seconds.
     useEffect(() => {
-        if (activeLineIndex < 0 || manual || tab === 'karaoke') return
+        if (activeLineIndex < 0 || manual || tab === 'karaoke' || tab === 'challenge') return
         const box = scroller.current
         const el = lineRefs.current[activeLineIndex]
         if (!box || !el || !box.scrollTo) return
@@ -126,6 +128,18 @@ export default function SongScreen({ data, audioFile, onBack }) {
             clock.seek(start)
         }
     }, [lineTimings, hasVideo, hasAudio, yt, file, clock, videoTime, videoOffset])
+
+    // What the challenge needs from the player: go to a moment, play, pause.
+    const challengeControls = useMemo(() => ({
+        seekTo: (t) => {
+            if (hasVideo) yt.seek(t + videoOffset)
+            else if (hasAudio) file.seek(t)
+            else clock.seek(t)
+        },
+        play: () => (hasAudio ? file.play() : hasVideo ? yt.play() : clock.play()),
+        pause: () => (hasAudio ? file.pause() : hasVideo ? yt.pause() : clock.pause()),
+    }), [hasVideo, hasAudio, yt, file, clock, videoOffset])
+    const challengeTimed = synced && (hasVideo || hasAudio)
 
     const toggle = () => {
         if (hasAudio) return playing ? file.pause() : file.play()
@@ -238,7 +252,7 @@ export default function SongScreen({ data, audioFile, onBack }) {
 
     const tabIndex = TABS.findIndex((t) => t.id === tab)
     const header = (
-        <div className="flex items-center gap-2 px-2 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
+        <div className="header-safe flex items-center gap-2 px-2 pb-2">
             <button type="button" onClick={onBack} aria-label="Voltar ao início"
                 className="grid h-11 w-11 shrink-0 place-items-center rounded-full transition-colors duration-150 hover:bg-card">
                 <CaretLeft />
@@ -253,8 +267,8 @@ export default function SongScreen({ data, audioFile, onBack }) {
     )
 
     const tabs = (
-        <div role="tablist" aria-label="Vista" className="relative mx-3 mb-2 grid grid-cols-3 rounded-full bg-card p-1 lg:max-w-md">
-            <span aria-hidden="true" className="absolute bottom-1 left-1 top-1 w-[calc((100%-0.5rem)/3)] rounded-full bg-foreground transition-transform duration-200 ease-in-out-strong motion-reduce:transition-none"
+        <div role="tablist" aria-label="Vista" className="relative mx-3 mb-2 grid grid-cols-4 rounded-full bg-card p-1 lg:max-w-lg">
+            <span aria-hidden="true" className="absolute bottom-1 left-1 top-1 w-[calc((100%-0.5rem)/4)] rounded-full bg-foreground transition-transform duration-200 ease-in-out-strong motion-reduce:transition-none"
                 style={{ transform: `translateX(${tabIndex * 100}%)` }} />
             {TABS.map((t) => {
                 const disabled = t.id === 'karaoke' && !synced
@@ -262,7 +276,7 @@ export default function SongScreen({ data, audioFile, onBack }) {
                     <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} disabled={disabled}
                         title={disabled ? 'Esta letra não tem tempos, por isso não dá para seguir em karaoke.' : undefined}
                         onClick={() => setTab(t.id)}
-                        className={`relative z-[1] min-h-[40px] rounded-full text-sm font-medium transition-colors duration-200 disabled:opacity-40 ${tab === t.id ? 'text-background' : 'text-muted-foreground hover:text-foreground'}`}>
+                        className={`relative z-[1] min-h-[40px] whitespace-nowrap rounded-full px-1 text-[13px] font-medium sm:text-sm transition-colors duration-200 disabled:opacity-40 ${tab === t.id ? 'text-background' : 'text-muted-foreground hover:text-foreground'}`}>
                         {t.label}
                     </button>
                 )
@@ -273,8 +287,11 @@ export default function SongScreen({ data, audioFile, onBack }) {
     const lyricsArea = (
         <div className="relative min-h-0 flex-1">
             <div ref={scroller} onWheel={onUserScroll} onTouchMove={onUserScroll}
-                className="absolute inset-0 overflow-y-auto overscroll-contain px-3 pb-6">
-                {tab === 'karaoke' && synced ? (
+                className="absolute inset-0 overflow-y-auto overscroll-contain px-3 pb-20">
+                {tab === 'challenge' ? (
+                    <ChallengeView data={data} language={language} timed={challengeTimed} currentTime={currentTime} playing={playing}
+                        controls={challengeControls} challenge={data.challenge} onShowLyrics={() => setTab('lyrics')} />
+                ) : tab === 'karaoke' && synced ? (
                     <KaraokeView data={data} activeLineIndex={activeLineIndex} currentTime={currentTime} lineTimings={lineTimings}
                         expressionsByLine={expressionsByLine} openExpression={openExpression}
                         onOpenExpression={openExpressionAt} onCloseExpression={closeExpression} onLineTap={syncTo} />
@@ -297,13 +314,16 @@ export default function SongScreen({ data, audioFile, onBack }) {
                 )}
             </div>
             <AnimatePresence>
-                {manual && tab !== 'karaoke' && activeLineIndex >= 0 && (
-                    <motion.button type="button" onClick={() => { clearTimeout(manualTimer.current); setManual(false) }}
-                        initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, transition: { duration: 0.15 } }}
-                        transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
-                        className="absolute bottom-3 left-1/2 z-10 min-h-[40px] -translate-x-1/2 rounded-full bg-foreground px-4 text-sm font-semibold text-background">
-                        Voltar ao verso
-                    </motion.button>
+                {manual && tab !== 'karaoke' && tab !== 'challenge' && activeLineIndex >= 0 && (
+                    // Centred by its own row: the animation sets transform, so a translate class on the button would be lost.
+                    <div key="back" className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center">
+                        <motion.button type="button" onClick={() => { clearTimeout(manualTimer.current); setManual(false) }}
+                            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, transition: { duration: 0.15 } }}
+                            transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
+                            className="pointer-events-auto min-h-[44px] rounded-full bg-foreground px-5 text-sm font-semibold text-background shadow-[0_8px_24px_rgba(5,6,26,0.5)]">
+                            Voltar ao verso
+                        </motion.button>
+                    </div>
                 )}
             </AnimatePresence>
             {!desktop && verse && (
