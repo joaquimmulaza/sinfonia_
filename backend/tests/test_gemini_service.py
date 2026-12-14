@@ -186,6 +186,31 @@ def test_identify_song_without_title_is_unrecognized(fake_client, tmp_path):
     assert svc.identify_song(str(tmp_path / "clip.wav")).recognized is False
 
 
+def test_identify_song_caps_the_answer_length(fake_client, tmp_path):
+    # On noise, a free-text field can loop until the token limit (minutes). A cap keeps it to seconds.
+    (tmp_path / "clip.wav").write_bytes(b"RIFF")
+    fake_client.models.generate_content.return_value = SimpleNamespace(
+        parsed=svc.SongIdentification(recognized=False), text="")
+    svc.identify_song(str(tmp_path / "clip.wav"))
+    config = fake_client.models.generate_content.call_args.kwargs["config"]
+    assert config.max_output_tokens == svc.IDENTIFY_MAX_OUTPUT_TOKENS
+
+
+def test_identify_song_cut_off_answer_is_unrecognized(fake_client, tmp_path):
+    (tmp_path / "clip.wav").write_bytes(b"RIFF")
+    fake_client.models.generate_content.return_value = SimpleNamespace(
+        parsed=None, text='{"heard_lyrics": "la la la la la la la la')
+    result = svc.identify_song(str(tmp_path / "clip.wav"))
+    assert result.recognized is False
+
+
+def test_identify_song_keeps_only_a_short_transcription(fake_client, tmp_path):
+    (tmp_path / "clip.wav").write_bytes(b"RIFF")
+    fake_client.models.generate_content.return_value = SimpleNamespace(
+        parsed=svc.SongIdentification(heard_lyrics="word " * 500, recognized=True, title="T", artist="A"), text="")
+    assert len(svc.identify_song(str(tmp_path / "clip.wav")).heard_lyrics) <= svc.MAX_HEARD_CHARS
+
+
 def test_identify_song_asks_for_the_words_before_the_name():
     # The model writes what it hears first, so the name it gives can be checked against those words.
     fields = list(svc.SongIdentification.model_fields)

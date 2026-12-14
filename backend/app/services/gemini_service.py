@@ -224,7 +224,7 @@ def _with_audio(file_path: str, run):
         raise_gemini_api_failure(exc)
 
 
-def _generate(client, contents, schema):
+def _generate(client, contents, schema, max_output_tokens=None):
     try:
         response = client.models.generate_content(
             model=get_model_id(),
@@ -233,10 +233,20 @@ def _generate(client, contents, schema):
                 response_mime_type="application/json",
                 response_schema=schema,
                 thinking_config=types.ThinkingConfig(thinking_level=get_thinking_level()),
+                max_output_tokens=max_output_tokens,
             ),
         )
     except Exception as exc:
         raise_gemini_api_failure(exc)
+    usage = getattr(response, "usage_metadata", None)
+    candidates = getattr(response, "candidates", None) or []
+    logger.info(
+        "Gemini %s: finish=%s thoughts=%s output=%s",
+        schema.__name__,
+        getattr(candidates[0], "finish_reason", None) if candidates else None,
+        getattr(usage, "thoughts_token_count", None),
+        getattr(usage, "candidates_token_count", None),
+    )
     if response.parsed:
         return response.parsed
     return schema.model_validate_json(response.text)
@@ -265,21 +275,33 @@ def analyze_audio(file_path: str, target_language: str) -> AnalysisResponse:
 
 IDENTIFY_PROMPT = """
 You will hear a short excerpt of a recorded song.
-First write down the sung words you can clearly hear, word for word. If nothing is sung, or you cannot make out the words, leave them empty.
+First write down one line of sung words you can clearly hear, word for word, at most 12 words. If nothing is sung, or you cannot make out the words, leave it empty. Never repeat a word to fill it.
 Then, only if you are sure which commercially released song this is, set recognized to true and give its title and main artist.
 If you are not sure, or it is not a song with vocals, set recognized to false and leave title and artist empty.
 Saying you are not sure is a correct, useful answer. Never guess: a wrong song is worse than no song.
 """
 
 
+# On noise or a tone, structured output can repeat a word in heard_lyrics until the token limit,
+# which took minutes and then failed (Dec 14). This cap, thinking included, ends it in seconds; a
+# normal answer is a short line and a name. A cut-off answer counts as "not recognised".
+IDENTIFY_MAX_OUTPUT_TOKENS = 3000
+MAX_HEARD_CHARS = 300
+
+
 def identify_song(file_path: str) -> SongIdentification:
     """Blocking: ask Gemini which song a short clip is. Returns recognized=False when unsure."""
 
     def run(client, audio_part):
-        return _generate(client, [audio_part, IDENTIFY_PROMPT], SongIdentification)
+        return _generate(client, [audio_part, IDENTIFY_PROMPT], SongIdentification,
+                         max_output_tokens=IDENTIFY_MAX_OUTPUT_TOKENS)
 
-    result = _with_audio(file_path, run)
-    heard = (result.heard_lyrics or "").strip()
+    try:
+        result = _with_audio(file_path, run)
+    except ValueError:  # includes pydantic's ValidationError: the answer was cut off or malformed
+        logger.warning("Identify answer could not be read (cut off?); treating as not recognised")
+        return SongIdentification(recognized=False)
+    heard = (result.heard_lyrics or "").strip()[:MAX_HEARD_CHARS]
     if not result.recognized or not result.title.strip():
         return SongIdentification(heard_lyrics=heard, recognized=False)
     return SongIdentification(heard_lyrics=heard, recognized=True, title=result.title.strip(), artist=result.artist.strip())

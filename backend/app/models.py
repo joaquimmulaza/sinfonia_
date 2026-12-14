@@ -60,7 +60,7 @@ class SongIdentification(BaseModel):
     """
     heard_lyrics: str = Field(
         default="",
-        description="The sung words you can clearly hear in the excerpt, copied word for word in their own language. Empty if no words are sung or you cannot make them out.",
+        description="One line of sung words you can clearly hear in the excerpt, word for word in their own language, at most 12 words. Empty if no words are sung or you cannot make them out.",
     )
     recognized: bool = Field(description="True only if you are sure which recorded song this is")
     title: str = Field(default="", description="Song title, empty if not recognized")
