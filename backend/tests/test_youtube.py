@@ -74,12 +74,22 @@ def item(title, channel, seconds=None):
     return {"title": title, "channel": channel, "seconds": seconds}
 
 
-def test_rank_order_topic_then_official_audio_then_any_audio_then_video():
+def test_rank_order_topic_then_artist_audio_then_artist_video_then_others():
     topic = youtube.rank(item("Hello", "Adele - Topic"), "Hello", "Adele", None)
     official = youtube.rank(item("Adele - Hello (Official Audio)", "Adele"), "Hello", "Adele", None)
+    artist_video = youtube.rank(item("Adele - Hello (Official Video)", "AdeleVEVO"), "Hello", "Adele", None)
     any_audio = youtube.rank(item("Adele - Hello (Audio)", "Music Uploads"), "Hello", "Adele", None)
-    video = youtube.rank(item("Adele - Hello (Official Video)", "AdeleVEVO"), "Hello", "Adele", None)
-    assert topic < official < any_audio < video
+    any_video = youtube.rank(item("Adele - Hello", "Fan Channel"), "Hello", "Adele", None)
+    assert topic < official < artist_video < any_audio < any_video
+
+
+def test_an_official_audio_reupload_on_someone_elses_channel_is_not_preferred():
+    # Seen with Migos "Straightenin": a charts channel's "(Official Audio)" was picked over the artist's own.
+    reupload = youtube.rank(item("Migos - Straightenin (Official Audio)", "Popular Music Charts"), "Straightenin", "Migos", None)
+    topic = youtube.rank(item("Straightenin", "Migos - Topic"), "Straightenin", "Migos", None)
+    artist_video = youtube.rank(item("Migos - Straightenin (Official Video)", "Migos"), "Straightenin", "Migos", None)
+    assert topic < reupload
+    assert artist_video < reupload
 
 
 def test_rank_drops_altered_versions_unless_the_song_is_one():
