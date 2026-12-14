@@ -1,0 +1,64 @@
+import React from 'react'
+import { CaretLeft } from './icons'
+
+const formatDuration = (seconds) => {
+    if (!Number.isFinite(seconds)) return null
+    const m = Math.floor(seconds / 60)
+    const s = Math.round(seconds % 60).toString().padStart(2, '0')
+    return `${m}:${s}`
+}
+
+// "Which of these is yours?": a short list with artist and length. The list appears all at once,
+// without a cascade; the chosen row takes the stage colour before the app moves on.
+export default function Candidates({ result, onPick, onFallback, fallbackLabel, onBack }) {
+    const { candidates = [], identified_title, identified_artist, query } = result
+    const heading = identified_title
+        ? `Parece ser “${identified_title}”${identified_artist ? ` de ${identified_artist}` : ''}`
+        : candidates.length ? 'Qual destas é a tua?' : 'Não encontrámos a letra desta música'
+
+    return (
+        <div className="mx-auto flex w-full max-w-md flex-col gap-4">
+            <div className="flex items-center gap-1">
+                <button type="button" onClick={onBack} aria-label="Voltar"
+                    className="-ml-2 grid h-11 w-11 place-items-center rounded-full transition-colors duration-150 hover:bg-card">
+                    <CaretLeft />
+                </button>
+                <h1 className="text-xl font-semibold leading-tight">{heading}</h1>
+            </div>
+            {query && <p className="-mt-2 text-sm text-muted-foreground">Pesquisa: {query}</p>}
+
+            {candidates.length > 0 && (
+                <ul className="flex flex-col gap-2" aria-label="Resultados">
+                    {candidates.map((track) => (
+                        <li key={track.id}>
+                            <button type="button" onClick={() => onPick(track)}
+                                className="flex w-full items-center gap-3 rounded-voice bg-card px-4 py-3 text-left transition-[transform,box-shadow] duration-150 ease-out hover:shadow-[inset_0_0_0_1.5px_hsl(var(--foreground)/0.6)] active:scale-[0.98] motion-reduce:active:scale-100">
+                                <span className="min-w-0 flex-1">
+                                    <span className="block truncate font-medium">{track.title}</span>
+                                    <span className="block truncate text-sm text-muted-foreground">
+                                        {track.artist}{track.album ? ` · ${track.album}` : ''}
+                                    </span>
+                                </span>
+                                <span className="flex shrink-0 flex-col items-end text-xs tabular-nums text-muted-foreground">
+                                    {formatDuration(track.duration) && <span>{formatDuration(track.duration)}</span>}
+                                    <span className={track.synced ? 'text-tongue' : ''}>{track.synced ? 'Com tempos' : 'Só texto'}</span>
+                                </span>
+                            </button>
+                        </li>
+                    ))}
+                </ul>
+            )}
+
+            {!candidates.length && !onFallback && (
+                <p className="text-muted-foreground">Experimenta colar o link do YouTube, ou carrega o ficheiro para a app a ouvir.</p>
+            )}
+
+            {onFallback && (
+                <button type="button" onClick={onFallback}
+                    className="min-h-[48px] rounded-full px-5 font-medium shadow-[inset_0_0_0_1.5px_hsl(var(--border))] transition-colors duration-150 hover:bg-card">
+                    {fallbackLabel || 'Não é nenhuma destas'}
+                </button>
+            )}
+        </div>
+    )
+}

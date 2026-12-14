@@ -1,26 +1,25 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react'
-import UploadView from './components/UploadView'
-import LoadingState from './components/LoadingState'
-import CandidateList from './components/CandidateList'
-import RecentList from './components/RecentList'
+import Home from './components/home/Home'
+import SavedList from './components/home/SavedList'
+import Waiting from './components/Waiting'
+import Candidates from './components/Candidates'
 import InstallButton from './components/InstallButton'
 import { analyzeMusic, getLyrics, getMeaning, getTranslation, getVideo, identifySong, resolveLink, searchSongs } from './services/api'
 import { makeClip } from './lib/audioClip'
 import { saveAnalysis, listAnalyses, getAnalysis, removeAnalysis } from './lib/history'
 import { useOnlineStatus } from './lib/useOnlineStatus'
-import { Button } from '@/components/ui/button'
-import { ArrowLeft, AlertCircle, WifiOff } from 'lucide-react'
+import { Warning, WifiSlash } from './components/icons'
 import { Wordmark } from './components/brand/Encontro'
 
-// Results UI is only needed after an analysis finishes, so load it on demand.
-const KaraokeSession = lazy(() => import('./components/KaraokeSession'))
+// The song screen is only needed after an analysis finishes, so load it on demand.
+const SongScreen = lazy(() => import('./components/song/SongScreen'))
 
 // Full-song upload for the Gemini fallback. Vercel functions accept about 4.5 MB per request by default.
 const MAX_FULL_UPLOAD_MB = Number(import.meta.env.VITE_MAX_UPLOAD_MB) || 4
 
-const FINDING_MESSAGES = ['A procurar a música...', 'A procurar a letra...']
-const IDENTIFY_MESSAGES = ['A preparar um excerto da música...', 'A reconhecer a música...', 'A procurar a letra...']
-const LYRICS_MESSAGES = ['A buscar a letra...']
+const FINDING_MESSAGES = ['A procurar a música', 'A procurar a letra']
+const IDENTIFY_MESSAGES = ['A preparar um excerto da música', 'A ouvir a música', 'A procurar a letra']
+const LYRICS_MESSAGES = ['A procurar a letra']
 
 const stripExtension = (name = '') => name.replace(/\.[^/.]+$/, '')
 
@@ -85,7 +84,7 @@ function App() {
             setView('input')
             return
         }
-        setLoadingMessages(['A enviar a música...', 'A ouvir e transcrever a letra...', 'A traduzir e explicar...'])
+        setLoadingMessages(['A enviar a música', 'A ouvir e escrever a letra', 'A traduzir a letra', 'À procura do sentido'])
         setView('loading')
         try {
             const result = await analyzeMusic({ file, language })
@@ -230,81 +229,62 @@ function App() {
         setError(null)
     }
 
+    if (view === 'results' && data) {
+        return (
+            <div className="min-h-[100dvh] bg-background text-foreground">
+                <Suspense fallback={<Waiting />}>
+                    <SongScreen data={data} audioFile={request?.file || null} onBack={handleReset} />
+                </Suspense>
+            </div>
+        )
+    }
+
     return (
-        <div className="min-h-screen bg-background text-foreground flex flex-col font-sans">
-            {/* Header */}
-            <header className="border-b border-border/40 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 pt-[env(safe-area-inset-top)]">
-                <div className="container flex h-14 max-w-screen-2xl items-center justify-between px-4 md:px-8">
+        <div className="flex min-h-[100dvh] flex-col bg-background text-foreground">
+            <header className="pt-[env(safe-area-inset-top)]">
+                <div className="mx-auto flex h-14 w-full max-w-md items-center justify-between px-4 sm:max-w-2xl">
                     <Wordmark />
-                    <div className="flex items-center gap-2">
-                        {view === 'results' && (
-                            <Button variant="ghost" size="sm" onClick={handleReset} className="gap-2 h-10">
-                                <ArrowLeft className="w-4 h-4" />
-                                Nova análise
-                            </Button>
-                        )}
-                        {view !== 'results' && <InstallButton />}
-                    </div>
+                    <InstallButton />
                 </div>
             </header>
 
             {!online && (
-                <div role="status" className="bg-muted text-muted-foreground text-sm px-4 py-2 flex items-center justify-center gap-2">
-                    <WifiOff className="w-4 h-4" aria-hidden="true" />
-                    Estás offline. Podes abrir as análises recentes; para uma música nova precisas de internet.
+                <div role="status" className="mx-4 flex items-center gap-2 rounded-voice bg-card px-3 py-2.5 text-sm sm:mx-auto sm:w-full sm:max-w-md">
+                    <WifiSlash size={18} />
+                    Estás sem internet. As tuas músicas guardadas continuam a abrir.
                 </div>
             )}
 
-            {/* Main Content */}
-            <main className="flex-1 flex flex-col relative overflow-hidden">
-                <div className="container max-w-screen-2xl py-4 sm:py-6 flex-1 flex flex-col px-3 sm:px-4 md:px-8">
-                    {view === 'input' && (
-                        <div className="flex-1 flex flex-col items-center justify-center gap-6 w-full">
-                            {error && (
-                                <div role="alert" className="bg-destructive/10 text-destructive w-full max-w-md p-4 rounded-reply flex items-start gap-3">
-                                    <AlertCircle className="w-5 h-5 mt-0.5 shrink-0" />
-                                    <div className="flex flex-col gap-1">
-                                        <h4 className="font-semibold text-sm">Não foi possível analisar</h4>
-                                        <p className="text-sm opacity-90 leading-relaxed">{error}</p>
-                                    </div>
+            <main className="flex flex-1 flex-col px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+                {view === 'input' && (
+                    <div className="flex flex-col gap-2">
+                        {error && (
+                            <div role="alert" className="mx-auto mt-4 flex w-full max-w-md items-start gap-3 rounded-reply bg-card p-4">
+                                <Warning className="mt-0.5 shrink-0 text-under" />
+                                <div>
+                                    <p className="font-semibold">Não conseguimos analisar a música</p>
+                                    <p className="text-sm leading-relaxed text-muted-foreground">{error}</p>
                                 </div>
-                            )}
-                            <UploadView onAnalyze={handleAnalyze} initialMode={request?.mode && request.mode !== 'recent' ? request.mode : 'search'} />
-                            <RecentList items={recent} onOpen={handleOpenRecent} onRemove={handleRemoveRecent} />
-                        </div>
-                    )}
+                            </div>
+                        )}
+                        <Home onAnalyze={handleAnalyze} initialMode={request?.mode && request.mode !== 'recent' ? request.mode : 'search'} />
+                        <SavedList items={recent} onOpen={handleOpenRecent} onRemove={handleRemoveRecent} />
+                    </div>
+                )}
 
-                    {view === 'loading' && (
-                        <div className="flex-1 flex items-center justify-center">
-                            <LoadingState messages={loadingMessages} />
-                        </div>
-                    )}
+                {view === 'loading' && <Waiting messages={loadingMessages} onCancel={handleReset} />}
 
-                    {view === 'candidates' && candidates && (
-                        <CandidateList
+                {view === 'candidates' && candidates && (
+                    <div className="pt-2">
+                        <Candidates
                             result={candidates}
                             onPick={handlePick}
                             onBack={handleReset}
                             onFallback={request?.mode === 'file' ? () => runFullAnalysis(request.file, request.language) : null}
-                            fallbackLabel={candidates.candidates?.length ? 'Não é nenhuma destas: ouvir a música toda' : 'Ouvir a música toda e transcrever'}
+                            fallbackLabel={candidates.candidates?.length ? 'Não é nenhuma destas: ouvir a música toda' : 'Ouvir a música toda e escrever a letra'}
                         />
-                    )}
-
-                    {view === 'results' && data && (
-                        <div className="flex-1 h-full flex flex-col">
-                            <div className="mb-6">
-                                <h1 className="text-3xl sm:text-4xl font-semibold tracking-[-0.02em] leading-[1.05] break-words">{data.title}</h1>
-                                <p className="text-muted-foreground">
-                                    {data.artist ? `${data.artist} · ` : ''}
-                                    {data.source === 'lrclib' ? 'Letra do LRCLIB, tradução e significado por IA' : 'Letra transcrita, tradução e significado por IA'}
-                                </p>
-                            </div>
-                            <Suspense fallback={<LoadingState />}>
-                                <KaraokeSession data={data} audioFile={request?.file || null} />
-                            </Suspense>
-                        </div>
-                    )}
-                </div>
+                    </div>
+                )}
             </main>
         </div>
     )
