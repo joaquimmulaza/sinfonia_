@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useRef } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { parseTime } from '@/lib/time'
 import { ExpressionText, ExpressionNote } from './Expression'
@@ -10,12 +10,28 @@ const EASE = [0.23, 1, 0.32, 1]
 // "side": original on the left, translation on the right, like a bilingual songbook; the two
 // columns arrive from opposite sides and meet in the middle (250 ms), like the two shapes.
 export default function LyricsList({ data, layout, activeLineIndex, currentTime, expressionsByLine, openExpression,
-    onOpenExpression, onCloseExpression, onLineOpen, lineRefs }) {
+    onOpenExpression, onCloseExpression, onLineOpen, onLineShare, lineRefs }) {
     const { lyrics = [], translation = [] } = data
     const pending = data.pending || {}
     const reduce = useReducedMotion()
     const side = layout === 'side'
     const slide = (dir) => (reduce || !side ? false : { opacity: 0, x: 12 * dir })
+
+    // A long press on a line goes straight to sharing it (the button in "Este verso" does the same).
+    const press = useRef({ timer: 0, x: 0, y: 0, fired: false })
+    const startPress = (e, idx) => {
+        if (!onLineShare || e.pointerType === 'mouse') return
+        clearTimeout(press.current.timer)
+        press.current = { x: e.clientX, y: e.clientY, fired: false, timer: setTimeout(() => {
+            press.current.fired = true
+            try { navigator.vibrate?.(10) } catch { /* not supported */ }
+            onLineShare(idx)
+        }, 550) }
+    }
+    const movePress = (e) => {
+        if (Math.abs(e.clientX - press.current.x) > 10 || Math.abs(e.clientY - press.current.y) > 10) clearTimeout(press.current.timer)
+    }
+    const endPress = () => clearTimeout(press.current.timer)
 
     const original = (line, idx) => {
         const lineExpressions = expressionsByLine.get(idx) || []
@@ -49,8 +65,10 @@ export default function LyricsList({ data, layout, activeLineIndex, currentTime,
                 return (
                     <div key={idx} ref={(el) => { lineRefs.current[idx] = el }}
                         aria-current={active ? 'true' : undefined}
-                        onClick={() => onLineOpen(idx)}
-                        className={`group relative cursor-pointer rounded-voice py-2.5 pl-3 pr-12 text-left transition-colors duration-200 ease-out ${active ? 'bg-card' : 'hover:bg-card/50'}`}>
+                        onClick={() => { if (press.current.fired) { press.current.fired = false; return } onLineOpen(idx) }}
+                        onPointerDown={(e) => startPress(e, idx)} onPointerMove={movePress} onPointerUp={endPress} onPointerCancel={endPress}
+                        onContextMenu={onLineShare ? (e) => e.preventDefault() : undefined}
+                        className={`group relative cursor-pointer rounded-voice [-webkit-touch-callout:none] [@media(pointer:coarse)]:select-none py-2.5 pl-3 pr-12 text-left transition-colors duration-200 ease-out ${active ? 'bg-card' : 'hover:bg-card/50'}`}>
                         {/* The whole line opens "Este verso" on tap; this button does the same for keyboards and screen readers. */}
                         <button type="button" aria-label={`Abrir este verso: ${line.text}`}
                             onClick={(e) => { e.stopPropagation(); onLineOpen(idx) }}

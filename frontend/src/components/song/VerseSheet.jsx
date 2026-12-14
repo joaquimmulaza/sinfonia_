@@ -1,12 +1,12 @@
 import React, { useEffect, useRef } from 'react'
 import { motion, useReducedMotion, useDragControls } from 'framer-motion'
-import { Close } from '../icons'
+import { Close, ShareIcon } from '../icons'
 
 // "Este verso": the line, its translation and its expressions, with a way to start the song there.
 // On a phone it rises from the bottom of the lyrics area and stops above the player, so the video
 // is never covered (400 ms, the iOS sheet curve); drag it down or press Fechar to close.
-// On a computer it sits in the right column, under the player.
-export default function VerseSheet({ verse, variant, onClose, onSync, syncLabel }) {
+// On a computer it sits in the right column, under the player. "Partilhar este verso" makes a card.
+export default function VerseSheet({ verse, variant, onClose, onSync, syncLabel, onShare }) {
     const reduce = useReducedMotion()
     const closeRef = useRef(null)
     const drag = useDragControls()
@@ -49,6 +49,12 @@ export default function VerseSheet({ verse, variant, onClose, onSync, syncLabel 
                 <button type="button" onClick={() => { onSync(verse.index); onClose() }}
                     className="mt-4 min-h-[48px] w-full rounded-full bg-primary font-semibold text-primary-foreground transition-transform duration-150 ease-out active:scale-[0.97]">
                     {syncLabel}
+                </button>
+            )}
+            {onShare && (
+                <button type="button" onClick={() => onShare(verse.index)}
+                    className={`${onSync ? 'mt-2' : 'mt-4'} flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full font-semibold shadow-[inset_0_0_0_1.5px_hsl(var(--border))] transition-transform duration-150 ease-out hover:bg-background/40 active:scale-[0.97]`}>
+                    <ShareIcon size={20} /> Partilhar este verso
                 </button>
             )}
         </>
