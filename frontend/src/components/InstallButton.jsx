@@ -1,28 +1,25 @@
 import React, { useState } from 'react'
-import { Download, Share } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { DownloadIcon, ShareIos } from './icons'
 import { useInstallPrompt } from '@/lib/useInstallPrompt'
 
+// Offered only when the browser allows it. On an iPhone, a short note says how.
 export default function InstallButton() {
     const { canInstall, showIosHint, install } = useInstallPrompt()
     const [hintOpen, setHintOpen] = useState(false)
+    const cls = 'inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-3 text-sm font-medium shadow-[inset_0_0_0_1.5px_hsl(var(--border))] transition-colors duration-150 hover:bg-card'
 
     if (canInstall) {
-        return (
-            <Button variant="outline" size="sm" onClick={install} className="gap-1 h-10">
-                <Download className="w-4 h-4" aria-hidden="true" /> Instalar
-            </Button>
-        )
+        return <button type="button" onClick={install} className={cls}><DownloadIcon size={18} /> Instalar</button>
     }
     if (!showIosHint) return null
     return (
         <div className="relative">
-            <Button variant="outline" size="sm" onClick={() => setHintOpen((v) => !v)} aria-expanded={hintOpen} className="gap-1 h-10">
-                <Download className="w-4 h-4" aria-hidden="true" /> Instalar
-            </Button>
+            <button type="button" onClick={() => setHintOpen((v) => !v)} aria-expanded={hintOpen} className={cls}>
+                <DownloadIcon size={18} /> Instalar
+            </button>
             {hintOpen && (
-                <div role="note" className="absolute right-0 mt-2 w-64 rounded-[1.5rem_0.375rem_1.5rem_1.5rem] bg-popover p-4 text-sm z-50">
-                    No iPhone, toca em <Share className="inline w-4 h-4 align-text-bottom" aria-label="Partilhar" /> e depois em “Adicionar ao ecrã principal”.
+                <div role="note" className="absolute right-0 z-50 mt-2 w-64 rounded-reply bg-card p-4 text-sm">
+                    No iPhone, toca em <ShareIos size={16} className="inline align-text-bottom" /> e depois em “Adicionar ao ecrã principal”.
                 </div>
             )}
         </div>

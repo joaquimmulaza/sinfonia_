@@ -65,8 +65,11 @@ def _norm(text: str) -> str:
 
 
 def rank(item: dict, title: str, artist: str, duration: Optional[float]) -> Optional[int]:
-    """Lower is better; None drops the upload. The song's audio comes before any music video:
-    1) the artist's "- Topic" release, 2) official audio from the artist, 3) any audio upload, 4) a video."""
+    """Lower is better; None drops the upload. Who owns the channel comes first, then audio before video:
+    1) the artist's "- Topic" release, 2) audio from the artist's own channel (or its VEVO),
+    3) a video from the artist's own channel, 4) an audio upload from anyone else, 5) any other video.
+    A re-upload titled "Official Audio" on someone else's channel is not official, so it comes after
+    everything the artist published."""
     video_title = item.get("title", "")
     channel = item.get("channel", "")
     if _ALTERED.search(video_title) and not _ALTERED.search(title):
@@ -79,18 +82,21 @@ def rank(item: dict, title: str, artist: str, duration: Optional[float]) -> Opti
     is_audio = "audio" in video_title.lower()
     if channel.lower().endswith("- topic") and from_artist:
         score = 0
-    elif is_audio and from_artist:
+    elif from_artist and is_audio:
         score = 10
-    elif is_audio:
+    elif from_artist:
         score = 20
-    else:
+    elif is_audio:
         score = 30
+    else:
+        score = 40
     if title_missing:
         score += 40
     if duration and item.get("seconds"):
         gap = abs(item["seconds"] - duration)
         if gap > 15:
-            score += 25
+            # Probably another version (extended, radio edit): its timing would not match the lyrics.
+            score += 35
         elif gap > 4:
             score += 5
     return score
