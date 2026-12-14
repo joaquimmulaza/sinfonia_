@@ -10,9 +10,11 @@ const formatDuration = (seconds) => {
 
 // "Which of these is yours?": a short list with artist and length. The list appears all at once,
 // without a cascade; the chosen row takes the stage colour before the app moves on.
-export default function Candidates({ result, onPick, onFallback, fallbackLabel, onBack }) {
-    const { candidates = [], identified_title, identified_artist, query } = result
-    const heading = identified_title
+export default function Candidates({ result, onPick, onFallback, fallbackLabel, onBack, onSearchByName }) {
+    const { candidates = [], identified_title, identified_artist, query, recognized } = result
+    // A sent excerpt that could not be recognised with certainty: say so, never a guess.
+    const unrecognised = recognized === false
+    const heading = unrecognised ? 'Não reconhecemos esta música' : identified_title
         ? `Parece ser “${identified_title}”${identified_artist ? ` de ${identified_artist}` : ''}`
         : candidates.length ? 'Qual destas é a tua?' : 'Não encontrámos a letra desta música'
 
@@ -26,6 +28,19 @@ export default function Candidates({ result, onPick, onFallback, fallbackLabel, 
                 <h1 className="text-xl font-semibold leading-tight">{heading}</h1>
             </div>
             {query && <p className="-mt-2 text-sm text-muted-foreground">Pesquisa: {query}</p>}
+
+            {unrecognised && (
+                <p className="-mt-1 leading-relaxed text-muted-foreground">
+                    Não ouvimos o suficiente neste excerto para ter a certeza, e preferimos não adivinhar.
+                </p>
+            )}
+
+            {unrecognised && onSearchByName && (
+                <button type="button" onClick={onSearchByName}
+                    className="min-h-[52px] rounded-full bg-primary text-[17px] font-semibold text-primary-foreground transition-transform duration-150 ease-out active:scale-[0.97] motion-reduce:active:scale-100">
+                    Pesquisar pelo nome
+                </button>
+            )}
 
             {candidates.length > 0 && (
                 <ul className="flex flex-col gap-2" aria-label="Resultados">

@@ -218,6 +218,26 @@ describe('App flows', () => {
         expect(api.identifySong).toHaveBeenCalledWith(clip);
     });
 
+    it('file not recognised: says so without naming a song, and offers search by name or the whole song', async () => {
+        const user = userEvent.setup();
+        audioClip.makeClip.mockResolvedValue(new Blob(['wav']));
+        api.identifySong.mockResolvedValue({ query: '', candidates: [], recognized: false });
+        render(<App />);
+
+        await user.click(screen.getByRole('tab', { name: /ficheiro/i }));
+        const file = new File(['dummy content'], 'ruido.mp3', { type: 'audio/mpeg' });
+        fireEvent.change(document.getElementById('file-upload'), { target: { files: [file] } });
+        await user.click(screen.getByRole('button', { name: /ver o significado/i }));
+
+        expect(await screen.findByRole('heading', { name: /não reconhecemos esta música/i })).toBeInTheDocument();
+        expect(screen.queryByText(/parece ser/i)).toBeNull();
+        expect(screen.getByRole('button', { name: /ouvir a música toda/i })).toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: /pesquisar pelo nome/i }));
+        expect(screen.getByRole('tab', { name: /pesquisar/i })).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByLabelText(/nome da música/i)).toBeInTheDocument();
+    });
+
     it('file not found: falls back to the full-song analysis', async () => {
         const user = userEvent.setup();
         audioClip.makeClip.mockResolvedValue(new Blob(['wav']));

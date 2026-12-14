@@ -3,7 +3,7 @@ import logging
 import os
 import re
 from collections import OrderedDict
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 import httpx
 
@@ -57,6 +57,11 @@ def _to_candidate(item: dict) -> Optional[TrackCandidate]:
 
 async def search(query: str) -> List[TrackCandidate]:
     """Return up to MAX_CANDIDATES tracks that have lyrics, synced ones first."""
+    return [candidate for candidate, _ in await search_with_text(query)]
+
+
+async def search_with_text(query: str) -> List[Tuple[TrackCandidate, str]]:
+    """Like search, with each track's lyrics text (plain if there is one), to check a guess against."""
     query = query.strip()
     if not query:
         return []
@@ -69,10 +74,16 @@ async def search(query: str) -> List[TrackCandidate]:
         logger.warning("LRCLIB search failed: %s", exc)
         raise LyricsServiceError("search failed") from exc
 
-    candidates = [c for c in (_to_candidate(i) for i in items if isinstance(i, dict)) if c]
+    found = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        candidate = _to_candidate(item)
+        if candidate:
+            found.append((candidate, str(item.get("plainLyrics") or item.get("syncedLyrics") or "")))
     # Stable sort keeps LRCLIB's relevance order inside each group.
-    candidates.sort(key=lambda c: not c.synced)
-    return candidates[:MAX_CANDIDATES]
+    found.sort(key=lambda pair: not pair[0].synced)
+    return found[:MAX_CANDIDATES]
 
 
 async def get_track(track_id: int) -> Optional[dict]:

@@ -62,20 +62,30 @@ def test_resolve_link_unreadable_link():
 
 # --- /api/identify ---
 
+QUEEN_TEXT = "Is this the real life? Is this just fantasy? Caught in a landslide, no escape from reality"
+HEARD = "is this the real life is this just fantasy"
+WITH_TEXT = [(CANDIDATES[0], QUEEN_TEXT)]
+
+
+def recognised(title="Bohemian Rhapsody", artist="Queen", heard=HEARD):
+    return SongIdentification(heard_lyrics=heard, recognized=True, title=title, artist=artist)
+
+
 def test_identify_recognized_song_searches_lyrics():
-    with patch("app.main.identify_song", return_value=SongIdentification(recognized=True, title="Bohemian Rhapsody", artist="Queen")), \
-         patch.object(lrclib, "search", AsyncMock(return_value=CANDIDATES)) as search:
+    with patch("app.main.identify_song", return_value=recognised()), \
+         patch.object(lrclib, "search_with_text", AsyncMock(return_value=WITH_TEXT)) as search:
         response = client.post("/api/identify", files={"file": ("clip.wav", b"RIFF", "audio/wav")})
     body = response.json()
     assert response.status_code == 200
+    assert body["recognized"] is True
     assert body["identified_title"] == "Bohemian Rhapsody"
     assert body["candidates"][0]["id"] == 42
     search.assert_awaited_once_with("Queen Bohemian Rhapsody")
 
 
 def test_identify_retries_with_title_only():
-    with patch("app.main.identify_song", return_value=SongIdentification(recognized=True, title="Song", artist="Someone")), \
-         patch.object(lrclib, "search", AsyncMock(side_effect=[[], CANDIDATES])) as search:
+    with patch("app.main.identify_song", return_value=recognised(title="Song", artist="Someone")), \
+         patch.object(lrclib, "search_with_text", AsyncMock(side_effect=[[], WITH_TEXT])) as search:
         response = client.post("/api/identify", files={"file": ("clip.wav", b"RIFF", "audio/wav")})
     assert response.json()["candidates"][0]["id"] == 42
     assert search.await_args_list[1].args == ("Song",)
@@ -83,10 +93,49 @@ def test_identify_retries_with_title_only():
 
 def test_identify_unrecognized_returns_empty():
     with patch("app.main.identify_song", return_value=SongIdentification(recognized=False)), \
-         patch.object(lrclib, "search", AsyncMock()) as search:
+         patch.object(lrclib, "search_with_text", AsyncMock()) as search:
         response = client.post("/api/identify", files={"file": ("clip.wav", b"RIFF", "audio/wav")})
-    assert response.json() == {"query": "", "candidates": [], "identified_title": None, "identified_artist": None, "video_id": None}
+    assert response.json() == {"query": "", "candidates": [], "identified_title": None, "identified_artist": None,
+                               "video_id": None, "recognized": False}
     search.assert_not_awaited()
+
+
+def test_identify_guess_that_the_lyrics_do_not_confirm_is_not_shown():
+    # Gemini names a song, but what it heard is not in that song's lyrics: treat it as not recognised.
+    guess = recognised(title="Tonight", artist="Ken Laszlo", heard="tonight we dance until the morning light")
+    with patch("app.main.identify_song", return_value=guess), \
+         patch.object(lrclib, "search_with_text", AsyncMock(return_value=WITH_TEXT)):
+        response = client.post("/api/identify", files={"file": ("clip.wav", b"RIFF", "audio/wav")})
+    body = response.json()
+    assert body["recognized"] is False
+    assert body["candidates"] == []
+    assert body["identified_title"] is None
+
+
+def test_identify_guess_with_nothing_sung_is_not_shown():
+    with patch("app.main.identify_song", return_value=recognised(heard="")), \
+         patch.object(lrclib, "search_with_text", AsyncMock(return_value=WITH_TEXT)) as search:
+        response = client.post("/api/identify", files={"file": ("clip.wav", b"RIFF", "audio/wav")})
+    assert response.json()["recognized"] is False
+    search.assert_not_awaited()
+
+
+def test_identify_without_lyrics_to_check_names_no_song():
+    with patch("app.main.identify_song", return_value=recognised()), \
+         patch.object(lrclib, "search_with_text", AsyncMock(return_value=[])):
+        response = client.post("/api/identify", files={"file": ("clip.wav", b"RIFF", "audio/wav")})
+    body = response.json()
+    assert body["candidates"] == []
+    assert body["identified_title"] is None
+
+
+def test_identify_puts_the_confirmed_versions_first():
+    other = TrackCandidate(id=7, title="Bohemian Rhapsody (Live)", artist="Queen", synced=True)
+    results = [(other, "completely different words here"), (CANDIDATES[0], QUEEN_TEXT)]
+    with patch("app.main.identify_song", return_value=recognised()), \
+         patch.object(lrclib, "search_with_text", AsyncMock(return_value=results)):
+        response = client.post("/api/identify", files={"file": ("clip.wav", b"RIFF", "audio/wav")})
+    assert [c["id"] for c in response.json()["candidates"]] == [42, 7]
 
 
 def test_identify_rejects_large_clip():
