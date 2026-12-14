@@ -68,6 +68,16 @@ async def test_search_maps_filters_and_puts_synced_first(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_search_with_text_returns_the_lyrics_text(monkeypatch):
+    use_transport(monkeypatch, lambda r: httpx.Response(200, json=[
+        {**TRACK, "id": 1, "syncedLyrics": None, "plainLyrics": "Plain words"},
+        {**TRACK, "id": 2},
+    ]))
+    result = await lrclib.search_with_text("queen")
+    assert [(c.id, text) for c, text in result] == [(2, TRACK["plainLyrics"]), (1, "Plain words")]
+
+
+@pytest.mark.asyncio
 async def test_search_empty_query_makes_no_request(monkeypatch):
     def handler(request):
         raise AssertionError("no request expected")

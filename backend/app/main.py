@@ -21,6 +21,7 @@ from app.models import (
     VideoResponse,
 )
 from app.services import links, lrclib, youtube
+from app.services.verify import heard_words, lyrics_match
 from app.services.gemini_service import (
     SUPPORTED_LANGUAGES,
     GeminiAPIFailure,
@@ -166,25 +167,48 @@ async def resolve_link_endpoint(body: LinkRequest):
     return CandidatesResponse(query=query, candidates=candidates, video_id=video_id)
 
 
+async def search_with_text_or_502(query: str):
+    try:
+        return await lrclib.search_with_text(query)
+    except lrclib.LyricsServiceError:
+        raise HTTPException(status_code=502, detail="The lyrics service is not responding. Please try again.")
+
+
+NOT_RECOGNISED = CandidatesResponse(query="", candidates=[], recognized=False)
+
+
 @app.post("/api/identify", response_model=CandidatesResponse)
 async def identify_endpoint(file: UploadFile = File(...)):
-    """Recognise a short audio clip (the browser sends ~30 s), then search its lyrics."""
+    """Recognise a short audio clip (the browser sends ~30 s), then search its lyrics.
+
+    A name from Gemini counts only when the words it heard are in that song's lyrics, so a guess
+    for a clip it does not know becomes "not recognised" instead of a wrong song.
+    """
     if upload_size(file) > MAX_CLIP_SIZE:
         raise HTTPException(status_code=413, detail="Clip too large. Maximum size is 4MB.")
     found = await run_with_upload(
         file, identify_song, failure_detail="Failed to recognise the song. Please try again."
     )
-    if not found.recognized:
-        return CandidatesResponse(query="", candidates=[])
+    if not found.recognized or not heard_words(found.heard_lyrics):
+        return NOT_RECOGNISED
     query = f"{found.artist} {found.title}".strip()
-    candidates = await search_or_502(query)
-    if not candidates and found.artist:
-        candidates = await search_or_502(found.title)
+    results = await search_with_text_or_502(query)
+    if not results and found.artist:
+        results = await search_with_text_or_502(found.title)
+    if not results:
+        # Nothing to check the name against: say the lyrics were not found, without naming a song.
+        return CandidatesResponse(query=query, candidates=[], recognized=True)
+    confirmed = [c for c, text in results if lyrics_match(found.heard_lyrics, text)]
+    if not confirmed:
+        logger.info("Identify guess not confirmed by the lyrics: %s", query)
+        return NOT_RECOGNISED
+    others = [c for c, _ in results if c not in confirmed]
     return CandidatesResponse(
         query=query,
-        candidates=candidates,
+        candidates=confirmed + others,
         identified_title=found.title,
         identified_artist=found.artist or None,
+        recognized=True,
     )
 
 

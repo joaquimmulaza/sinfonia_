@@ -168,9 +168,11 @@ def test_identify_song_returns_title_with_inline_audio(fake_client, tmp_path):
     clip = tmp_path / "clip.wav"
     clip.write_bytes(b"RIFF")
     fake_client.models.generate_content.return_value = SimpleNamespace(
-        parsed=svc.SongIdentification(recognized=True, title=" Bohemian Rhapsody ", artist="Queen "), text="")
+        parsed=svc.SongIdentification(heard_lyrics=" is this the real life ", recognized=True,
+                                      title=" Bohemian Rhapsody ", artist="Queen "), text="")
     result = svc.identify_song(str(clip))
     assert (result.recognized, result.title, result.artist) == (True, "Bohemian Rhapsody", "Queen")
+    assert result.heard_lyrics == "is this the real life"
     kwargs = fake_client.models.generate_content.call_args.kwargs
     assert kwargs["config"].response_schema is svc.SongIdentification
     assert kwargs["contents"][0].inline_data.mime_type == "audio/wav"
@@ -182,6 +184,13 @@ def test_identify_song_without_title_is_unrecognized(fake_client, tmp_path):
     fake_client.models.generate_content.return_value = SimpleNamespace(
         parsed=svc.SongIdentification(recognized=True, title="  ", artist="Queen"), text="")
     assert svc.identify_song(str(tmp_path / "clip.wav")).recognized is False
+
+
+def test_identify_song_asks_for_the_words_before_the_name():
+    # The model writes what it hears first, so the name it gives can be checked against those words.
+    fields = list(svc.SongIdentification.model_fields)
+    assert fields.index("heard_lyrics") < fields.index("recognized") < fields.index("title")
+    assert "not sure" in svc.IDENTIFY_PROMPT.lower() or "unsure" in svc.IDENTIFY_PROMPT.lower()
 
 
 # --- Explaining known lyrics ---

@@ -267,6 +267,15 @@ function App() {
         setRecent(listAnalyses())
     }
 
+    // From "Não reconhecemos esta música": back to the form, on the search tab.
+    const handleSearchByName = () => {
+        pickRef.current += 1
+        setRequest((prev) => ({ ...prev, mode: 'search' }))
+        setCandidates(null)
+        setError(null)
+        setView('input')
+    }
+
     const handleReset = () => {
         pickRef.current += 1
         setView('input')
@@ -337,6 +346,7 @@ function App() {
                             onPick={handlePick}
                             onBack={handleReset}
                             onFallback={request?.mode === 'file' ? () => runFullAnalysis(request.file, request.language) : null}
+                            onSearchByName={handleSearchByName}
                             fallbackLabel={candidates.candidates?.length ? 'Não é nenhuma destas: ouvir a música toda' : 'Ouvir a música toda e escrever a letra'}
                         />
                     </div>

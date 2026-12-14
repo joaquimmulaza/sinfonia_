@@ -53,8 +53,16 @@ class AudioAnalysis(BaseModel):
 
 
 class SongIdentification(BaseModel):
-    """What Gemini returns when asked to recognise a short audio clip."""
-    recognized: bool = Field(description="True only if you are confident which recorded song this is")
+    """What Gemini returns when asked to recognise a short audio clip.
+
+    heard_lyrics comes first so the model writes what it hears before it names a song; the app then
+    checks the name against those words (app.services.verify).
+    """
+    heard_lyrics: str = Field(
+        default="",
+        description="The sung words you can clearly hear in the excerpt, copied word for word in their own language. Empty if no words are sung or you cannot make them out.",
+    )
+    recognized: bool = Field(description="True only if you are sure which recorded song this is")
     title: str = Field(default="", description="Song title, empty if not recognized")
     artist: str = Field(default="", description="Main artist, empty if not recognized")
 
@@ -126,6 +134,8 @@ class CandidatesResponse(BaseModel):
     identified_artist: Optional[str] = None
     # Set when the user pasted a YouTube link: play that exact video.
     video_id: Optional[str] = None
+    # Only for a sent clip: False when the song could not be recognised with certainty.
+    recognized: Optional[bool] = None
 
 
 class VideoResponse(BaseModel):
