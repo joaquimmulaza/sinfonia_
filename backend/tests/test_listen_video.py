@@ -40,7 +40,7 @@ def test_listens_to_the_video_and_keeps_the_lyrics():
     body = response.json()
     assert body["source"] == "gemini_video"
     assert (body["title"], body["artist"]) == ("Real Shit", "ZeneG")
-    listen.assert_called_once_with(VID, "Portuguese")
+    listen.assert_called_once_with(VID, "Portuguese", "Real Shit", "ZeneG")
     lyrics_store.put.assert_awaited_once()
     args = lyrics_store.put.await_args.args
     assert args[0] == VID and args[3] == LINES
@@ -330,3 +330,39 @@ def test_video_attempts_order(monkeypatch):
     assert all(factory is gemini_service.get_video_client for factory, _, _ in attempts)
     monkeypatch.setenv("GEMINI_VIDEO_MODELS", "gemini-x, gemini-3.8-flash")
     assert gemini_service.video_models() == ["gemini-3.8-flash", "gemini-x"]
+
+
+# --- Songs already in the chosen language ---
+
+def test_song_already_in_the_language_comes_without_translation(monkeypatch):
+    fake_clients(monkeypatch, [heard_parsed()])
+    result = gemini_service.analyze_youtube(VID, "Portuguese")
+    assert result.same_language is True
+    assert [line.text for line in result.translation] == ["", ""]
+    assert [line.time for line in result.translation] == ["0:05", "0:09"]
+
+
+def test_song_in_another_language_keeps_its_translation(monkeypatch):
+    from app.models import AudioAnalysis
+    other = [LyricLine(time="0:05", text="I am real"), LyricLine(time="0:09", text="Always was")]
+    fake_clients(monkeypatch, [Parsed(AudioAnalysis(lyrics=LINES, translation=other, meaning=MEANING, expressions=[]))])
+    result = gemini_service.analyze_youtube(VID, "English")
+    assert result.same_language is False
+    assert result.translation == other
+
+
+def test_named_language_alone_marks_the_song_as_same_language(monkeypatch):
+    from app.models import AudioAnalysis
+    meaning = MEANING.model_copy(update={"song_language": "Portuguese (Angola)"})
+    other = [LyricLine(time="0:05", text="É o que sou"), LyricLine(time="0:09", text="Sempre fui")]
+    fake_clients(monkeypatch, [Parsed(AudioAnalysis(lyrics=LINES, translation=other, meaning=meaning, expressions=[]))])
+    assert gemini_service.analyze_youtube(VID, "Portuguese").same_language is True
+
+
+def test_video_prompt_names_the_song_and_asks_for_the_meaning_in_the_language():
+    prompt = gemini_service.build_video_prompt("Portuguese", "Real Shit", "ZeneG Zboy999")
+    assert "Title: Real Shit" in prompt and "Channel: ZeneG Zboy999" in prompt
+    assert "do not invent another name" in prompt
+    assert "Write the mood, summary, context and metaphors in Portuguese" in prompt
+    assert "copied unchanged" in prompt
+    assert "Title:" not in gemini_service.build_video_prompt("Portuguese")

@@ -30,6 +30,9 @@ from app.services.gemini_service import (
     VideoUnavailableError,
     analyze_audio,
     analyze_youtube,
+    blank_translation,
+    copied_unchanged,
+    is_language,
     explain_lyrics,
     explain_meaning,
     get_model_id,
@@ -296,7 +299,7 @@ async def listen_to_video(video_id: str, language: str) -> AnalysisResponse:
             "source": "gemini_video", "title": stored.title or title or None, "artist": stored.artist or artist or None,
         })
 
-    result = await run_gemini(analyze_youtube, video_id, language, failure_detail="Failed to analyze audio. Please try again.")
+    result = await run_gemini(analyze_youtube, video_id, language, title, artist, failure_detail="Failed to analyze audio. Please try again.")
     if not result.lyrics:
         raise HTTPException(status_code=422, detail="No one sings in this video.")
     await lyrics_store.put(video_id, title, artist, result.lyrics, result.synced)
@@ -321,6 +324,8 @@ async def translation_endpoint(track_id: int, response: Response, lang: str = Qu
         translate_lines, lines, title, artist, language, failure_detail="Failed to translate the lyrics. Please try again."
     )
     response.headers["Cache-Control"] = ANALYSIS_CACHE_HEADER
+    if copied_unchanged(lines, translation):
+        return TranslationResponse(translation=blank_translation(lines), same_language=True)
     return TranslationResponse(translation=translation)
 
 
@@ -332,7 +337,7 @@ async def meaning_endpoint(track_id: int, response: Response, lang: str = Query(
         explain_meaning, lines, title, artist, language, failure_detail="Failed to analyze the lyrics. Please try again."
     )
     response.headers["Cache-Control"] = ANALYSIS_CACHE_HEADER
-    return MeaningResponse(meaning=meaning, expressions=expressions)
+    return MeaningResponse(meaning=meaning, expressions=expressions, same_language=is_language(meaning.song_language, language))
 
 
 @app.post("/api/lyrics/analyze", response_model=AnalysisResponse)

@@ -21,11 +21,15 @@ class Metaphor(BaseModel):
 
 
 class Meaning(BaseModel):
-    sentiment: str = Field(description="Overall sentiment of the song")
+    sentiment: str = Field(description="Overall mood of the song in two to four words, written in the target language")
     emoji: str = Field(description="Emoji representing the song's vibe")
     summary: str = Field(description="Brief summary of the song's meaning")
     context: str = Field(description="Contextual background of the song")
     metaphors: List[Metaphor] = Field(description="List of metaphors found in the song")
+    song_language: str = Field(
+        default="",
+        description="The language most of the lyrics are sung in, as its English name (e.g. Portuguese, English, Spanish)",
+    )
 
 
 class Expression(BaseModel):
@@ -99,6 +103,8 @@ class AnalysisResponse(BaseModel):
     title: Optional[str] = None
     artist: Optional[str] = None
     synced: bool = True
+    # The song is already in the language the user asked for: no translation, slang explained instead.
+    same_language: bool = False
 
 
 class LyricsResponse(BaseModel):
@@ -111,11 +117,13 @@ class LyricsResponse(BaseModel):
 
 class TranslationResponse(BaseModel):
     translation: List[LyricLine]
+    same_language: bool = False
 
 
 class MeaningResponse(BaseModel):
     meaning: Meaning
     expressions: List[ExpressionNote] = Field(default_factory=list)
+    same_language: bool = False
 
 
 class TrackCandidate(BaseModel):

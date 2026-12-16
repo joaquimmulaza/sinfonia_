@@ -295,7 +295,7 @@ def test_explain_lyrics_returns_placed_expressions(fake_client):
     fake_client.models.generate_content.return_value = SimpleNamespace(parsed=parsed, text="")
     result = svc.explain_lyrics(lines, "S", "A", "Portuguese", True)
     assert [(e.line_index, e.phrase) for e in result.expressions] == [(0, "Spill the beans")]
-    assert "idioms, slang terms or cultural references" in fake_client.models.generate_content.call_args.kwargs["contents"][0]
+    assert "idioms, slang terms (including regional slang" in fake_client.models.generate_content.call_args.kwargs["contents"][0]
 
 
 def test_audio_prompt_asks_for_expressions():
@@ -353,3 +353,31 @@ def test_both_translation_prompts_ask_for_meaning_not_word_for_word():
         assert "slang, AAVE and hip-hop terms" in prompt
         assert "natural, everyday Portuguese" in prompt
         assert "one translated line for each original line" in prompt
+
+
+# --- Songs already in the chosen language ---
+
+def test_copied_unchanged_needs_most_lines_the_same():
+    from app.models import LyricLine
+    lines = [LyricLine(time="", text=t) for t in ["Eu vou", "subir", "wave", "fam", "real"]]
+    same = [LyricLine(time="", text=t) for t in ["Eu vou", "subir", "wave", "fam", "x"]]
+    half = [LyricLine(time="", text=t) for t in ["Eu vou", "rise", "onda", "família", "real"]]
+    assert svc.copied_unchanged(lines, same) is True
+    assert svc.copied_unchanged(lines, half) is False
+    assert svc.copied_unchanged([], []) is False
+
+
+def test_is_language_accepts_a_regional_name():
+    assert svc.is_language("Portuguese (Angola)", "Portuguese")
+    assert svc.is_language("english", "English")
+    assert not svc.is_language("Spanish", "Portuguese")
+    assert not svc.is_language("", "Portuguese")
+
+
+def test_explain_lyrics_in_the_same_language_drops_the_translation(fake_client):
+    from app.models import LyricLine
+    lines = [LyricLine(time="0:01", text="Hello"), LyricLine(time="0:02", text="It's me")]
+    fake_client.models.generate_content.return_value = SimpleNamespace(parsed=explanation(["Hello", "It's me"]), text="")
+    result = svc.explain_lyrics(lines, "Hello", "Adele", "English", True)
+    assert result.same_language is True
+    assert [l.text for l in result.translation] == ["", ""]

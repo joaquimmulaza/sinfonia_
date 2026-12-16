@@ -247,6 +247,63 @@ describe('App flows', () => {
         expect(screen.getByRole('tab', { name: /ficheiro/i })).toHaveAttribute('aria-selected', 'true');
     });
 
+    it('gemini busy: «Tentar outra vez» comes first and listens again', async () => {
+        const user = userEvent.setup();
+        api.resolveLink.mockResolvedValue({ query: 'q', candidates: [], video_id: 'abcdefghijk' });
+        api.analyzeVideo.mockRejectedValueOnce(new Error('Gemini is busy right now. Please try again in a few minutes.'));
+        api.analyzeVideo.mockResolvedValueOnce(HEARD);
+        render(<App />);
+        await pasteLink(user, 'https://youtu.be/abcdefghijk');
+
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent(/o gemini está com muitos pedidos neste momento/i);
+        const buttons = screen.getAllByRole('button').map((b) => b.textContent);
+        expect(buttons.indexOf('Tentar outra vez')).toBeLessThan(buttons.indexOf('Carregar o ficheiro'));
+        await user.click(screen.getByRole('button', { name: /tentar outra vez/i }));
+        expect(await screen.findByText(/letra ouvida no vídeo/i)).toBeInTheDocument();
+        expect(api.analyzeVideo).toHaveBeenCalledTimes(2);
+    });
+
+    it('a private video offers no «Tentar outra vez»', async () => {
+        const user = userEvent.setup();
+        api.resolveLink.mockResolvedValue({ query: 'q', candidates: [], video_id: 'abcdefghijk' });
+        api.analyzeVideo.mockRejectedValue(new Error('This video is private or unlisted.'));
+        render(<App />);
+        await pasteLink(user, 'https://youtu.be/abcdefghijk');
+        await screen.findByRole('alert');
+        expect(screen.queryByRole('button', { name: /tentar outra vez/i })).not.toBeInTheDocument();
+    });
+
+    it('a song already in the chosen language: only the lyrics, two tabs, no «tradução» in the source line', async () => {
+        const user = userEvent.setup();
+        api.resolveLink.mockResolvedValue({ query: 'q', candidates: [], video_id: 'abcdefghijk' });
+        api.analyzeVideo.mockResolvedValue({
+            ...HEARD,
+            same_language: true,
+            translation: HEARD.lyrics.map((line) => ({ time: line.time, text: '' })),
+        });
+        render(<App />);
+        await pasteLink(user, 'https://youtu.be/abcdefghijk');
+
+        expect(await screen.findByText(/letra ouvida no vídeo, sentido por ia/i)).toBeInTheDocument();
+        expect(screen.getByText(/esta música já está em português, por isso não há tradução/i)).toBeInTheDocument();
+        expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Letra', 'Karaoke']);
+        expect(screen.queryByText(/Mama, acabei de matar um homem/i)).not.toBeInTheDocument();
+    });
+
+    it('search: the translation answer can say the song is already in the language', async () => {
+        const user = userEvent.setup();
+        api.searchSongs.mockResolvedValue(CANDIDATES);
+        mockLyricsFlow(RESULT);
+        api.getTranslation.mockResolvedValue({ translation: RESULT.translation, same_language: true });
+        render(<App />);
+        await user.type(screen.getByLabelText(/nome da música/i), 'queen bohemian');
+        await user.click(screen.getByRole('button', { name: /ver o significado/i }));
+        await user.click(await screen.findByRole('button', { name: /bohemian rhapsody/i }));
+        expect(await screen.findByText(/por isso não há tradução/i)).toBeInTheDocument();
+        expect(screen.queryByText(/Mama, acabei de matar um homem/i)).not.toBeInTheDocument();
+    });
+
     it('link with matches that are not the song: "Não é nenhuma destas" listens to the video', async () => {
         const user = userEvent.setup();
         api.resolveLink.mockResolvedValue({ ...CANDIDATES, video_id: 'abcdefghijk' });

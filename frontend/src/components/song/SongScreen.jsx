@@ -21,6 +21,17 @@ const SOURCE_LINE = {
     gemini_audio: 'Letra transcrita, tradução e sentido por IA',
     gemini_video: 'Letra ouvida no vídeo, tradução e sentido por IA',
 }
+// A song already in the chosen language has no translation, so the line leaves it out.
+const SAME_SOURCE_LINE = {
+    lrclib: 'Letra do LRCLIB, sentido por IA',
+    gemini_audio: 'Letra transcrita, sentido por IA',
+    gemini_video: 'Letra ouvida no vídeo, sentido por IA',
+}
+// The language's name inside a sentence ("já está em inglês").
+const IN_LANGUAGE = {
+    English: 'inglês', Portuguese: 'português', Spanish: 'espanhol', French: 'francês',
+    German: 'alemão', Italian: 'italiano', Japanese: 'japonês',
+}
 
 const TABS = [
     { id: 'lyrics', label: 'Letra' },
@@ -28,6 +39,8 @@ const TABS = [
     { id: 'side', label: 'Lado a lado' },
     { id: 'challenge', label: 'Desafio' },
 ]
+// "Lado a lado" and "Desafio" compare two languages, so a song in the user's own language keeps the other two.
+const SAME_TABS = TABS.filter((t) => t.id === 'lyrics' || t.id === 'karaoke')
 const readTab = () => {
     try { return localStorage.getItem(LAYOUT_KEY) === 'side' ? 'side' : 'lyrics' } catch { return 'lyrics' }
 }
@@ -39,7 +52,10 @@ const vibrate = (ms) => { try { navigator.vibrate?.(ms) } catch { /* not support
 export default function SongScreen({ data, audioFile, language, onBack }) {
     const desktop = useMediaQuery(DESKTOP_QUERY)
     const reduce = useReducedMotion()
-    const [tab, setTabState] = useState(() => (data?.challenge ? 'challenge' : readTab()))
+    const sameLanguage = Boolean(data?.same_language)
+    const [tabState, setTabState] = useState(() => (data?.challenge ? 'challenge' : readTab()))
+    const tabList = sameLanguage ? SAME_TABS : TABS
+    const tab = tabList.some((t) => t.id === tabState) ? tabState : 'lyrics'
     const [openExpression, setOpenExpression] = useState(null)
     const [verseIndex, setVerseIndex] = useState(null)
     const [shareIndex, setShareIndex] = useState(null)
@@ -258,7 +274,8 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
         )
     }
 
-    const tabIndex = TABS.findIndex((t) => t.id === tab)
+    const tabIndex = tabList.findIndex((t) => t.id === tab)
+    const sources = sameLanguage ? SAME_SOURCE_LINE : SOURCE_LINE
     const header = (
         <div className="header-safe flex items-center gap-2 px-2 pb-2">
             <button type="button" onClick={onBack} aria-label="Voltar ao início"
@@ -268,17 +285,18 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
             <div className="min-w-0 flex-1">
                 <h1 className="truncate text-lg font-semibold leading-tight">{data.title}</h1>
                 <p className="truncate text-sm text-muted-foreground">
-                    {data.artist ? `${data.artist} · ` : ''}{SOURCE_LINE[data.source] || SOURCE_LINE.gemini_audio}
+                    {data.artist ? `${data.artist} · ` : ''}{sources[data.source] || sources.gemini_audio}
                 </p>
             </div>
         </div>
     )
 
     const tabs = (
-        <div role="tablist" aria-label="Vista" className="relative mx-3 mb-2 grid grid-cols-4 rounded-full bg-card p-1 lg:max-w-lg">
-            <span aria-hidden="true" className="absolute bottom-1 left-1 top-1 w-[calc((100%-0.5rem)/4)] rounded-full bg-foreground transition-transform duration-200 ease-in-out-strong motion-reduce:transition-none"
-                style={{ transform: `translateX(${tabIndex * 100}%)` }} />
-            {TABS.map((t) => {
+        <div role="tablist" aria-label="Vista" className="relative mx-3 mb-2 grid rounded-full bg-card p-1 lg:max-w-lg"
+            style={{ gridTemplateColumns: `repeat(${tabList.length}, minmax(0, 1fr))` }}>
+            <span aria-hidden="true" className="absolute bottom-1 left-1 top-1 rounded-full bg-foreground transition-transform duration-200 ease-in-out-strong motion-reduce:transition-none"
+                style={{ width: `calc((100% - 0.5rem) / ${tabList.length})`, transform: `translateX(${tabIndex * 100}%)` }} />
+            {tabList.map((t) => {
                 const disabled = t.id === 'karaoke' && !synced
                 return (
                     <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} disabled={disabled}
@@ -309,8 +327,15 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
                             <MeaningCard meaning={data.meaning} pending={pending.meaning} error={errors.meaning}
                                 onRetry={retry && (() => retry('meaning'))} compact={!desktop} />
                         )}
-                        <PartStatus pending={pending.translation} error={errors.translation}
-                            onRetry={retry && (() => retry('translation'))} pendingText="A traduzir... a letra já está aqui." />
+                        {sameLanguage ? (
+                            <p className="text-sm leading-relaxed text-muted-foreground">
+                                Esta música já está em {IN_LANGUAGE[language] || 'na tua língua'}, por isso não há tradução.
+                                {expressionsByLine.size > 0 && ' Toca no que está sublinhado para ver o que quer dizer.'}
+                            </p>
+                        ) : (
+                            <PartStatus pending={pending.translation} error={errors.translation}
+                                onRetry={retry && (() => retry('translation'))} pendingText="A traduzir... a letra já está aqui." />
+                        )}
                         <div className={flash >= 0 ? '[&_[aria-current=true]]:shadow-[inset_0_0_0_2px_hsl(var(--under))]' : ''}>
                             <LyricsList key={tab} data={data} layout={tab === 'side' ? 'side' : 'stacked'}
                                 activeLineIndex={activeLineIndex} currentTime={following ? currentTime : -1}
