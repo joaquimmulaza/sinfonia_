@@ -334,7 +334,7 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
                             </p>
                         ) : (
                             <PartStatus pending={pending.translation} error={errors.translation}
-                                onRetry={retry && (() => retry('translation'))} pendingText="A traduzir... a letra já está aqui." />
+                                onRetry={retry && (() => retry('translation'))} pendingText="A traduzir, se for preciso. A letra já está aqui." />
                         )}
                         <div className={flash >= 0 ? '[&_[aria-current=true]]:shadow-[inset_0_0_0_2px_hsl(var(--under))]' : ''}>
                             <LyricsList key={tab} data={data} layout={tab === 'side' ? 'side' : 'stacked'}

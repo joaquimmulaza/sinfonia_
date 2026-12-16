@@ -26,7 +26,8 @@ const MAX_FULL_UPLOAD_MB = Number(import.meta.env.VITE_MAX_UPLOAD_MB) || 4
 const FINDING_MESSAGES = ['A procurar a música', 'A procurar a letra']
 const IDENTIFY_MESSAGES = ['A preparar um excerto da música', 'A ouvir a música', 'A procurar a letra']
 const LYRICS_MESSAGES = ['A procurar a letra']
-const LISTEN_MESSAGES = ['A ouvir o vídeo e a escrever a letra', 'A traduzir a letra', 'À procura do sentido']
+// No "A traduzir" step: until Gemini answers, the app can't know whether the song needs translating.
+const LISTEN_MESSAGES = ['A ouvir o vídeo e a escrever a letra', 'À procura do sentido']
 const LISTEN_NOTE = 'Esta música não está na base de letras. Pode levar até um minuto.'
 const SPOTIFY_NOTE = 'Não está na base de letras, e o Spotify não deixa ouvir a música inteira. Encontrámos esta no YouTube:'
 // After "Não é nenhuma destas": the database had songs, just not this one.
@@ -131,7 +132,7 @@ function App() {
             setView('input')
             return
         }
-        setLoadingMessages(['A enviar a música', 'A ouvir e escrever a letra', 'A traduzir a letra', 'À procura do sentido'])
+        setLoadingMessages(['A enviar a música', 'A ouvir e escrever a letra', 'À procura do sentido'])
         setView('loading')
         try {
             const result = await analyzeMusic({ file, language })

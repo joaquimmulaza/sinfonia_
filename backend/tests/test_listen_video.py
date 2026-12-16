@@ -372,3 +372,13 @@ def test_video_prompt_names_the_song_and_asks_for_the_meaning_in_the_language():
     assert "Write the mood, summary, context and metaphors in Portuguese" in prompt
     assert "copied unchanged" in prompt
     assert "Title:" not in gemini_service.build_video_prompt("Portuguese")
+
+
+def test_youtube_deadline_says_it_took_too_long(monkeypatch):
+    from google.genai import errors as genai_errors
+    slow = genai_errors.ServerError(504, {"error": {"code": 504, "message": "Deadline expired", "status": "DEADLINE_EXCEEDED"}})
+    monkeypatch.setattr(gemini_service, "VIDEO_ATTEMPT_BUDGET_SECONDS", -1)  # the deadline used up the time
+    fake_clients(monkeypatch, [slow])
+    with pytest.raises(gemini_service.GeminiAPIFailure) as info:
+        gemini_service.analyze_youtube(VID, "Portuguese")
+    assert info.value.status_code == 504 and "too long" in info.value.detail
