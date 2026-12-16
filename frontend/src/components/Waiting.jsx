@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react'
-import { motion, useReducedMotion } from 'framer-motion'
 import { EncontroThinking } from './brand/Encontro'
 
 const DEFAULT_MESSAGES = ['A ouvir a música', 'À procura do sentido']
@@ -11,7 +10,6 @@ const DEFAULT_MESSAGES = ['A ouvir a música', 'À procura do sentido']
 export default function Waiting({ messages = DEFAULT_MESSAGES, onCancel, note, video, onNotThis }) {
     const list = messages.length ? messages : DEFAULT_MESSAGES
     const [index, setIndex] = useState(0)
-    const reduce = useReducedMotion()
 
     // A new list (even with the same lines, as after «Tentar outra vez») starts from its first line.
     const listKey = list.join('|')
@@ -26,14 +24,12 @@ export default function Waiting({ messages = DEFAULT_MESSAGES, onCancel, note, v
             <EncontroThinking size={132} />
             <div className="flex flex-col items-center gap-2">
             <div role="status" aria-live="polite" className="flex min-h-[2rem] items-center justify-center">
-                {/* No exit animation to wait for: the next line never depends on the last one finishing
-                    its fade, which left the line blank when the browser held back animation frames. */}
-                <motion.p key={`${listKey}:${index}`}
-                    initial={{ opacity: 0, y: reduce ? 0 : 6 }}
-                    animate={{ opacity: 1, y: 0, transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
-                    className="text-center text-lg text-muted-foreground">
+                {/* A CSS animation runs on the clock: the line always ends up shown. The JS animation it
+                    replaces only advanced with animation frames, and on Dec 16 left the line blank for
+                    whole turns in a test browser. */}
+                <p key={`${listKey}:${index}`} className="animate-line-in text-center text-lg text-muted-foreground">
                     {list[index % list.length].replace(/\.\.\.$/, '')}
-                </motion.p>
+                </p>
             </div>
             {note && <p className="max-w-[300px] text-center text-sm leading-relaxed text-muted-foreground">{note}</p>}
             </div>
