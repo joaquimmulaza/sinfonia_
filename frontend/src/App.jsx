@@ -347,6 +347,7 @@ function App() {
                             onBack={handleReset}
                             onFallback={request?.mode === 'file' ? () => runFullAnalysis(request.file, request.language) : null}
                             onSearchByName={handleSearchByName}
+                            fromLink={request?.mode === 'link'}
                             fallbackLabel={candidates.candidates?.length ? 'Não é nenhuma destas: ouvir a música toda' : 'Ouvir a música toda e escrever a letra'}
                         />
                     </div>

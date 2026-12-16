@@ -3,6 +3,7 @@
 Only the track or video id is taken from the user's link; the oEmbed request URL is always
 rebuilt from a fixed host, so a crafted link can't make the server call anywhere else.
 """
+import html
 import logging
 import re
 from dataclasses import dataclass
@@ -25,6 +26,24 @@ _NOISE = re.compile(
     r"[\(\[][^\)\]]*\b(official|video|audio|lyrics?|letra|visuali[sz]er|hd|hq|4k|remaster(ed)?|clipe|videoclip)\b[^\)\]]*[\)\]]",
     re.IGNORECASE,
 )
+# Bracketed credits that are not part of the song's name: producer and featured artists.
+_CREDIT = re.compile(
+    r"[\(\[]\s*(prod\b|produced\b|beat\s+by\b|feat\b|ft\b|featuring\b)[^\)\]]*[\)\]]",
+    re.IGNORECASE,
+)
+# The same credits without brackets: a producer credit runs to the end, a featured artist up to the next dash.
+_TRAILING_PROD = re.compile(r"\s+\b(prod(uced)?|beat\s+by)\b.*$", re.IGNORECASE)
+_INLINE_FEAT = re.compile(r"\s+\b(feat|ft|featuring)\b\.?\s+[^\-–—\(\[|]*", re.IGNORECASE)
+# Spotify's version suffix, e.g. "Bohemian Rhapsody - Remastered 2011".
+_VERSION_SUFFIX = re.compile(r"\s+-\s+(\d{4}\s+)?remaster(ed)?(\s+\d{4})?(\s+version)?\s*$", re.IGNORECASE)
+
+# The track page's description reads "Artist · Album · Song · Year"; its <title> ends "by Artist | Spotify".
+_OG_DESCRIPTION = re.compile(
+    r"<meta\s+(?=[^>]*property=[\"']og:description[\"'])[^>]*content=[\"']([^\"']*)[\"']",
+    re.IGNORECASE,
+)
+_PAGE_TITLE_ARTIST = re.compile(r"<title>[^<]*\bby\s+([^<|]+?)\s*\|\s*Spotify\s*</title>", re.IGNORECASE)
+MAX_PAGE_BYTES = 512 * 1024
 
 
 class InvalidLinkError(ValueError):
@@ -89,7 +108,13 @@ def parse_link(url: str) -> ParsedLink:
 
 
 def clean_title(title: str) -> str:
-    title = _NOISE.sub("", title or "")
+    # Uploads often use underscores for spaces ("Real_Shit_(Prod_X)").
+    title = (title or "").replace("_", " ")
+    title = _NOISE.sub("", title)
+    title = _CREDIT.sub("", title)
+    title = _INLINE_FEAT.sub(" ", title)
+    title = _TRAILING_PROD.sub("", title)
+    title = _VERSION_SUFFIX.sub("", title)
     title = title.split("|")[0]
     title = re.sub(r"\s+[–—]\s+", " - ", title)
     return re.sub(r"\s{2,}", " ", title).strip(" -–—")
@@ -104,11 +129,25 @@ def clean_author(author: str) -> str:
 
 def build_query(link: ParsedLink, title: str, author: str) -> str:
     title = clean_title(title)
-    if link.provider == "youtube" and " - " not in title:
-        author = clean_author(author)
+    # A YouTube title with a dash already names the artist; a Spotify title never does.
+    if link.provider == "spotify" or " - " not in title:
+        author = clean_author(author) if link.provider == "youtube" else (author or "").strip()
         if author and author.lower() not in title.lower():
-            return f"{author} {title}".strip()
+            return f"{author} {title.replace(' - ', ' ')}".strip()
     return title.replace(" - ", " ")
+
+
+def spotify_artist_from_page(page: str) -> str:
+    """The track's (first) artist from a Spotify track page, or "" when the page doesn't say."""
+    match = _OG_DESCRIPTION.search(page or "")
+    if match:
+        first = html.unescape(match.group(1)).split("·")[0].strip()
+        if first:
+            return first.split(", ")[0].strip()
+    match = _PAGE_TITLE_ARTIST.search(page or "")
+    if match:
+        return html.unescape(match.group(1)).split(", ")[0].strip()
+    return ""
 
 
 def make_client() -> httpx.AsyncClient:
@@ -131,4 +170,24 @@ async def fetch_title(link: ParsedLink) -> tuple[str, str]:
     title = str(data.get("title") or "").strip()
     if not title:
         raise LinkLookupError("The link has no title")
+    if link.provider == "spotify":
+        # Spotify's oEmbed has no artist, and a title alone ("Hello") finds other people's songs.
+        return title, await fetch_spotify_artist(link)
     return title, str(data.get("author_name") or "").strip()
+
+
+async def fetch_spotify_artist(link: ParsedLink) -> str:
+    """Read the artist from the public track page. Best effort: "" when it can't be read.
+
+    The URL is rebuilt from the track id on a fixed host, and redirects are not followed.
+    """
+    try:
+        async with make_client() as client:
+            response = await client.get(link.canonical_url, headers={"Accept-Language": "en"})
+            if response.status_code != 200:
+                return ""
+            page = response.content[:MAX_PAGE_BYTES].decode("utf-8", errors="replace")
+    except httpx.HTTPError as exc:
+        logger.warning("Spotify track page lookup failed: %s", exc)
+        return ""
+    return spotify_artist_from_page(page)

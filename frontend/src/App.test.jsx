@@ -173,6 +173,31 @@ describe('App flows', () => {
         expect(api.resolveLink).toHaveBeenCalledWith('https://open.spotify.com/track/7tFiyTwD0nx5a1eklYtX2J');
     });
 
+    it('link with no lyrics found: says so without asking for the link again', async () => {
+        const user = userEvent.setup();
+        api.resolveLink.mockResolvedValue({ query: 'ZeneG Zboy999 Real Shit', candidates: [], video_id: 'abcdefghijk' });
+        render(<App />);
+
+        await user.click(screen.getByRole('tab', { name: /link/i }));
+        await user.type(screen.getByLabelText(/link do spotify/i), 'https://youtu.be/abcdefghijk');
+        await user.click(screen.getByRole('button', { name: /ver o significado/i }));
+
+        expect(await screen.findByText(/não encontrámos a letra/i)).toBeInTheDocument();
+        expect(screen.getByText(/ainda não está na base de letras/i)).toBeInTheDocument();
+        expect(screen.queryByText(/experimenta colar o link/i)).not.toBeInTheDocument();
+    });
+
+    it('search with no lyrics found: suggests pasting a link', async () => {
+        const user = userEvent.setup();
+        api.searchSongs.mockResolvedValue({ query: 'zzz unknown', candidates: [] });
+        render(<App />);
+
+        await user.type(screen.getByRole('searchbox'), 'zzz unknown');
+        await user.click(screen.getByRole('button', { name: /ver o significado/i }));
+
+        expect(await screen.findByText(/experimenta colar o link/i)).toBeInTheDocument();
+    });
+
     it('file: sends only a clip to identify, then plays along with the local file', async () => {
         const user = userEvent.setup();
         const clip = new Blob(['wav'], { type: 'audio/wav' });
