@@ -46,6 +46,7 @@ const LISTEN_ERROR_TEXT = [
 const BUSY_TEXT = 'O Gemini está com muitos pedidos neste momento. Costuma passar em poucos minutos.'
 const RETRY_ERRORS = [
     [/busy right now/i, BUSY_TEXT],
+    [/gemini quota reached/i, 'O Sinfonia gastou por agora os pedidos que pode fazer ao Gemini. Tenta outra vez mais tarde.'],
     [/took too long/i, 'O Gemini demorou demasiado a ouvir o vídeo.'],
     [/failed to (analyze|fetch)|network|load failed/i, 'A ligação falhou a meio.'],
 ]
@@ -53,8 +54,10 @@ const RETRY_ERRORS = [
 const stripExtension = (name = '') => name.replace(/\.[^/.]+$/, '')
 
 // The API answers in English; show the user the Portuguese version of the messages they can meet.
+const QUOTA_TEXT = 'O Sinfonia gastou por agora os pedidos que pode fazer ao Gemini. Tenta outra vez mais tarde.'
 const ERROR_TEXT = [
     [/busy right now/i, BUSY_TEXT],
+    [/gemini quota reached/i, QUOTA_TEXT],
     [/lyrics service is not responding/i, 'O serviço de letras não está a responder. Tenta outra vez daqui a pouco.'],
     [/took too long/i, 'A análise demorou demasiado. Tenta outra vez.'],
     [/unsupported language/i, 'Esse idioma não está disponível.'],
