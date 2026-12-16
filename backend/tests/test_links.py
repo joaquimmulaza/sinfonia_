@@ -54,7 +54,18 @@ def test_rejects_other_links(url):
     ("Bohemian Rhapsody [HD]", "Queen - Topic", "youtube", "Queen Bohemian Rhapsody"),
     ("Hello | Lyrics", "AdeleVEVO", "youtube", "Adele Hello"),
     ("Bohemian Rhapsody", "Queen Official", "youtube", "Queen Bohemian Rhapsody"),
-    ("Bohemian Rhapsody - Remastered 2011", "", "spotify", "Bohemian Rhapsody Remastered 2011"),
+    ("Bohemian Rhapsody - Remastered 2011", "", "spotify", "Bohemian Rhapsody"),
+    ("Bohemian Rhapsody - Remastered 2011", "Queen", "spotify", "Queen Bohemian Rhapsody"),
+    ("Hello", "Adele", "spotify", "Adele Hello"),
+    # Upload-style titles: underscores for spaces and a producer credit.
+    ("ZeneG Zboy999_Real Shit_(Prod_EdyFxckinGaia666)", "ZeneG", "youtube", "ZeneG Zboy999 Real Shit"),
+    ("Real_Shit (prod. by Edy)", "ZeneG", "youtube", "ZeneG Real Shit"),
+    ("Real Shit [Prod. Edy]", "ZeneG", "youtube", "ZeneG Real Shit"),
+    ("Real Shit prod by Edy", "ZeneG", "youtube", "ZeneG Real Shit"),
+    ("Juice WRLD - Real Shit (feat. benny blanco)", "Juice WRLD", "youtube", "Juice WRLD Real Shit"),
+    ("Juice WRLD ft. benny blanco - Real Shit", "Juice WRLD", "youtube", "Juice WRLD Real Shit"),
+    ("Product of Love", "Some Band", "youtube", "Some Band Product of Love"),
+    ("Remix Me (Remix)", "Some Band", "youtube", "Some Band Remix Me (Remix)"),
 ])
 def test_build_query(title, author, provider, expected):
     link = links.ParsedLink(provider, YT_ID if provider == "youtube" else SP_ID)
@@ -83,3 +94,63 @@ async def test_fetch_title_error(monkeypatch):
                         lambda: httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(404))))
     with pytest.raises(links.LinkLookupError):
         await links.fetch_title(links.ParsedLink("spotify", SP_ID))
+
+
+SPOTIFY_PAGE = """<html><head><title>Bohemian Rhapsody - Remastered 2011 - song and lyrics by Queen | Spotify</title>
+<meta property="og:title" content="Bohemian Rhapsody - Remastered 2011"/>
+<meta property="og:description" content="Queen · A Night At The Opera (Deluxe Remastered Version) · Song · 1975"/>
+</head></html>"""
+
+
+@pytest.mark.parametrize("page,expected", [
+    (SPOTIFY_PAGE, "Queen"),
+    ('<meta property="og:description" content="Juice WRLD, benny blanco · Real Shit · Song · 2019">', "Juice WRLD"),
+    ('<meta content="Beyonc&#233; · Lemonade · Song · 2016" property="og:description" />', "Beyoncé"),
+    ("<title>Hello - song and lyrics by Adele | Spotify</title>", "Adele"),
+    ("<html>nothing here</html>", ""),
+])
+def test_spotify_artist_from_page(page, expected):
+    assert links.spotify_artist_from_page(page) == expected
+
+
+def spotify_handler(page_status=200, page=SPOTIFY_PAGE, seen=None):
+    def handler(request):
+        if seen is not None:
+            seen.append((request.url.host, request.url.path))
+        if request.url.path == "/oembed":
+            return httpx.Response(200, json={"title": "Bohemian Rhapsody - Remastered 2011"})
+        return httpx.Response(page_status, text=page)
+    return handler
+
+
+@pytest.mark.asyncio
+async def test_fetch_title_reads_spotify_artist_from_the_track_page(monkeypatch):
+    seen = []
+    monkeypatch.setattr(links, "make_client",
+                        lambda: httpx.AsyncClient(transport=httpx.MockTransport(spotify_handler(seen=seen))))
+    title, author = await links.fetch_title(links.ParsedLink("spotify", SP_ID))
+
+    assert (title, author) == ("Bohemian Rhapsody - Remastered 2011", "Queen")
+    assert ("open.spotify.com", f"/track/{SP_ID}") in seen
+    assert all(host == "open.spotify.com" for host, _ in seen)
+
+
+@pytest.mark.asyncio
+async def test_spotify_title_still_works_when_the_track_page_fails(monkeypatch):
+    monkeypatch.setattr(links, "make_client",
+                        lambda: httpx.AsyncClient(transport=httpx.MockTransport(spotify_handler(page_status=500))))
+    title, author = await links.fetch_title(links.ParsedLink("spotify", SP_ID))
+    assert (title, author) == ("Bohemian Rhapsody - Remastered 2011", "")
+
+
+@pytest.mark.asyncio
+async def test_spotify_track_page_redirect_elsewhere_is_not_followed(monkeypatch):
+    def handler(request):
+        if request.url.path == "/oembed":
+            return httpx.Response(200, json={"title": "Hello"})
+        if request.url.host == "open.spotify.com":
+            return httpx.Response(302, headers={"location": "https://evil.example/track"})
+        raise AssertionError("followed a redirect off Spotify")
+
+    monkeypatch.setattr(links, "make_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    assert await links.fetch_title(links.ParsedLink("spotify", SP_ID)) == ("Hello", "")

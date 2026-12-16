@@ -10,7 +10,7 @@ const formatDuration = (seconds) => {
 
 // "Which of these is yours?": a short list with artist and length. The list appears all at once,
 // without a cascade; the chosen row takes the stage colour before the app moves on.
-export default function Candidates({ result, onPick, onFallback, fallbackLabel, onBack, onSearchByName }) {
+export default function Candidates({ result, onPick, onFallback, fallbackLabel, onBack, onSearchByName, fromLink = false }) {
     const { candidates = [], identified_title, identified_artist, query, recognized } = result
     // A sent excerpt that could not be recognised with certainty: say so, never a guess.
     const unrecognised = recognized === false
@@ -65,7 +65,12 @@ export default function Candidates({ result, onPick, onFallback, fallbackLabel, 
             )}
 
             {!candidates.length && !onFallback && (
-                <p className="text-muted-foreground">Experimenta colar o link do YouTube, ou carrega o ficheiro para a app a ouvir.</p>
+                <p className="text-muted-foreground">
+                    {fromLink
+                        // The link was read, but the lyrics database has nothing for it: don't ask for the link again.
+                        ? 'Esta música ainda não está na base de letras que usamos. Se tiveres o ficheiro, carrega-o para a app a ouvir.'
+                        : 'Experimenta colar o link do YouTube, ou carrega o ficheiro para a app a ouvir.'}
+                </p>
             )}
 
             {onFallback && (
