@@ -49,6 +49,10 @@ class UnsupportedLanguageError(ValueError):
     """Raised when the requested target language is not in SUPPORTED_LANGUAGES."""
 
 
+class VideoUnavailableError(Exception):
+    """Gemini could not open the YouTube video (private, unlisted, removed or blocked)."""
+
+
 class GeminiAPIFailure(Exception):
     """Gemini refused the call; carries an HTTP status and a safe user-facing message."""
 
@@ -224,7 +228,7 @@ def _with_audio(file_path: str, run):
         raise_gemini_api_failure(exc)
 
 
-def _generate(client, contents, schema, max_output_tokens=None):
+def _generate(client, contents, schema, max_output_tokens=None, media_resolution=None):
     try:
         response = client.models.generate_content(
             model=get_model_id(),
@@ -234,6 +238,7 @@ def _generate(client, contents, schema, max_output_tokens=None):
                 response_schema=schema,
                 thinking_config=types.ThinkingConfig(thinking_level=get_thinking_level()),
                 max_output_tokens=max_output_tokens,
+                media_resolution=media_resolution,
             ),
         )
     except Exception as exc:
@@ -269,6 +274,54 @@ def analyze_audio(file_path: str, target_language: str) -> AnalysisResponse:
         meaning=result.meaning,
         expressions=place_expressions(result.expressions, result.lyrics),
         source="gemini_audio",
+        synced=True,
+    )
+
+
+# Only the sound matters: one frame every 5 seconds at low resolution keeps a 3-minute video
+# near the cost of its audio (about 32 tokens a second) instead of ~100 tokens a second.
+VIDEO_FPS = 0.2
+
+
+def youtube_part(video_id: str) -> types.Part:
+    """A public YouTube video, which Gemini opens itself (the server never downloads it)."""
+    return types.Part(
+        file_data=types.FileData(file_uri=f"https://www.youtube.com/watch?v={video_id}"),
+        video_metadata=types.VideoMetadata(fps=VIDEO_FPS),
+    )
+
+
+def build_video_prompt(target_language: str) -> str:
+    return build_prompt(target_language).replace(
+        "Please listen to the attached audio file carefully.",
+        "Please listen carefully to the sound of the attached YouTube video; the pictures do not matter. "
+        "If nobody sings in it, return empty lyrics and translation lists instead of guessing.",
+    )
+
+
+def analyze_youtube(video_id: str, target_language: str) -> AnalysisResponse:
+    """Blocking: Gemini listens to a public YouTube video and transcribes, translates and explains the song."""
+    language = normalize_language(target_language)
+    try:
+        client = get_client()
+        result = _generate(
+            client,
+            [youtube_part(video_id), build_video_prompt(language)],
+            AudioAnalysis,
+            media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW,
+        )
+    except genai_errors.ClientError as exc:
+        if exc.code in (400, 404):
+            # Private, unlisted, removed or region-blocked videos are refused as a bad request.
+            logger.info("Gemini could not open the video: %s", exc.code)
+            raise VideoUnavailableError() from exc
+        raise
+    return AnalysisResponse(
+        lyrics=result.lyrics,
+        translation=result.translation,
+        meaning=result.meaning,
+        expressions=place_expressions(result.expressions, result.lyrics),
+        source="gemini_video",
         synced=True,
     )
 

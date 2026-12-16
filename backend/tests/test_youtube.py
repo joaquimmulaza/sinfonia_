@@ -145,19 +145,20 @@ async def test_quota_or_bad_key_raises_service_error(monkeypatch):
 
 
 def test_video_endpoint_returns_id_with_cache_header():
-    with patch.object(youtube, "find_video", AsyncMock(return_value="YQHsXMglC9A")) as find:
+    found = {"id": "YQHsXMglC9A", "title": "Adele - Hello (Official Audio)", "channel": "Adele"}
+    with patch.object(youtube, "find_video_item", AsyncMock(return_value=found)) as find:
         response = client.get("/api/video", params={"title": "Hello", "artist": "Adele", "duration": 295})
     assert response.status_code == 200
-    assert response.json() == {"video_id": "YQHsXMglC9A"}
+    assert response.json() == {"video_id": "YQHsXMglC9A", "title": "Adele - Hello (Official Audio)", "channel": "Adele"}
     assert "s-maxage" in response.headers["cache-control"]
     find.assert_awaited_once_with("Hello", "Adele", 295)
 
 
 def test_video_endpoint_returns_null_and_no_cache_when_youtube_fails():
-    with patch.object(youtube, "find_video", AsyncMock(side_effect=youtube.VideoServiceError())):
+    with patch.object(youtube, "find_video_item", AsyncMock(side_effect=youtube.VideoServiceError())):
         response = client.get("/api/video", params={"title": "Hello", "artist": "Adele"})
     assert response.status_code == 200
-    assert response.json() == {"video_id": None}
+    assert response.json()["video_id"] is None
     assert "s-maxage" not in response.headers.get("cache-control", "")
 
 

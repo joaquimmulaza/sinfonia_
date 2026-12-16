@@ -19,7 +19,7 @@ SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
 TIMEOUT_SECONDS = 8.0
 CACHE_SIZE = 500
 _VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
-_CACHE: "OrderedDict[str, Optional[str]]" = OrderedDict()
+_CACHE: "OrderedDict[str, Optional[dict]]" = OrderedDict()
 
 
 class VideoServiceError(Exception):
@@ -104,6 +104,12 @@ def rank(item: dict, title: str, artist: str, duration: Optional[float]) -> Opti
 
 async def find_video(title: str, artist: str, duration: Optional[float] = None) -> Optional[str]:
     """Return the id of the song's best embeddable upload on YouTube, preferring its audio, or None."""
+    item = await find_video_item(title, artist, duration)
+    return item["id"] if item else None
+
+
+async def find_video_item(title: str, artist: str, duration: Optional[float] = None) -> Optional[dict]:
+    """Like find_video, with the upload's title and channel: {"id", "title", "channel"} or None."""
     key = api_key()
     query = build_query(title, artist)
     if not key or not query:
@@ -156,9 +162,41 @@ async def find_video(title: str, artist: str, duration: Optional[float] = None) 
     for position, item in enumerate(items):
         score = rank(item, title, artist, duration)
         if score is not None:
-            ranked.append((score, position, item["id"]))
-    video_id = min(ranked)[2] if ranked else None
-    _CACHE[cache_key] = video_id
+            ranked.append((score, position))
+    best = items[min(ranked)[1]] if ranked else None
+    found = {"id": best["id"], "title": best["title"], "channel": best["channel"]} if best else None
+    _CACHE[cache_key] = found
     while len(_CACHE) > CACHE_SIZE:
         _CACHE.popitem(last=False)
-    return video_id
+    return found
+
+
+async def video_details(video_id: str) -> Optional[dict]:
+    """Title, channel, length and whether a video is public, before Gemini is asked to listen to it.
+
+    Returns {} when no key is set (nothing is known, so nothing is refused), None when YouTube has no
+    such video, and raises VideoServiceError when YouTube can't be asked.
+    """
+    key = api_key()
+    if not key or not _VIDEO_ID.match(video_id or ""):
+        return {}
+    try:
+        async with make_client() as client:
+            response = await client.get(VIDEOS_URL, params={
+                "part": "snippet,contentDetails,status", "id": video_id, "key": key,
+            })
+            response.raise_for_status()
+            items = response.json().get("items") or []
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("YouTube video lookup failed: %s", type(exc).__name__)
+        raise VideoServiceError("YouTube video lookup failed") from exc
+    if not items:
+        return None
+    item = items[0]
+    snippet = item.get("snippet") or {}
+    return {
+        "title": html.unescape(str(snippet.get("title") or "")),
+        "channel": html.unescape(str(snippet.get("channelTitle") or "")),
+        "seconds": parse_duration(str((item.get("contentDetails") or {}).get("duration") or "")),
+        "public": (item.get("status") or {}).get("privacyStatus") == "public",
+    }

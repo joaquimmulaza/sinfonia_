@@ -8,6 +8,7 @@ import * as audioClip from './lib/audioClip';
 
 vi.mock('./services/api', () => ({
     analyzeMusic: vi.fn(),
+    analyzeVideo: vi.fn(),
     analyzeLyrics: vi.fn(),
     getLyrics: vi.fn(),
     getTranslation: vi.fn(),
@@ -173,18 +174,89 @@ describe('App flows', () => {
         expect(api.resolveLink).toHaveBeenCalledWith('https://open.spotify.com/track/7tFiyTwD0nx5a1eklYtX2J');
     });
 
-    it('link with no lyrics found: says so without asking for the link again', async () => {
-        const user = userEvent.setup();
-        api.resolveLink.mockResolvedValue({ query: 'ZeneG Zboy999 Real Shit', candidates: [], video_id: 'abcdefghijk' });
-        render(<App />);
-
+    const HEARD = { ...RESULT, source: 'gemini_video', title: 'Real Shit', artist: 'ZeneG' };
+    const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } };
+    const pasteLink = async (user, url) => {
         await user.click(screen.getByRole('tab', { name: /link/i }));
-        await user.type(screen.getByLabelText(/link do spotify/i), 'https://youtu.be/abcdefghijk');
+        await user.type(screen.getByLabelText(/link do spotify/i), url);
         await user.click(screen.getByRole('button', { name: /ver o significado/i }));
+    };
+
+    it('youtube link with no lyrics in the database: listens to the video straight away', async () => {
+        const user = userEvent.setup();
+        const listening = deferred();
+        api.resolveLink.mockResolvedValue({ query: 'ZeneG Zboy999 Real Shit', candidates: [], video_id: 'abcdefghijk' });
+        api.analyzeVideo.mockReturnValue(listening.promise);
+        render(<App />);
+        await pasteLink(user, 'https://youtu.be/abcdefghijk');
+
+        expect(await screen.findByText(/não está na base de letras\. pode levar até um minuto/i)).toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent(/a ouvir o vídeo/i);
+        expect(api.analyzeVideo).toHaveBeenCalledWith({ videoId: 'abcdefghijk', language: expect.anything() });
+
+        listening.resolve(HEARD);
+        expect(await screen.findByText(/letra ouvida no vídeo, tradução e sentido por ia/i)).toBeInTheDocument();
+        expect(screen.queryByText(/experimenta colar o link/i)).not.toBeInTheDocument();
+    });
+
+    it('spotify link with no lyrics: finds the song on YouTube, shows it, then listens', async () => {
+        const user = userEvent.setup();
+        const listening = deferred();
+        api.resolveLink.mockResolvedValue({ query: 'Adele Hello', candidates: [], video_id: null, link_title: 'Hello', link_artist: 'Adele' });
+        api.getVideo.mockResolvedValue({ video_id: 'YQHsXMglC9A', title: 'Adele - Hello (Official Audio)', channel: 'Adele' });
+        api.analyzeVideo.mockReturnValue(listening.promise);
+        render(<App />);
+        await pasteLink(user, 'https://open.spotify.com/track/4sPmO7WMQUAf45kwMOtONw');
+
+        expect(await screen.findByText('Adele - Hello (Official Audio)')).toBeInTheDocument();
+        expect(screen.getByText(/o spotify não deixa ouvir a música inteira/i)).toBeInTheDocument();
+        expect(api.getVideo).toHaveBeenCalledWith('Hello', 'Adele');
+        expect(api.analyzeVideo).toHaveBeenCalledWith({ videoId: 'YQHsXMglC9A', language: expect.anything() });
+
+        // "Não é esta": stop and search by name instead.
+        await user.click(screen.getByRole('button', { name: /não é esta/i }));
+        expect(await screen.findByLabelText(/nome da música/i)).toBeInTheDocument();
+        listening.resolve(HEARD);
+        await new Promise((r) => setTimeout(r, 0));
+        expect(screen.queryByText(/letra ouvida no vídeo/i)).not.toBeInTheDocument();
+    });
+
+    it('spotify link with no lyrics and nothing on YouTube: says so without asking for the link again', async () => {
+        const user = userEvent.setup();
+        api.resolveLink.mockResolvedValue({ query: 'X Y', candidates: [], video_id: null, link_title: 'Y', link_artist: 'X' });
+        api.getVideo.mockResolvedValue({ video_id: null });
+        render(<App />);
+        await pasteLink(user, 'https://open.spotify.com/track/4sPmO7WMQUAf45kwMOtONw');
 
         expect(await screen.findByText(/não encontrámos a letra/i)).toBeInTheDocument();
         expect(screen.getByText(/ainda não está na base de letras/i)).toBeInTheDocument();
-        expect(screen.queryByText(/experimenta colar o link/i)).not.toBeInTheDocument();
+        expect(api.analyzeVideo).not.toHaveBeenCalled();
+    });
+
+    it('a video the app cannot listen to: says why, then offers the file or the name', async () => {
+        const user = userEvent.setup();
+        api.resolveLink.mockResolvedValue({ query: 'q', candidates: [], video_id: 'abcdefghijk' });
+        api.analyzeVideo.mockRejectedValue(new Error('This video is private or unlisted.'));
+        render(<App />);
+        await pasteLink(user, 'https://youtu.be/abcdefghijk');
+
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent(/não conseguimos ouvir este vídeo/i);
+        expect(alert).toHaveTextContent(/só conseguimos ouvir vídeos públicos com até 10 minutos\. este vídeo é privado ou não listado/i);
+        await user.click(screen.getByRole('button', { name: /carregar o ficheiro/i }));
+        expect(screen.getByRole('tab', { name: /ficheiro/i })).toHaveAttribute('aria-selected', 'true');
+    });
+
+    it('link with matches that are not the song: "Não é nenhuma destas" listens to the video', async () => {
+        const user = userEvent.setup();
+        api.resolveLink.mockResolvedValue({ ...CANDIDATES, video_id: 'abcdefghijk' });
+        api.analyzeVideo.mockResolvedValue(HEARD);
+        render(<App />);
+        await pasteLink(user, 'https://youtu.be/abcdefghijk');
+
+        await user.click(await screen.findByRole('button', { name: /não é nenhuma destas: ouvir o vídeo/i }));
+        expect(api.analyzeVideo).toHaveBeenCalledWith({ videoId: 'abcdefghijk', language: expect.anything() });
+        expect(await screen.findByText(/letra ouvida no vídeo/i)).toBeInTheDocument();
     });
 
     it('search with no lyrics found: suggests pasting a link', async () => {

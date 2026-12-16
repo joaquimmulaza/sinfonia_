@@ -96,7 +96,7 @@ def test_identify_unrecognized_returns_empty():
          patch.object(lrclib, "search_with_text", AsyncMock()) as search:
         response = client.post("/api/identify", files={"file": ("clip.wav", b"RIFF", "audio/wav")})
     assert response.json() == {"query": "", "candidates": [], "identified_title": None, "identified_artist": None,
-                               "video_id": None, "recognized": False}
+                               "video_id": None, "recognized": False, "link_title": None, "link_artist": None}
     search.assert_not_awaited()
 
 
