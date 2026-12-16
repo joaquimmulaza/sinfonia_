@@ -253,20 +253,29 @@ def _with_audio(file_path: str, run):
 
 
 def _generate(client, contents, schema, max_output_tokens=None, media_resolution=None, model=None):
-    try:
-        response = client.models.generate_content(
-            model=model or get_model_id(),
-            contents=contents,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=schema,
-                thinking_config=types.ThinkingConfig(thinking_level=get_thinking_level()),
-                max_output_tokens=max_output_tokens,
-                media_resolution=media_resolution,
-            ),
-        )
-    except Exception as exc:
-        raise_gemini_api_failure(exc)
+    """One Gemini call. With no model given, a busy main model (503) hands over to the fallback models
+    in turn, as the video path does; a given model is tried alone (the video path loops itself)."""
+    models = [model] if model else video_models()
+    config = types.GenerateContentConfig(
+        response_mime_type="application/json",
+        response_schema=schema,
+        thinking_config=types.ThinkingConfig(thinking_level=get_thinking_level()),
+        max_output_tokens=max_output_tokens,
+        media_resolution=media_resolution,
+    )
+    for number, name in enumerate(models, start=1):
+        try:
+            response = client.models.generate_content(model=name, contents=contents, config=config)
+            break
+        except genai_errors.ServerError as exc:
+            if model:
+                raise  # the video path tries the next model itself
+            if number == len(models):
+                logger.warning("Gemini %s: every model was busy: %s", schema.__name__, _describe(exc))
+                raise GeminiAPIFailure(503, GEMINI_BUSY_DETAIL) from exc
+            logger.warning("Gemini %s on %s failed, trying %s: %s", schema.__name__, name, models[number], _describe(exc))
+        except Exception as exc:
+            raise_gemini_api_failure(exc)
     usage = getattr(response, "usage_metadata", None)
     candidates = getattr(response, "candidates", None) or []
     logger.info(
