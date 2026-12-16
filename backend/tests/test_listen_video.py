@@ -216,3 +216,97 @@ def test_spotify_link_gives_title_and_artist_to_find_it_on_youtube():
             patch.object(lrclib, "search", AsyncMock(return_value=[])):
         body = client.post("/api/resolve-link", json={"url": "https://open.spotify.com/track/4sPmO7WMQUAf45kwMOtONw"}).json()
     assert (body["link_title"], body["link_artist"], body["video_id"]) == ("Hello", "Adele", None)
+
+
+# --- Gemini's YouTube attempts (Dec 16: v1 answered 503 to every video request) ---
+
+from google.genai import errors as genai_errors
+
+
+class FakeModels:
+    def __init__(self, outcomes, calls, name):
+        self.outcomes, self.calls, self.name = outcomes, calls, name
+
+    def generate_content(self, model, contents, config):
+        self.calls.append((self.name, contents[0].video_metadata is not None, config.media_resolution))
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+
+class FakeClient:
+    def __init__(self, outcomes, calls, name):
+        self.models = FakeModels(outcomes, calls, name)
+
+
+class Parsed:
+    def __init__(self, value):
+        self.parsed = value
+        self.candidates = []
+        self.usage_metadata = None
+
+
+def heard_parsed():
+    from app.models import AudioAnalysis
+    return Parsed(AudioAnalysis(lyrics=LINES, translation=LINES, meaning=MEANING, expressions=[]))
+
+
+def server_error():
+    return genai_errors.ServerError(503, {"error": {"code": 503, "message": "unavailable", "status": "UNAVAILABLE"}})
+
+
+def client_error(code=400):
+    return genai_errors.ClientError(code, {"error": {"code": code, "message": "bad", "status": "INVALID_ARGUMENT"}})
+
+
+def fake_clients(monkeypatch, outcomes):
+    calls = []
+    beta = FakeClient(outcomes, calls, "v1beta")
+    default = FakeClient(outcomes, calls, "v1")
+    monkeypatch.setattr(gemini_service, "get_video_client", lambda: beta)
+    monkeypatch.setattr(gemini_service, "get_client", lambda: default)
+    monkeypatch.setattr(gemini_service, "_video_attempts",
+                        lambda: [(lambda: beta, True), (lambda: beta, False), (lambda: default, False)])
+    return calls
+
+
+def test_youtube_tries_v1beta_first_and_falls_back_after_503(monkeypatch):
+    calls = fake_clients(monkeypatch, [server_error(), heard_parsed()])
+    result = gemini_service.analyze_youtube(VID, "Portuguese")
+    assert result.source == "gemini_video" and result.lyrics == LINES
+    assert [c[0] for c in calls] == ["v1beta", "v1beta"]
+    assert calls[0][1] is True and calls[1][1] is False  # second try drops the frame settings
+
+
+def test_youtube_gemini_busy_on_every_attempt_says_try_later(monkeypatch):
+    fake_clients(monkeypatch, [server_error(), server_error(), server_error()])
+    with pytest.raises(gemini_service.GeminiAPIFailure) as info:
+        gemini_service.analyze_youtube(VID, "Portuguese")
+    assert info.value.status_code == 503
+
+
+def test_youtube_refused_on_every_attempt_is_a_video_it_cannot_open(monkeypatch):
+    fake_clients(monkeypatch, [client_error(), client_error(), client_error(404)])
+    with pytest.raises(gemini_service.VideoUnavailableError):
+        gemini_service.analyze_youtube(VID, "Portuguese")
+
+
+def test_youtube_quota_stops_at_once(monkeypatch):
+    calls = fake_clients(monkeypatch, [client_error(429)])
+    with pytest.raises(gemini_service.GeminiAPIFailure) as info:
+        gemini_service.analyze_youtube(VID, "Portuguese")
+    assert info.value.status_code == 429 and len(calls) == 1
+
+
+def test_video_client_uses_v1beta(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    gemini_service.get_video_client.cache_clear()
+    client = gemini_service.get_video_client()
+    assert client._api_client._http_options.api_version == "v1beta"
+    gemini_service.get_video_client.cache_clear()
+
+
+def test_invisible_marks_in_titles_are_dropped():
+    title = "ZeneG Zboy999_Real Shit_(‎⁨Prod_EdyFxckinGaia666⁩)"
+    assert links.clean_title(title) == "ZeneG Zboy999 Real Shit"

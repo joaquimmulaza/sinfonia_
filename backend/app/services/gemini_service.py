@@ -1,5 +1,6 @@
 import logging
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from typing import List
@@ -299,31 +300,88 @@ def build_video_prompt(target_language: str) -> str:
     )
 
 
-def analyze_youtube(video_id: str, target_language: str) -> AnalysisResponse:
-    """Blocking: Gemini listens to a public YouTube video and transcribes, translates and explains the song."""
-    language = normalize_language(target_language)
-    try:
-        client = get_client()
-        result = _generate(
-            client,
-            [youtube_part(video_id), build_video_prompt(language)],
-            AudioAnalysis,
-            media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW,
+# Gemini's YouTube input is a preview feature, and Google documents it on the v1beta API; the SDK's
+# default is v1, where both live tests on Dec 16 got "503 Service Unavailable" while text calls worked.
+VIDEO_API_VERSION = "v1beta"
+# Each attempt must leave room for the next inside the function's 120 s.
+VIDEO_ATTEMPT_BUDGET_SECONDS = 70
+GEMINI_BUSY_DETAIL = "O Gemini não conseguiu ouvir o vídeo agora. Tenta outra vez daqui a pouco."
+
+
+@lru_cache(maxsize=1)
+def get_video_client() -> genai.Client:
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise GeminiAPIFailure(
+            503, "A análise por IA não está configurada no servidor (GEMINI_API_KEY)."
         )
-    except genai_errors.ClientError as exc:
-        if exc.code in (400, 404):
-            # Private, unlisted, removed or region-blocked videos are refused as a bad request.
-            logger.info("Gemini could not open the video: %s", exc.code)
-            raise VideoUnavailableError() from exc
-        raise
-    return AnalysisResponse(
-        lyrics=result.lyrics,
-        translation=result.translation,
-        meaning=result.meaning,
-        expressions=place_expressions(result.expressions, result.lyrics),
-        source="gemini_video",
-        synced=True,
+    timeout_ms = int(get_timeout_seconds() * 1000)
+    return genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(timeout=timeout_ms, api_version=VIDEO_API_VERSION),
     )
+
+
+def _video_attempts():
+    """(client, lean) pairs, in order: v1beta with few frames, v1beta plain, then the default API."""
+    return [(get_video_client, True), (get_video_client, False), (get_client, False)]
+
+
+def _describe(exc: BaseException) -> str:
+    message = str(getattr(exc, "message", "") or exc).replace("\n", " ")
+    return f"{type(exc).__name__} {getattr(exc, 'code', '')} {getattr(exc, 'status', '')}: {message[:300]}"
+
+
+def analyze_youtube(video_id: str, target_language: str) -> AnalysisResponse:
+    """Blocking: Gemini listens to a public YouTube video and transcribes, translates and explains the song.
+
+    Tries the documented v1beta API first, with few frames and low resolution, then without them, then
+    the SDK's default API. A server error or an argument the API refuses moves on to the next attempt;
+    a 400/404 on every attempt means the video can't be opened.
+    """
+    language = normalize_language(target_language)
+    prompt = build_video_prompt(language)
+    started = time.monotonic()
+    refused = tried = 0
+    last = None
+    attempts = _video_attempts()
+    for number, (make_client, lean) in enumerate(attempts, start=1):
+        if number > 1 and time.monotonic() - started > VIDEO_ATTEMPT_BUDGET_SECONDS:
+            break
+        tried += 1
+        part = youtube_part(video_id) if lean else types.Part(
+            file_data=types.FileData(file_uri=f"https://www.youtube.com/watch?v={video_id}")
+        )
+        try:
+            client = make_client()
+            result = _generate(
+                client, [part, prompt], AudioAnalysis,
+                media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW if lean else None,
+            )
+        except genai_errors.ClientError as exc:
+            if exc.code in (403, 429):
+                raise_gemini_api_failure(exc)
+            logger.warning("YouTube attempt %s/%s refused: %s", number, len(attempts), _describe(exc))
+            refused += 1
+            last = exc
+            continue
+        except genai_errors.ServerError as exc:
+            logger.warning("YouTube attempt %s/%s failed: %s", number, len(attempts), _describe(exc))
+            last = exc
+            continue
+        logger.info("YouTube attempt %s/%s worked (%.1f s)", number, len(attempts), time.monotonic() - started)
+        return AnalysisResponse(
+            lyrics=result.lyrics,
+            translation=result.translation,
+            meaning=result.meaning,
+            expressions=place_expressions(result.expressions, result.lyrics),
+            source="gemini_video",
+            synced=True,
+        )
+    if tried and refused == tried:
+        # Every attempt was refused as a bad request: the video itself can't be opened.
+        raise VideoUnavailableError() from last
+    raise GeminiAPIFailure(503, GEMINI_BUSY_DETAIL) from last
 
 
 IDENTIFY_PROMPT = """

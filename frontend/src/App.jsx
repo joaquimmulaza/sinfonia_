@@ -29,6 +29,9 @@ const LYRICS_MESSAGES = ['A procurar a letra']
 const LISTEN_MESSAGES = ['A ouvir o vídeo e a escrever a letra', 'A traduzir a letra', 'À procura do sentido']
 const LISTEN_NOTE = 'Esta música não está na base de letras. Pode levar até um minuto.'
 const SPOTIFY_NOTE = 'Não está na base de letras, e o Spotify não deixa ouvir a música inteira. Encontrámos esta no YouTube:'
+// After "Não é nenhuma destas": the database had songs, just not this one.
+const LISTEN_NOTE_MATCHES = 'Pode levar até um minuto.'
+const SPOTIFY_NOTE_MATCHES = 'O Spotify não deixa ouvir a música inteira. Encontrámos esta no YouTube:'
 
 // Why the app could not listen to a video, from the API's answer.
 const LISTEN_RULE = 'Só conseguimos ouvir vídeos públicos com até 10 minutos.'
@@ -163,10 +166,12 @@ function App() {
 
     // Gemini listens to a public YouTube video: the one pasted, or for a Spotify link the same song
     // found on YouTube. What it writes down is kept on the server for the next person.
-    const listenToVideo = async ({ videoId, language, video = null }) => {
+    const listenToVideo = async ({ videoId, language, video = null, fromMatches = false }) => {
         const pick = ++pickRef.current
         setListening({
-            note: video ? SPOTIFY_NOTE : LISTEN_NOTE,
+            note: video
+                ? (fromMatches ? SPOTIFY_NOTE_MATCHES : SPOTIFY_NOTE)
+                : (fromMatches ? LISTEN_NOTE_MATCHES : LISTEN_NOTE),
             video,
             onNotThis: video ? () => handleSearchByName() : null,
         })
@@ -188,8 +193,8 @@ function App() {
         }
     }
 
-    const listenToLink = async (found, language) => {
-        if (found.video_id) return listenToVideo({ videoId: found.video_id, language })
+    const listenToLink = async (found, language, fromMatches = false) => {
+        if (found.video_id) return listenToVideo({ videoId: found.video_id, language, fromMatches })
         // A Spotify link: find the same song on YouTube first (the artist's own channel first).
         const pick = ++pickRef.current
         setLoadingMessages(['A procurar a música no YouTube'])
@@ -211,6 +216,7 @@ function App() {
             videoId: video.video_id,
             language,
             video: { id: video.video_id, title: video.title || found.link_title, channel: video.channel || '' },
+            fromMatches,
         })
     }
 
@@ -440,7 +446,7 @@ function App() {
                             onFallback={request?.mode === 'file'
                                 ? () => runFullAnalysis(request.file, request.language)
                                 : request?.mode === 'link' && candidates.candidates?.length
-                                    ? () => listenToLink(candidates, request.language)
+                                    ? () => listenToLink(candidates, request.language, true)
                                     : null}
                             onSearchByName={handleSearchByName}
                             fromLink={request?.mode === 'link'}

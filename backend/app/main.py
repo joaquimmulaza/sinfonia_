@@ -39,6 +39,8 @@ from app.services.gemini_service import (
 )
 
 logger = logging.getLogger(__name__)
+# httpx logs every request URL at INFO, and the YouTube Data API key travels in the URL.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 app = FastAPI(title="Sinfonia Backend")
 
