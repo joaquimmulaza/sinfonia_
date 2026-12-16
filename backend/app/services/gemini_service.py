@@ -355,6 +355,7 @@ VIDEO_API_VERSION = "v1beta"
 # Each attempt must leave room for the next inside the function's 120 s.
 VIDEO_ATTEMPT_BUDGET_SECONDS = 70
 GEMINI_BUSY_DETAIL = "Gemini is busy right now. Please try again in a few minutes."
+GEMINI_SLOW_DETAIL = "The analysis took too long. Please try again."
 
 
 @lru_cache(maxsize=1)
@@ -464,6 +465,9 @@ def analyze_youtube(video_id: str, target_language: str, title: str = "", artist
         raise VideoUnavailableError() from last
     if quota and isinstance(last, GeminiAPIFailure):
         raise last
+    if getattr(last, "code", None) == 504:
+        # Gemini gave up on its own deadline: the video took too long, it wasn't a busy model.
+        raise GeminiAPIFailure(504, GEMINI_SLOW_DETAIL) from last
     raise GeminiAPIFailure(503, GEMINI_BUSY_DETAIL) from last
 
 
