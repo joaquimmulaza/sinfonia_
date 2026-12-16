@@ -50,6 +50,8 @@ const RETRY_ERRORS = [
     [/gemini quota reached/i, 'O Sinfonia gastou por agora os pedidos que pode fazer ao Gemini. Tenta outra vez mais tarde.'],
     [/took too long/i, 'O Gemini demorou demasiado a ouvir o vídeo.'],
     [/failed to (analyze|fetch)|network|load failed/i, 'A ligação falhou a meio.'],
+    // Already in Portuguese (services/api.js): keep its words, and offer to try again.
+    [/contactar o servidor/i, null],
 ]
 
 const stripExtension = (name = '') => name.replace(/\.[^/.]+$/, '')
@@ -203,7 +205,7 @@ function App() {
             const passing = !match && RETRY_ERRORS.find(([pattern]) => pattern.test(message))
             setListening(null)
             setListenError({
-                text: match ? match[1] : passing ? passing[1] : toPortuguese(message) || 'Tenta outra vez daqui a pouco.',
+                text: match ? match[1] : passing ? passing[1] || message : toPortuguese(message) || 'Tenta outra vez daqui a pouco.',
                 retry: passing ? () => listenToVideo({ videoId, language, video, fromMatches }) : null,
             })
             setView('listen-failed')

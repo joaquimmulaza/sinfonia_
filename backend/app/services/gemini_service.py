@@ -6,6 +6,7 @@ from functools import lru_cache
 from typing import List
 
 import google.genai as genai
+import httpx
 from dotenv import load_dotenv
 from google.genai import errors as genai_errors
 from google.genai import types
@@ -253,9 +254,11 @@ def _with_audio(file_path: str, run):
         raise_gemini_api_failure(exc)
 
 
-def _generate(client, contents, schema, max_output_tokens=None, media_resolution=None, model=None):
+def _generate(client, contents, schema, max_output_tokens=None, media_resolution=None, model=None,
+              timeout_seconds=None):
     """One Gemini call. With no model given, a busy main model (503) hands over to the fallback models
-    in turn, as the video path does; a given model is tried alone (the video path loops itself)."""
+    in turn, as the video path does; a given model is tried alone (the video path loops itself).
+    timeout_seconds, when given, cuts this call short (the video path passes the time it has left)."""
     models = [model] if model else video_models()
     config = types.GenerateContentConfig(
         response_mime_type="application/json",
@@ -263,6 +266,7 @@ def _generate(client, contents, schema, max_output_tokens=None, media_resolution
         thinking_config=types.ThinkingConfig(thinking_level=get_thinking_level()),
         max_output_tokens=max_output_tokens,
         media_resolution=media_resolution,
+        http_options=types.HttpOptions(timeout=int(timeout_seconds * 1000)) if timeout_seconds else None,
     )
     for number, name in enumerate(models, start=1):
         try:
@@ -354,6 +358,10 @@ def build_video_prompt(target_language: str, title: str = "", artist: str = "") 
 VIDEO_API_VERSION = "v1beta"
 # Each attempt must leave room for the next inside the function's 120 s.
 VIDEO_ATTEMPT_BUDGET_SECONDS = 70
+# All attempts together stop here, so the API still answers (with CORS headers) before Vercel cuts the
+# function at 120 s. On Dec 16 a third attempt started at 53 s ran on until Vercel killed it, and the
+# app could only say that the server was unreachable.
+VIDEO_TOTAL_SECONDS = 100
 GEMINI_BUSY_DETAIL = "Gemini is busy right now. Please try again in a few minutes."
 GEMINI_SLOW_DETAIL = "The analysis took too long. Please try again."
 
@@ -417,7 +425,9 @@ def analyze_youtube(video_id: str, target_language: str, title: str = "", artist
     quota = False
     attempts = _video_attempts()
     for number, (make_client, lean, model) in enumerate(attempts, start=1):
-        if number > 1 and time.monotonic() - started > VIDEO_ATTEMPT_BUDGET_SECONDS:
+        elapsed = time.monotonic() - started
+        left = VIDEO_TOTAL_SECONDS - elapsed
+        if number > 1 and elapsed > VIDEO_ATTEMPT_BUDGET_SECONDS:
             break
         tried += 1
         part = youtube_part(video_id) if lean else types.Part(
@@ -429,7 +439,13 @@ def analyze_youtube(video_id: str, target_language: str, title: str = "", artist
                 client, [part, prompt], AudioAnalysis,
                 media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW if lean else None,
                 model=model,
+                timeout_seconds=min(get_timeout_seconds(), left),
             )
+        except httpx.TimeoutException as exc:
+            # This attempt used up the time left: answer now rather than be cut off by Vercel.
+            logger.warning("YouTube attempt %s/%s (%s) ran out of time after %.1f s",
+                           number, len(attempts), model, time.monotonic() - started)
+            raise GeminiAPIFailure(504, GEMINI_SLOW_DETAIL) from exc
         except GeminiAPIFailure as exc:
             if exc.detail != GEMINI_QUOTA_DETAIL:
                 raise

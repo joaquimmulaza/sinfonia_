@@ -264,6 +264,20 @@ describe('App flows', () => {
         expect(api.analyzeVideo).toHaveBeenCalledTimes(2);
     });
 
+    it('server out of reach while listening: keeps the words and offers «Tentar outra vez»', async () => {
+        const user = userEvent.setup();
+        const unreachable = 'Não foi possível contactar o servidor. Se analisaste muitas músicas na última hora, chegaste ao limite: tenta outra vez daqui a pouco.';
+        api.resolveLink.mockResolvedValue({ query: 'q', candidates: [], video_id: 'abcdefghijk' });
+        api.analyzeVideo.mockRejectedValueOnce(new Error(unreachable));
+        api.analyzeVideo.mockResolvedValueOnce(HEARD);
+        render(<App />);
+        await pasteLink(user, 'https://youtu.be/abcdefghijk');
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(/não foi possível contactar o servidor/i);
+        await user.click(screen.getByRole('button', { name: /tentar outra vez/i }));
+        expect(await screen.findByText(/letra ouvida no vídeo/i)).toBeInTheDocument();
+    });
+
     it('a private video offers no «Tentar outra vez»', async () => {
         const user = userEvent.setup();
         api.resolveLink.mockResolvedValue({ query: 'q', candidates: [], video_id: 'abcdefghijk' });

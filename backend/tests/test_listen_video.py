@@ -382,3 +382,52 @@ def test_youtube_deadline_says_it_took_too_long(monkeypatch):
     with pytest.raises(gemini_service.GeminiAPIFailure) as info:
         gemini_service.analyze_youtube(VID, "Portuguese")
     assert info.value.status_code == 504 and "too long" in info.value.detail
+
+
+# --- The whole listen fits inside Vercel's 120 s (Dec 16: a third attempt ran on until Vercel cut it) ---
+
+class TimedModels:
+    def __init__(self, outcomes, timeouts, clock=None, spend=0):
+        self.outcomes, self.timeouts, self.clock, self.spend = outcomes, timeouts, clock, spend
+
+    def generate_content(self, model, contents, config):
+        self.timeouts.append(config.http_options.timeout if config.http_options else None)
+        if self.clock is not None:
+            self.clock[0] += self.spend
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+
+def timed_clients(monkeypatch, outcomes, spend=0):
+    timeouts, clock = [], [1000.0]
+    client = type("C", (), {})()
+    client.models = TimedModels(outcomes, timeouts, clock, spend)
+    monkeypatch.setattr(gemini_service.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(gemini_service, "_video_attempts",
+                        lambda: [(lambda: client, True, "m1"), (lambda: client, False, "m1"), (lambda: client, False, "m2")])
+    return timeouts
+
+
+def test_each_attempt_only_gets_the_time_left(monkeypatch):
+    monkeypatch.setenv("GEMINI_TIMEOUT_SECONDS", "120")
+    timeouts = timed_clients(monkeypatch, [server_error(), heard_parsed()], spend=53)
+    gemini_service.analyze_youtube(VID, "Portuguese")
+    assert timeouts == [100_000, 47_000]  # 100 s in all, 53 s already spent on the first attempt
+
+
+def test_no_attempt_starts_after_70_seconds(monkeypatch):
+    monkeypatch.setenv("GEMINI_TIMEOUT_SECONDS", "120")
+    timeouts = timed_clients(monkeypatch, [server_error(), server_error(), heard_parsed()], spend=45)
+    with pytest.raises(gemini_service.GeminiAPIFailure) as info:
+        gemini_service.analyze_youtube(VID, "Portuguese")
+    assert len(timeouts) == 2 and info.value.status_code == 503  # 90 s spent: no third attempt
+
+
+def test_attempt_that_runs_out_of_time_says_it_took_too_long(monkeypatch):
+    import httpx
+    timed_clients(monkeypatch, [httpx.ReadTimeout("timed out")])
+    with pytest.raises(gemini_service.GeminiAPIFailure) as info:
+        gemini_service.analyze_youtube(VID, "Portuguese")
+    assert info.value.status_code == 504 and "too long" in info.value.detail
