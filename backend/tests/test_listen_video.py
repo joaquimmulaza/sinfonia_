@@ -292,11 +292,17 @@ def test_youtube_refused_on_every_attempt_is_a_video_it_cannot_open(monkeypatch)
         gemini_service.analyze_youtube(VID, "Portuguese")
 
 
-def test_youtube_quota_stops_at_once(monkeypatch):
-    calls = fake_clients(monkeypatch, [client_error(429)])
+def test_youtube_quota_on_one_model_tries_the_next(monkeypatch):
+    calls = fake_clients(monkeypatch, [client_error(429), client_error(429), heard_parsed()])
+    result = gemini_service.analyze_youtube(VID, "Portuguese")
+    assert result.lyrics == LINES and [c[3] for c in calls] == ["m1", "m1", "m2"]
+
+
+def test_youtube_quota_on_every_model_says_so(monkeypatch):
+    fake_clients(monkeypatch, [client_error(429), client_error(429), client_error(429)])
     with pytest.raises(gemini_service.GeminiAPIFailure) as info:
         gemini_service.analyze_youtube(VID, "Portuguese")
-    assert info.value.status_code == 429 and len(calls) == 1
+    assert info.value.status_code == 503 and "quota" in info.value.detail
 
 
 def test_video_client_uses_v1beta(monkeypatch):

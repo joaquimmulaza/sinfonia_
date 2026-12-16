@@ -68,6 +68,8 @@ GEMINI_UNAVAILABLE_DETAIL = (
     "e se a faturação do projeto Google está ativa."
 )
 
+GEMINI_QUOTA_DETAIL = "Gemini quota reached for now. Please try again later."
+
 GEMINI_SUSPENDED_DETAIL = (
     "A conta Google associada à chave Gemini está suspensa. "
     "Reativa a faturação no Google Cloud ou cria uma chave num projeto novo."
@@ -83,9 +85,8 @@ def raise_gemini_api_failure(exc: BaseException) -> None:
         if exc.code == 403:
             raise GeminiAPIFailure(503, GEMINI_UNAVAILABLE_DETAIL) from exc
         if exc.code == 429:
-            raise GeminiAPIFailure(
-                429, "Limite de pedidos ao Gemini. Tenta outra vez daqui a pouco."
-            ) from exc
+            # The app's own Gemini quota, not the person's: 503, so the app doesn't say "your limit".
+            raise GeminiAPIFailure(503, GEMINI_QUOTA_DETAIL) from exc
     if isinstance(exc, RuntimeError) and "GEMINI_API_KEY" in str(exc):
         raise GeminiAPIFailure(
             503, "A análise por IA não está configurada no servidor (GEMINI_API_KEY)."
@@ -267,11 +268,17 @@ def _generate(client, contents, schema, max_output_tokens=None, media_resolution
         try:
             response = client.models.generate_content(model=name, contents=contents, config=config)
             break
-        except genai_errors.ServerError as exc:
-            if model:
+        except (genai_errors.ServerError, genai_errors.ClientError) as exc:
+            # Busy (503) or out of quota (429, counted per model): the next model may still answer.
+            passing = isinstance(exc, genai_errors.ServerError) or exc.code == 429
+            if model or not passing:
+                if isinstance(exc, genai_errors.ClientError):
+                    raise_gemini_api_failure(exc)
                 raise  # the video path tries the next model itself
             if number == len(models):
-                logger.warning("Gemini %s: every model was busy: %s", schema.__name__, _describe(exc))
+                logger.warning("Gemini %s: no model could answer: %s", schema.__name__, _describe(exc))
+                if isinstance(exc, genai_errors.ClientError):
+                    raise_gemini_api_failure(exc)
                 raise GeminiAPIFailure(503, GEMINI_BUSY_DETAIL) from exc
             logger.warning("Gemini %s on %s failed, trying %s: %s", schema.__name__, name, models[number], _describe(exc))
         except Exception as exc:
@@ -406,6 +413,7 @@ def analyze_youtube(video_id: str, target_language: str, title: str = "", artist
     started = time.monotonic()
     refused = tried = 0
     last = None
+    quota = False
     attempts = _video_attempts()
     for number, (make_client, lean, model) in enumerate(attempts, start=1):
         if number > 1 and time.monotonic() - started > VIDEO_ATTEMPT_BUDGET_SECONDS:
@@ -421,6 +429,14 @@ def analyze_youtube(video_id: str, target_language: str, title: str = "", artist
                 media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW if lean else None,
                 model=model,
             )
+        except GeminiAPIFailure as exc:
+            if exc.detail != GEMINI_QUOTA_DETAIL:
+                raise
+            # Out of quota on this model: the next model has its own.
+            logger.warning("YouTube attempt %s/%s (%s) over quota", number, len(attempts), model)
+            last = exc
+            quota = True
+            continue
         except genai_errors.ClientError as exc:
             if exc.code in (403, 429):
                 raise_gemini_api_failure(exc)
@@ -446,6 +462,8 @@ def analyze_youtube(video_id: str, target_language: str, title: str = "", artist
     if tried and refused == tried:
         # Every attempt was refused as a bad request: the video itself can't be opened.
         raise VideoUnavailableError() from last
+    if quota and isinstance(last, GeminiAPIFailure):
+        raise last
     raise GeminiAPIFailure(503, GEMINI_BUSY_DETAIL) from last
 
 

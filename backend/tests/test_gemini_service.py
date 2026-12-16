@@ -409,3 +409,24 @@ def test_text_call_says_busy_when_every_model_is(fake_client):
         svc.translate_lines([LyricLine(time="0:01", text="Hello")], "Hello", "Adele", "Portuguese")
     assert caught.value.status_code == 503
     assert "busy" in caught.value.detail
+
+
+def _quota():
+    from google.genai import errors as genai_errors
+    return genai_errors.ClientError(429, {"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED"}})
+
+
+def test_text_call_moves_to_the_next_model_when_out_of_quota(fake_client):
+    from app.models import LyricLine
+    ok = SimpleNamespace(parsed=svc.LyricsTranslation(translated_lines=["Olá"]), text="")
+    fake_client.models.generate_content.side_effect = [_quota(), ok]
+    result = svc.translate_lines([LyricLine(time="0:01", text="Hello")], "Hello", "Adele", "Portuguese")
+    assert [l.text for l in result] == ["Olá"]
+
+
+def test_text_call_out_of_quota_everywhere_is_not_the_persons_limit(fake_client):
+    from app.models import LyricLine
+    fake_client.models.generate_content.side_effect = [_quota(), _quota(), _quota()]
+    with pytest.raises(svc.GeminiAPIFailure) as caught:
+        svc.translate_lines([LyricLine(time="0:01", text="Hello")], "Hello", "Adele", "Portuguese")
+    assert caught.value.status_code == 503 and "quota" in caught.value.detail
