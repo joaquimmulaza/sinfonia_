@@ -229,10 +229,10 @@ def _with_audio(file_path: str, run):
         raise_gemini_api_failure(exc)
 
 
-def _generate(client, contents, schema, max_output_tokens=None, media_resolution=None):
+def _generate(client, contents, schema, max_output_tokens=None, media_resolution=None, model=None):
     try:
         response = client.models.generate_content(
-            model=get_model_id(),
+            model=model or get_model_id(),
             contents=contents,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
@@ -322,9 +322,29 @@ def get_video_client() -> genai.Client:
     )
 
 
+# On Dec 16 every video request to gemini-3.8-flash got "503: This model is currently experiencing
+# high demand" while text calls to it worked, so a busy model hands over to the next one.
+DEFAULT_VIDEO_MODELS = ("gemini-3.6-flash", "gemini-3.5-flash-lite")
+
+
+def video_models() -> list[str]:
+    """The main model first, then the fallbacks (GEMINI_VIDEO_MODELS, comma-separated, replaces them)."""
+    raw = os.getenv("GEMINI_VIDEO_MODELS", "")
+    fallbacks = [m.strip() for m in raw.split(",") if m.strip()] or list(DEFAULT_VIDEO_MODELS)
+    models = [get_model_id()]
+    for model in fallbacks:
+        if model not in models:
+            models.append(model)
+    return models
+
+
 def _video_attempts():
-    """(client, lean) pairs, in order: v1beta with few frames, v1beta plain, then the default API."""
-    return [(get_video_client, True), (get_video_client, False), (get_client, False)]
+    """(client factory, lean, model), in order: the main model with few frames, then plain, then each
+    fallback model plain. All on v1beta."""
+    main, *fallbacks = video_models()
+    attempts = [(get_video_client, True, main), (get_video_client, False, main)]
+    attempts += [(get_video_client, False, model) for model in fallbacks]
+    return attempts
 
 
 def _describe(exc: BaseException) -> str:
@@ -345,7 +365,7 @@ def analyze_youtube(video_id: str, target_language: str) -> AnalysisResponse:
     refused = tried = 0
     last = None
     attempts = _video_attempts()
-    for number, (make_client, lean) in enumerate(attempts, start=1):
+    for number, (make_client, lean, model) in enumerate(attempts, start=1):
         if number > 1 and time.monotonic() - started > VIDEO_ATTEMPT_BUDGET_SECONDS:
             break
         tried += 1
@@ -357,19 +377,20 @@ def analyze_youtube(video_id: str, target_language: str) -> AnalysisResponse:
             result = _generate(
                 client, [part, prompt], AudioAnalysis,
                 media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW if lean else None,
+                model=model,
             )
         except genai_errors.ClientError as exc:
             if exc.code in (403, 429):
                 raise_gemini_api_failure(exc)
-            logger.warning("YouTube attempt %s/%s refused: %s", number, len(attempts), _describe(exc))
+            logger.warning("YouTube attempt %s/%s (%s) refused: %s", number, len(attempts), model, _describe(exc))
             refused += 1
             last = exc
             continue
         except genai_errors.ServerError as exc:
-            logger.warning("YouTube attempt %s/%s failed: %s", number, len(attempts), _describe(exc))
+            logger.warning("YouTube attempt %s/%s (%s) failed: %s", number, len(attempts), model, _describe(exc))
             last = exc
             continue
-        logger.info("YouTube attempt %s/%s worked (%.1f s)", number, len(attempts), time.monotonic() - started)
+        logger.info("YouTube attempt %s/%s (%s) worked (%.1f s)", number, len(attempts), model, time.monotonic() - started)
         return AnalysisResponse(
             lyrics=result.lyrics,
             translation=result.translation,

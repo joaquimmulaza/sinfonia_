@@ -228,7 +228,7 @@ class FakeModels:
         self.outcomes, self.calls, self.name = outcomes, calls, name
 
     def generate_content(self, model, contents, config):
-        self.calls.append((self.name, contents[0].video_metadata is not None, config.media_resolution))
+        self.calls.append((self.name, contents[0].video_metadata is not None, config.media_resolution, model))
         outcome = self.outcomes.pop(0)
         if isinstance(outcome, Exception):
             raise outcome
@@ -267,7 +267,7 @@ def fake_clients(monkeypatch, outcomes):
     monkeypatch.setattr(gemini_service, "get_video_client", lambda: beta)
     monkeypatch.setattr(gemini_service, "get_client", lambda: default)
     monkeypatch.setattr(gemini_service, "_video_attempts",
-                        lambda: [(lambda: beta, True), (lambda: beta, False), (lambda: default, False)])
+                        lambda: [(lambda: beta, True, "m1"), (lambda: beta, False, "m1"), (lambda: default, False, "m2")])
     return calls
 
 
@@ -310,3 +310,23 @@ def test_video_client_uses_v1beta(monkeypatch):
 def test_invisible_marks_in_titles_are_dropped():
     title = "ZeneG Zboy999_Real Shit_(‎⁨Prod_EdyFxckinGaia666⁩)"
     assert links.clean_title(title) == "ZeneG Zboy999 Real Shit"
+
+
+def test_busy_main_model_hands_over_to_the_fallback(monkeypatch):
+    calls = fake_clients(monkeypatch, [server_error(), server_error(), heard_parsed()])
+    result = gemini_service.analyze_youtube(VID, "Portuguese")
+    assert result.lyrics == LINES
+    assert [c[3] for c in calls] == ["m1", "m1", "m2"]
+
+
+def test_video_attempts_order(monkeypatch):
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    monkeypatch.delenv("GEMINI_VIDEO_MODELS", raising=False)
+    attempts = gemini_service._video_attempts()
+    assert [(lean, model) for _, lean, model in attempts] == [
+        (True, "gemini-3.8-flash"), (False, "gemini-3.8-flash"),
+        (False, "gemini-3.6-flash"), (False, "gemini-3.5-flash-lite"),
+    ]
+    assert all(factory is gemini_service.get_video_client for factory, _, _ in attempts)
+    monkeypatch.setenv("GEMINI_VIDEO_MODELS", "gemini-x, gemini-3.8-flash")
+    assert gemini_service.video_models() == ["gemini-3.8-flash", "gemini-x"]
