@@ -101,6 +101,7 @@ Abra o navegador no endereço exibido (geralmente `http://localhost:5173`) e apr
 |---|---|---|---|
 | `GEMINI_API_KEY` | `.env` na raiz / ambiente do backend | Chave da Gemini API | — (obrigatória) |
 | `GEMINI_MODEL` | ambiente do backend | Modelo do Gemini | `gemini-3.8-flash` |
+| `GEMINI_VIDEO_MODELS` | ambiente do backend | Modelos de reserva para ouvir vídeos, separados por vírgulas, usados quando o principal está ocupado | `gemini-3.6-flash,gemini-3.5-flash-lite` |
 | `GEMINI_TIMEOUT_SECONDS` | ambiente do backend | Tempo máximo de cada chamada ao Gemini | `120` |
 | `GEMINI_THINKING_LEVEL` | ambiente do backend | Quanto o Gemini pensa (`low`, `medium`, `high`) | `low` |
 | `YOUTUBE_API_KEY` | ambiente do backend | Chave da YouTube Data API v3, para tocar a música dentro da app (sem ela, só a letra) | — (opcional) |
