@@ -42,6 +42,13 @@ const LISTEN_ERROR_TEXT = [
     [/video not found/i, 'Não encontrámos este vídeo no YouTube.'],
     [/could not listen/i, `${LISTEN_RULE} O YouTube não nos deixou abrir este vídeo.`],
 ]
+// Failures that may go away on their own: the error screen offers «Tentar outra vez» first.
+const BUSY_TEXT = 'O Gemini está com muitos pedidos neste momento. Costuma passar em poucos minutos.'
+const RETRY_ERRORS = [
+    [/busy right now/i, BUSY_TEXT],
+    [/took too long/i, 'O Gemini demorou demasiado a ouvir o vídeo.'],
+    [/failed to (analyze|fetch)|network|load failed/i, 'A ligação falhou a meio.'],
+]
 
 const stripExtension = (name = '') => name.replace(/\.[^/.]+$/, '')
 
@@ -186,9 +193,14 @@ function App() {
         } catch (err) {
             if (pick !== pickRef.current) return
             console.error(err)
-            const match = LISTEN_ERROR_TEXT.find(([pattern]) => pattern.test(err?.message || ''))
+            const message = err?.message || ''
+            const match = LISTEN_ERROR_TEXT.find(([pattern]) => pattern.test(message))
+            const passing = !match && RETRY_ERRORS.find(([pattern]) => pattern.test(message))
             setListening(null)
-            setListenError(match ? match[1] : toPortuguese(err?.message) || 'Tenta outra vez daqui a pouco.')
+            setListenError({
+                text: match ? match[1] : passing ? passing[1] : toPortuguese(message) || 'Tenta outra vez daqui a pouco.',
+                retry: passing ? () => listenToVideo({ videoId, language, video, fromMatches }) : null,
+            })
             setView('listen-failed')
         }
     }
@@ -233,6 +245,11 @@ function App() {
                 const next = part === 'translation'
                     ? { ...prev, translation: result.translation }
                     : { ...prev, meaning: result.meaning, expressions: result.expressions || [] }
+                // Either answer can say the song is already in the chosen language: then there is no translation.
+                if (result.same_language) {
+                    next.same_language = true
+                    next.translation = (next.lyrics || []).map((line) => ({ time: line.time, text: '' }))
+                }
                 next.pending = { ...prev.pending, [part]: false }
                 if (!next.pending.translation && !next.pending.meaning && !next.errors?.translation && !next.errors?.meaning) {
                     const { pending, errors, retry, challenge, ...complete } = next
@@ -433,7 +450,7 @@ function App() {
 
                 {view === 'listen-failed' && (
                     <div className="flex flex-1 flex-col pt-2">
-                        <ListenFailed message={listenError} onBack={handleReset} onUpload={handleUploadInstead} onSearchByName={handleSearchByName} />
+                        <ListenFailed message={listenError?.text} onRetry={listenError?.retry} onBack={handleReset} onUpload={handleUploadInstead} onSearchByName={handleSearchByName} />
                     </div>
                 )}
 

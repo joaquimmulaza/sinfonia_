@@ -265,6 +265,24 @@ def test_meaning_endpoint():
     assert body["expressions"][0]["phrase"] == "real life"
 
 
+def test_translation_endpoint_marks_a_song_already_in_the_language():
+    with patch.object(lrclib, "get_track", AsyncMock(return_value=TRACK)):
+        lines = client.get("/api/lyrics/42").json()["lyrics"]
+        copied = [LyricLine(time=l["time"], text=l["text"]) for l in lines]
+        with patch("app.main.translate_lines", return_value=copied):
+            body = client.get("/api/lyrics/42/translation", params={"lang": "English"}).json()
+    assert body["same_language"] is True
+    assert all(line["text"] == "" for line in body["translation"])
+
+
+def test_meaning_endpoint_marks_a_song_already_in_the_language():
+    meaning = MEANING.model_copy(update={"song_language": "English"})
+    with patch.object(lrclib, "get_track", AsyncMock(return_value=TRACK)), \
+         patch("app.main.explain_meaning", return_value=(meaning, [])):
+        assert client.get("/api/lyrics/42/meaning", params={"lang": "English"}).json()["same_language"] is True
+        assert client.get("/api/lyrics/42/meaning", params={"lang": "Portuguese"}).json()["same_language"] is False
+
+
 def test_split_endpoints_reject_language_before_gemini():
     with patch.object(lrclib, "get_track", AsyncMock(return_value=TRACK)), \
          patch("app.main.translate_lines") as translate:

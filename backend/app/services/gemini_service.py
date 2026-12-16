@@ -143,7 +143,9 @@ def get_client() -> genai.Client:
 MAX_EXPRESSIONS = 12
 
 EXPRESSIONS_INSTRUCTION = """
-        Also list up to 12 idioms, slang terms or cultural references a learner would not understand word for word.
+        Also list up to 12 idioms, slang terms (including regional slang, such as Angolan or Brazilian calão), words
+        borrowed from another language, or cultural references that a listener would not understand word for word,
+        even one who speaks {language} but comes from another country or generation.
         For each, give the number of the lyric line (1 = first line), the phrase copied exactly as it appears in that line,
         and a short plain explanation in {language} of what it means in this song. Leave the list empty if there are none.
 """
@@ -176,8 +178,29 @@ TRANSLATION_STYLE = (
     "Render slang, AAVE and hip-hop terms, idioms, regional expressions and wordplay by their meaning, "
     "in natural, everyday {language} that a native speaker would actually say; when a pun or double meaning "
     "cannot survive, keep the sense and the attitude. Stay faithful: add no ideas the line does not carry, "
-    "keep names, brands and places as they are, and keep one translated line for each original line."
+    "keep names, brands and places as they are, and keep one translated line for each original line. "
+    "A line that is already in {language} is copied unchanged."
 )
+
+SAME_LANGUAGE_SHARE = 0.8
+
+
+def is_language(song_language: str, target_language: str) -> bool:
+    """True when the language Gemini named for the song is the target ("Portuguese (Angola)" counts)."""
+    return bool(song_language) and target_language.lower() in song_language.lower()
+
+
+def copied_unchanged(lines: List[LyricLine], translation: List[LyricLine]) -> bool:
+    """True when most lines came back exactly as they were: the song was already in the target language."""
+    pairs = [(a.text.strip(), b.text.strip()) for a, b in zip(lines, translation) if a.text.strip()]
+    if not pairs:
+        return False
+    same = sum(1 for a, b in pairs if a == b)
+    return same / len(pairs) >= SAME_LANGUAGE_SHARE
+
+
+def blank_translation(lines: List[LyricLine]) -> List[LyricLine]:
+    return [LyricLine(time=line.time, text="") for line in lines]
 
 
 def build_prompt(target_language: str) -> str:
@@ -190,7 +213,7 @@ def build_prompt(target_language: str) -> str:
         2. **Transcribe**: Extract the exact original lyrics of the song synchronized with the audio timeline.
            CRITICAL: For every line, provide the overall line `time` AND a detailed list of `words` with exact `start_time` and `end_time` for word-level karaoke synchronization (e.g. "0:15.2" to "0:15.8").
         3. **Translate**: Translate the lyrics into {target_language}. {TRANSLATION_STYLE.format(language=target_language)} Also provide the translated line string `text` and the start `time`. (Word-level timestamps for translations are optional but great if possible).
-        4. **Analyze**: detailed meaning, metaphors, and the emotional connection between the music and the lyrics.
+        4. **Analyze**: detailed meaning, metaphors, and the emotional connection between the music and the lyrics. Write the mood, summary, context and metaphors in {target_language}, and name the language most of the lyrics are sung in.
         5. **Expressions**: {EXPRESSIONS_INSTRUCTION.format(language=target_language).strip()}
 
         Provide the output strictly as a JSON object matching the requested schema. Pay meticulous attention to timestamps.
@@ -292,12 +315,22 @@ def youtube_part(video_id: str) -> types.Part:
     )
 
 
-def build_video_prompt(target_language: str) -> str:
-    return build_prompt(target_language).replace(
+def build_video_prompt(target_language: str, title: str = "", artist: str = "") -> str:
+    prompt = build_prompt(target_language).replace(
         "Please listen to the attached audio file carefully.",
         "Please listen carefully to the sound of the attached YouTube video; the pictures do not matter. "
         "If nobody sings in it, return empty lyrics and translation lists instead of guessing.",
     )
+    if title:
+        prompt += f"""
+        The video's title and channel are below. When you name the song in the meaning, call it by this title
+        and do not invent another name. {SONG_DATA_RULE}
+        <<<VIDEO
+        Title: {title}
+        Channel: {artist}
+        VIDEO>>>
+        """
+    return prompt
 
 
 # Gemini's YouTube input is a preview feature, and Google documents it on the v1beta API; the SDK's
@@ -305,7 +338,7 @@ def build_video_prompt(target_language: str) -> str:
 VIDEO_API_VERSION = "v1beta"
 # Each attempt must leave room for the next inside the function's 120 s.
 VIDEO_ATTEMPT_BUDGET_SECONDS = 70
-GEMINI_BUSY_DETAIL = "O Gemini não conseguiu ouvir o vídeo agora. Tenta outra vez daqui a pouco."
+GEMINI_BUSY_DETAIL = "Gemini is busy right now. Please try again in a few minutes."
 
 
 @lru_cache(maxsize=1)
@@ -352,7 +385,7 @@ def _describe(exc: BaseException) -> str:
     return f"{type(exc).__name__} {getattr(exc, 'code', '')} {getattr(exc, 'status', '')}: {message[:300]}"
 
 
-def analyze_youtube(video_id: str, target_language: str) -> AnalysisResponse:
+def analyze_youtube(video_id: str, target_language: str, title: str = "", artist: str = "") -> AnalysisResponse:
     """Blocking: Gemini listens to a public YouTube video and transcribes, translates and explains the song.
 
     Tries the documented v1beta API first, with few frames and low resolution, then without them, then
@@ -360,7 +393,7 @@ def analyze_youtube(video_id: str, target_language: str) -> AnalysisResponse:
     a 400/404 on every attempt means the video can't be opened.
     """
     language = normalize_language(target_language)
-    prompt = build_video_prompt(language)
+    prompt = build_video_prompt(language, title, artist)
     started = time.monotonic()
     refused = tried = 0
     last = None
@@ -391,9 +424,11 @@ def analyze_youtube(video_id: str, target_language: str) -> AnalysisResponse:
             last = exc
             continue
         logger.info("YouTube attempt %s/%s (%s) worked (%.1f s)", number, len(attempts), model, time.monotonic() - started)
+        same = is_language(result.meaning.song_language, language) or copied_unchanged(result.lyrics, result.translation)
         return AnalysisResponse(
             lyrics=result.lyrics,
-            translation=result.translation,
+            translation=blank_translation(result.lyrics) if same else result.translation,
+            same_language=same,
             meaning=result.meaning,
             expressions=place_expressions(result.expressions, result.lyrics),
             source="gemini_video",
@@ -531,9 +566,11 @@ def explain_lyrics(
         meaning_job = pool.submit(explain_meaning, lines, title, artist, language)
         translation = translation_job.result()
         meaning, expressions = meaning_job.result()
+    same = is_language(meaning.song_language, language) or copied_unchanged(lines, translation)
     return AnalysisResponse(
         lyrics=lines,
-        translation=translation,
+        translation=blank_translation(lines) if same else translation,
+        same_language=same,
         meaning=meaning,
         expressions=expressions,
         source="lrclib",
