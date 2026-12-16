@@ -3,8 +3,9 @@ import Home from './components/home/Home'
 import SavedList from './components/home/SavedList'
 import Waiting from './components/Waiting'
 import Candidates from './components/Candidates'
+import ListenFailed from './components/ListenFailed'
 import InstallButton from './components/InstallButton'
-import { analyzeMusic, getLyrics, getMeaning, getTranslation, getVideo, identifySong, resolveLink, searchSongs, warmUp } from './services/api'
+import { analyzeMusic, analyzeVideo, getLyrics, getMeaning, getTranslation, getVideo, identifySong, resolveLink, searchSongs, warmUp } from './services/api'
 import { makeClip } from './lib/audioClip'
 import { saveAnalysis, listAnalyses, getAnalysis, removeAnalysis } from './lib/history'
 import { useOnlineStatus } from './lib/useOnlineStatus'
@@ -25,6 +26,19 @@ const MAX_FULL_UPLOAD_MB = Number(import.meta.env.VITE_MAX_UPLOAD_MB) || 4
 const FINDING_MESSAGES = ['A procurar a música', 'A procurar a letra']
 const IDENTIFY_MESSAGES = ['A preparar um excerto da música', 'A ouvir a música', 'A procurar a letra']
 const LYRICS_MESSAGES = ['A procurar a letra']
+const LISTEN_MESSAGES = ['A ouvir o vídeo e a escrever a letra', 'A traduzir a letra', 'À procura do sentido']
+const LISTEN_NOTE = 'Esta música não está na base de letras. Pode levar até um minuto.'
+const SPOTIFY_NOTE = 'Não está na base de letras, e o Spotify não deixa ouvir a música inteira. Encontrámos esta no YouTube:'
+
+// Why the app could not listen to a video, from the API's answer.
+const LISTEN_RULE = 'Só conseguimos ouvir vídeos públicos com até 10 minutos.'
+const LISTEN_ERROR_TEXT = [
+    [/private or unlisted/i, `${LISTEN_RULE} Este vídeo é privado ou não listado.`],
+    [/longer than 10 minutes/i, `${LISTEN_RULE} Este vídeo tem mais de 10 minutos.`],
+    [/no one sings/i, 'Não ouvimos ninguém a cantar neste vídeo.'],
+    [/video not found/i, 'Não encontrámos este vídeo no YouTube.'],
+    [/could not listen/i, `${LISTEN_RULE} O YouTube não nos deixou abrir este vídeo.`],
+]
 
 const stripExtension = (name = '') => name.replace(/\.[^/.]+$/, '')
 
@@ -48,7 +62,9 @@ const toPortuguese = (message) => {
 }
 
 function App() {
-    const [view, setView] = useState('input') // input, loading, candidates, results
+    const [view, setView] = useState('input') // input, loading, candidates, listen-failed, results
+    const [listening, setListening] = useState(null) // { note, video, onNotThis } while Gemini listens to a video
+    const [listenError, setListenError] = useState(null)
     const [loadingMessages, setLoadingMessages] = useState(FINDING_MESSAGES)
     const [request, setRequest] = useState(null) // what the user asked for, kept for the next step
     const [candidates, setCandidates] = useState(null)
@@ -114,6 +130,7 @@ function App() {
     const handleAnalyze = async (payload) => {
         preloadSongScreen()
         setError(null)
+        setListening(null)
         setRequest(payload)
         setView('loading')
         try {
@@ -124,6 +141,8 @@ function App() {
             } else if (payload.mode === 'link') {
                 setLoadingMessages(FINDING_MESSAGES)
                 found = await resolveLink(payload.url)
+                // Nothing in the lyrics database: there is nothing to choose, so listen right away.
+                if (!found.candidates?.length) return listenToLink(found, payload.language)
             } else {
                 setLoadingMessages(IDENTIFY_MESSAGES)
                 let clip
@@ -140,6 +159,59 @@ function App() {
         } catch (err) {
             fail(err, 'Não foi possível encontrar a música. Tenta outra vez.')
         }
+    }
+
+    // Gemini listens to a public YouTube video: the one pasted, or for a Spotify link the same song
+    // found on YouTube. What it writes down is kept on the server for the next person.
+    const listenToVideo = async ({ videoId, language, video = null }) => {
+        const pick = ++pickRef.current
+        setListening({
+            note: video ? SPOTIFY_NOTE : LISTEN_NOTE,
+            video,
+            onNotThis: video ? () => handleSearchByName() : null,
+        })
+        setLoadingMessages(video ? ['A ouvir a música no YouTube', ...LISTEN_MESSAGES.slice(1)] : LISTEN_MESSAGES)
+        setError(null)
+        setView('loading')
+        try {
+            const result = await analyzeVideo({ videoId, language })
+            if (pick !== pickRef.current) return
+            setListening(null)
+            showResults({ ...result, videoId }, { language, fallbackTitle: video?.title || 'Música do YouTube' })
+        } catch (err) {
+            if (pick !== pickRef.current) return
+            console.error(err)
+            const match = LISTEN_ERROR_TEXT.find(([pattern]) => pattern.test(err?.message || ''))
+            setListening(null)
+            setListenError(match ? match[1] : toPortuguese(err?.message) || 'Tenta outra vez daqui a pouco.')
+            setView('listen-failed')
+        }
+    }
+
+    const listenToLink = async (found, language) => {
+        if (found.video_id) return listenToVideo({ videoId: found.video_id, language })
+        // A Spotify link: find the same song on YouTube first (the artist's own channel first).
+        const pick = ++pickRef.current
+        setLoadingMessages(['A procurar a música no YouTube'])
+        setView('loading')
+        let video = null
+        try {
+            video = await getVideo(found.link_title, found.link_artist)
+        } catch (err) {
+            console.warn('No YouTube video for this Spotify link', err)
+        }
+        if (pick !== pickRef.current) return
+        if (!video?.video_id) {
+            // Nowhere to listen to it: say the lyrics were not found, as before.
+            setCandidates({ ...found, candidates: [] })
+            setView('candidates')
+            return
+        }
+        return listenToVideo({
+            videoId: video.video_id,
+            language,
+            video: { id: video.video_id, title: video.title || found.link_title, channel: video.channel || '' },
+        })
     }
 
     const loadPart = async (part, trackId, language, pick) => {
@@ -270,7 +342,17 @@ function App() {
     // From "Não reconhecemos esta música": back to the form, on the search tab.
     const handleSearchByName = () => {
         pickRef.current += 1
+        setListening(null)
         setRequest((prev) => ({ ...prev, mode: 'search' }))
+        setCandidates(null)
+        setError(null)
+        setView('input')
+    }
+
+    // From "Não conseguimos ouvir este vídeo": back to the form, on the file tab.
+    const handleUploadInstead = () => {
+        pickRef.current += 1
+        setRequest((prev) => ({ ...prev, mode: 'file' }))
         setCandidates(null)
         setError(null)
         setView('input')
@@ -278,6 +360,7 @@ function App() {
 
     const handleReset = () => {
         pickRef.current += 1
+        setListening(null)
         setView('input')
         setData(null)
         setCandidates(null)
@@ -337,7 +420,16 @@ function App() {
                     </div>
                 )}
 
-                {view === 'loading' && <Waiting messages={loadingMessages} onCancel={handleReset} />}
+                {view === 'loading' && (
+                    <Waiting messages={loadingMessages} onCancel={handleReset}
+                        note={listening?.note} video={listening?.video} onNotThis={listening?.onNotThis} />
+                )}
+
+                {view === 'listen-failed' && (
+                    <div className="flex flex-1 flex-col pt-2">
+                        <ListenFailed message={listenError} onBack={handleReset} onUpload={handleUploadInstead} onSearchByName={handleSearchByName} />
+                    </div>
+                )}
 
                 {view === 'candidates' && candidates && (
                     <div className="pt-2">
@@ -345,10 +437,16 @@ function App() {
                             result={candidates}
                             onPick={handlePick}
                             onBack={handleReset}
-                            onFallback={request?.mode === 'file' ? () => runFullAnalysis(request.file, request.language) : null}
+                            onFallback={request?.mode === 'file'
+                                ? () => runFullAnalysis(request.file, request.language)
+                                : request?.mode === 'link' && candidates.candidates?.length
+                                    ? () => listenToLink(candidates, request.language)
+                                    : null}
                             onSearchByName={handleSearchByName}
                             fromLink={request?.mode === 'link'}
-                            fallbackLabel={candidates.candidates?.length ? 'Não é nenhuma destas: ouvir a música toda' : 'Ouvir a música toda e escrever a letra'}
+                            fallbackLabel={request?.mode === 'link'
+                                ? 'Não é nenhuma destas: ouvir o vídeo'
+                                : candidates.candidates?.length ? 'Não é nenhuma destas: ouvir a música toda' : 'Ouvir a música toda e escrever a letra'}
                         />
                     </div>
                 )}

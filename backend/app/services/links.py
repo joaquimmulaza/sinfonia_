@@ -191,3 +191,12 @@ async def fetch_spotify_artist(link: ParsedLink) -> str:
         logger.warning("Spotify track page lookup failed: %s", exc)
         return ""
     return spotify_artist_from_page(page)
+
+
+def split_title(title: str, channel: str) -> tuple[str, str]:
+    """(song title, artist) from a YouTube video's title and channel, for a song Gemini listened to."""
+    cleaned = clean_title(title)
+    if " - " in cleaned:
+        artist, song = cleaned.split(" - ", 1)
+        return song.strip(), artist.strip()
+    return cleaned, clean_author(channel)

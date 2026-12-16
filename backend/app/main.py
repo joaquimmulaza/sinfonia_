@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import tempfile
 
@@ -20,13 +21,15 @@ from app.models import (
     TranslationResponse,
     VideoResponse,
 )
-from app.services import links, lrclib, youtube
+from app.services import links, lrclib, lyrics_store, youtube
 from app.services.verify import heard_words, lyrics_match
 from app.services.gemini_service import (
     SUPPORTED_LANGUAGES,
     GeminiAPIFailure,
     UnsupportedLanguageError,
+    VideoUnavailableError,
     analyze_audio,
+    analyze_youtube,
     explain_lyrics,
     explain_meaning,
     get_model_id,
@@ -130,11 +133,17 @@ async def search_or_502(query: str):
 
 @app.post("/api/analyze", response_model=AnalysisResponse)
 async def analyze_endpoint(
-    file: UploadFile = File(...),
     target_language: str = Form(...),
+    file: UploadFile | None = File(None),
+    video_id: str | None = Form(None),
 ):
-    """Fallback: Gemini listens to the whole song. Used when the lyrics are not in LRCLIB."""
+    """Fallback when the lyrics are not in LRCLIB: Gemini listens to the whole song, from an uploaded file
+    or from a public YouTube video (video_id). Both stay on this path so the firewall's rate limit covers them."""
     language = require_language(target_language)
+    if video_id is not None:
+        return await listen_to_video(video_id, language)
+    if file is None:
+        raise HTTPException(status_code=422, detail="Send a music file or a YouTube video.")
     if upload_size(file) > MAX_FILE_SIZE:
         raise HTTPException(status_code=413, detail="File too large. Maximum size is 20MB.")
     return await run_with_upload(
@@ -163,8 +172,10 @@ async def resolve_link_endpoint(body: LinkRequest):
         raise HTTPException(status_code=422, detail="Could not read the song from that link.")
     query = links.build_query(link, title, author)
     candidates = await search_or_502(query)
-    video_id = link.item_id if link.provider == "youtube" else None
-    return CandidatesResponse(query=query, candidates=candidates, video_id=video_id)
+    if link.provider == "youtube":
+        return CandidatesResponse(query=query, candidates=candidates, video_id=link.item_id)
+    # Spotify gives no audio: the app finds the same song on YouTube from these when it must listen.
+    return CandidatesResponse(query=query, candidates=candidates, link_title=links.clean_title(title), link_artist=author or None)
 
 
 async def search_with_text_or_502(query: str):
@@ -235,6 +246,8 @@ async def run_gemini(func, *args, failure_detail: str):
         return await run_in_threadpool(func, *args)
     except UnsupportedLanguageError:
         raise HTTPException(status_code=422, detail="Unsupported language.")
+    except VideoUnavailableError:
+        raise HTTPException(status_code=422, detail=VIDEO_UNREADABLE)
     except GeminiAPIFailure as exc:
         logger.warning("Gemini API unavailable: %s", exc.detail)
         raise HTTPException(status_code=exc.status_code, detail=exc.detail)
@@ -244,6 +257,48 @@ async def run_gemini(func, *args, failure_detail: str):
     except Exception:
         logger.exception(failure_detail)
         raise HTTPException(status_code=500, detail=failure_detail)
+
+
+_VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+MAX_VIDEO_SECONDS = 10 * 60
+VIDEO_UNREADABLE = "Could not listen to this video."
+
+
+async def listen_to_video(video_id: str, language: str) -> AnalysisResponse:
+    """Lyrics for a YouTube video that LRCLIB does not have.
+
+    Lyrics heard before come from the store and only get translated; otherwise Gemini listens to the
+    video, and what it wrote down is kept for the next person.
+    """
+    if not _VIDEO_ID.match(video_id):
+        raise HTTPException(status_code=422, detail="Paste a Spotify track link or a YouTube video link.")
+    try:
+        details = await youtube.video_details(video_id)
+    except youtube.VideoServiceError:
+        details = {}  # YouTube can't be asked: let Gemini try, it says so if it can't open the video.
+    if details is None:
+        raise HTTPException(status_code=404, detail="Video not found.")
+    if details and not details.get("public"):
+        raise HTTPException(status_code=422, detail="This video is private or unlisted.")
+    if (details.get("seconds") or 0) > MAX_VIDEO_SECONDS:
+        raise HTTPException(status_code=422, detail="This video is longer than 10 minutes.")
+    title, artist = links.split_title(details.get("title", ""), details.get("channel", ""))
+
+    stored = await lyrics_store.get(video_id)
+    if stored:
+        result = await run_gemini(
+            explain_lyrics, stored.lines, stored.title, stored.artist, language, stored.synced,
+            failure_detail="Failed to analyze the lyrics. Please try again.",
+        )
+        return result.model_copy(update={
+            "source": "gemini_video", "title": stored.title or title or None, "artist": stored.artist or artist or None,
+        })
+
+    result = await run_gemini(analyze_youtube, video_id, language, failure_detail="Failed to analyze audio. Please try again.")
+    if not result.lyrics:
+        raise HTTPException(status_code=422, detail="No one sings in this video.")
+    await lyrics_store.put(video_id, title, artist, result.lyrics, result.synced)
+    return result.model_copy(update={"title": title or None, "artist": artist or None})
 
 
 @app.get("/api/lyrics/{track_id}", response_model=LyricsResponse)
@@ -297,12 +352,13 @@ async def video_endpoint(
 ):
     """The song on YouTube to play in the app (its audio upload first), or null when none is found or no key is set."""
     try:
-        video_id = await youtube.find_video(title, artist, duration)
+        found = await youtube.find_video_item(title, artist, duration)
     except youtube.VideoServiceError:
         return VideoResponse(video_id=None)
-    if video_id:
-        response.headers["Cache-Control"] = ANALYSIS_CACHE_HEADER
-    return VideoResponse(video_id=video_id)
+    if not found:
+        return VideoResponse(video_id=None)
+    response.headers["Cache-Control"] = ANALYSIS_CACHE_HEADER
+    return VideoResponse(video_id=found["id"], title=found["title"], channel=found["channel"])
 
 
 @app.get("/")

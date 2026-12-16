@@ -15,6 +15,13 @@ import { useYouTube, YouTubeFrame, useFileAudio, PlayButton, SeekBar, NudgeButto
 
 export const DESKTOP_QUERY = '(min-width: 1024px)'
 const LAYOUT_KEY = 'sinfonia:layout'
+// Where the lyrics came from, under the song's name.
+const SOURCE_LINE = {
+    lrclib: 'Letra do LRCLIB, tradução e sentido por IA',
+    gemini_audio: 'Letra transcrita, tradução e sentido por IA',
+    gemini_video: 'Letra ouvida no vídeo, tradução e sentido por IA',
+}
+
 const TABS = [
     { id: 'lyrics', label: 'Letra' },
     { id: 'karaoke', label: 'Karaoke' },
@@ -261,7 +268,7 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
             <div className="min-w-0 flex-1">
                 <h1 className="truncate text-lg font-semibold leading-tight">{data.title}</h1>
                 <p className="truncate text-sm text-muted-foreground">
-                    {data.artist ? `${data.artist} · ` : ''}{data.source === 'lrclib' ? 'Letra do LRCLIB, tradução e sentido por IA' : 'Letra transcrita, tradução e sentido por IA'}
+                    {data.artist ? `${data.artist} · ` : ''}{SOURCE_LINE[data.source] || SOURCE_LINE.gemini_audio}
                 </p>
             </div>
         </div>

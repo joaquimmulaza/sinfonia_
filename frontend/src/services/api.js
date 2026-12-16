@@ -64,6 +64,15 @@ export const analyzeMusic = ({ file, language }) => {
     return request("/api/analyze", { method: "POST", body: formData });
 };
 
+// When the lyrics are not in the database: Gemini listens to a public YouTube video.
+// Same path as the file upload, so the firewall's limit covers it.
+export const analyzeVideo = ({ videoId, language }) => {
+    const formData = new FormData();
+    formData.append("video_id", videoId);
+    formData.append("target_language", languageName(language));
+    return request("/api/analyze", { method: "POST", body: formData });
+};
+
 export const searchSongs = (query) =>
     request(`/api/search?q=${encodeURIComponent(query.trim())}`);
 

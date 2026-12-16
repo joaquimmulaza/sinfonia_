@@ -87,7 +87,7 @@ class LyricsExplanation(BaseModel):
 
 # --- API responses and requests ---
 
-LyricsSource = Literal["lrclib", "gemini_audio"]
+LyricsSource = Literal["lrclib", "gemini_audio", "gemini_video"]
 
 
 class AnalysisResponse(BaseModel):
@@ -136,10 +136,16 @@ class CandidatesResponse(BaseModel):
     video_id: Optional[str] = None
     # Only for a sent clip: False when the song could not be recognised with certainty.
     recognized: Optional[bool] = None
+    # Only for a Spotify link: the track and artist, to find the same song on YouTube.
+    link_title: Optional[str] = None
+    link_artist: Optional[str] = None
 
 
 class VideoResponse(BaseModel):
     video_id: Optional[str] = None
+    # What the found video is called and whose channel it is on, so the app can show it before listening.
+    title: Optional[str] = None
+    channel: Optional[str] = None
 
 
 class LinkRequest(BaseModel):
