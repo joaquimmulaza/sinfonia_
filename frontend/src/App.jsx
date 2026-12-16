@@ -54,6 +54,7 @@ const stripExtension = (name = '') => name.replace(/\.[^/.]+$/, '')
 
 // The API answers in English; show the user the Portuguese version of the messages they can meet.
 const ERROR_TEXT = [
+    [/busy right now/i, BUSY_TEXT],
     [/lyrics service is not responding/i, 'O serviço de letras não está a responder. Tenta outra vez daqui a pouco.'],
     [/took too long/i, 'A análise demorou demasiado. Tenta outra vez.'],
     [/unsupported language/i, 'Esse idioma não está disponível.'],

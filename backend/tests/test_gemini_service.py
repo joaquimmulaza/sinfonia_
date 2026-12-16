@@ -381,3 +381,31 @@ def test_explain_lyrics_in_the_same_language_drops_the_translation(fake_client):
     result = svc.explain_lyrics(lines, "Hello", "Adele", "English", True)
     assert result.same_language is True
     assert [l.text for l in result.translation] == ["", ""]
+
+
+# --- A busy model hands over to the next one ---
+
+def _busy():
+    from google.genai import errors as genai_errors
+    return genai_errors.ServerError(503, {"error": {"code": 503, "message": "high demand", "status": "UNAVAILABLE"}})
+
+
+def test_text_call_moves_to_the_next_model_when_busy(fake_client, monkeypatch):
+    from app.models import LyricLine
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    monkeypatch.delenv("GEMINI_VIDEO_MODELS", raising=False)
+    ok = SimpleNamespace(parsed=svc.LyricsTranslation(translated_lines=["Olá"]), text="")
+    fake_client.models.generate_content.side_effect = [_busy(), ok]
+    result = svc.translate_lines([LyricLine(time="0:01", text="Hello")], "Hello", "Adele", "Portuguese")
+    assert [l.text for l in result] == ["Olá"]
+    models = [c.kwargs["model"] for c in fake_client.models.generate_content.call_args_list]
+    assert models == ["gemini-3.8-flash", "gemini-3.6-flash"]
+
+
+def test_text_call_says_busy_when_every_model_is(fake_client):
+    from app.models import LyricLine
+    fake_client.models.generate_content.side_effect = [_busy(), _busy(), _busy()]
+    with pytest.raises(svc.GeminiAPIFailure) as caught:
+        svc.translate_lines([LyricLine(time="0:01", text="Hello")], "Hello", "Adele", "Portuguese")
+    assert caught.value.status_code == 503
+    assert "busy" in caught.value.detail
