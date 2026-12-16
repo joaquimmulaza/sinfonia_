@@ -28,10 +28,10 @@ const IDENTIFY_MESSAGES = ['A preparar um excerto da música', 'A ouvir a músic
 const LYRICS_MESSAGES = ['A procurar a letra']
 // No "A traduzir" step: until Gemini answers, the app can't know whether the song needs translating.
 const LISTEN_MESSAGES = ['A ouvir o vídeo e a escrever a letra', 'À procura do sentido']
-const LISTEN_NOTE = 'Esta música não está na base de letras. Pode levar até um minuto.'
+const LISTEN_NOTE = 'Esta música não está na base de letras. Pode levar um ou dois minutos.'
 const SPOTIFY_NOTE = 'Não está na base de letras, e o Spotify não deixa ouvir a música inteira. Encontrámos esta no YouTube:'
 // After "Não é nenhuma destas": the database had songs, just not this one.
-const LISTEN_NOTE_MATCHES = 'Pode levar até um minuto.'
+const LISTEN_NOTE_MATCHES = 'Pode levar um ou dois minutos.'
 const SPOTIFY_NOTE_MATCHES = 'O Spotify não deixa ouvir a música inteira. Encontrámos esta no YouTube:'
 
 // Why the app could not listen to a video, from the API's answer.

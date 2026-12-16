@@ -356,12 +356,13 @@ def build_video_prompt(target_language: str, title: str = "", artist: str = "") 
 # Gemini's YouTube input is a preview feature, and Google documents it on the v1beta API; the SDK's
 # default is v1, where both live tests on Dec 16 got "503 Service Unavailable" while text calls worked.
 VIDEO_API_VERSION = "v1beta"
-# Each attempt must leave room for the next inside the function's 120 s.
-VIDEO_ATTEMPT_BUDGET_SECONDS = 70
-# All attempts together stop here, so the API still answers (with CORS headers) before Vercel cuts the
-# function at 120 s. On Dec 16 a third attempt started at 53 s ran on until Vercel killed it, and the
-# app could only say that the server was unreachable.
-VIDEO_TOTAL_SECONDS = 100
+# The function may run 300 s (vercel.json; the Hobby plan's most, with Fluid compute). On Dec 16 Gemini
+# needed 90 s to over 100 s for one 3-minute video, so one attempt gets up to 150 s, no new attempt starts
+# after 150 s, and all of them stop at 270 s: the API still answers (with CORS headers) before Vercel
+# cuts the function, which otherwise leaves the app saying that the server was unreachable.
+VIDEO_ATTEMPT_BUDGET_SECONDS = 150
+VIDEO_TOTAL_SECONDS = 270
+VIDEO_ATTEMPT_SECONDS = 150
 GEMINI_BUSY_DETAIL = "Gemini is busy right now. Please try again in a few minutes."
 GEMINI_SLOW_DETAIL = "The analysis took too long. Please try again."
 
@@ -439,7 +440,7 @@ def analyze_youtube(video_id: str, target_language: str, title: str = "", artist
                 client, [part, prompt], AudioAnalysis,
                 media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW if lean else None,
                 model=model,
-                timeout_seconds=min(get_timeout_seconds(), left),
+                timeout_seconds=min(VIDEO_ATTEMPT_SECONDS, left),
             )
         except httpx.TimeoutException as exc:
             # This attempt used up the time left: answer now rather than be cut off by Vercel.

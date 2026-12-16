@@ -384,7 +384,7 @@ def test_youtube_deadline_says_it_took_too_long(monkeypatch):
     assert info.value.status_code == 504 and "too long" in info.value.detail
 
 
-# --- The whole listen fits inside Vercel's 120 s (Dec 16: a third attempt ran on until Vercel cut it) ---
+# --- The whole listen fits inside Vercel's 300 s (Dec 16: a third attempt ran on until Vercel cut it) ---
 
 class TimedModels:
     def __init__(self, outcomes, timeouts, clock=None, spend=0):
@@ -411,18 +411,23 @@ def timed_clients(monkeypatch, outcomes, spend=0):
 
 
 def test_each_attempt_only_gets_the_time_left(monkeypatch):
-    monkeypatch.setenv("GEMINI_TIMEOUT_SECONDS", "120")
-    timeouts = timed_clients(monkeypatch, [server_error(), heard_parsed()], spend=53)
+    timeouts = timed_clients(monkeypatch, [server_error(), heard_parsed()], spend=140)
     gemini_service.analyze_youtube(VID, "Portuguese")
-    assert timeouts == [100_000, 47_000]  # 100 s in all, 53 s already spent on the first attempt
+    assert timeouts == [150_000, 130_000]  # 150 s at most each, 270 s in all: 140 s went on the first
 
 
-def test_no_attempt_starts_after_70_seconds(monkeypatch):
-    monkeypatch.setenv("GEMINI_TIMEOUT_SECONDS", "120")
-    timeouts = timed_clients(monkeypatch, [server_error(), server_error(), heard_parsed()], spend=45)
+def test_no_attempt_starts_after_150_seconds(monkeypatch):
+    timeouts = timed_clients(monkeypatch, [server_error(), server_error(), heard_parsed()], spend=80)
     with pytest.raises(gemini_service.GeminiAPIFailure) as info:
         gemini_service.analyze_youtube(VID, "Portuguese")
-    assert len(timeouts) == 2 and info.value.status_code == 503  # 90 s spent: no third attempt
+    assert len(timeouts) == 2 and info.value.status_code == 503  # 160 s spent: no third attempt
+
+
+def test_function_may_run_300_seconds():
+    import json, pathlib
+    config = json.loads((pathlib.Path(__file__).parents[1] / "vercel.json").read_text())
+    assert config["functions"]["app/main.py"]["maxDuration"] == 300
+    assert gemini_service.VIDEO_TOTAL_SECONDS < 300
 
 
 def test_attempt_that_runs_out_of_time_says_it_took_too_long(monkeypatch):
