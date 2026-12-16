@@ -6,6 +6,7 @@ rebuilt from a fixed host, so a crafted link can't make the server call anywhere
 import html
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass
 from urllib.parse import parse_qs, urlparse
 
@@ -108,8 +109,10 @@ def parse_link(url: str) -> ParsedLink:
 
 
 def clean_title(title: str) -> str:
+    # Invisible direction marks (U+200E, U+2068...) come with some titles and break the patterns below.
+    title = "".join(ch for ch in (title or "") if unicodedata.category(ch) != "Cf")
     # Uploads often use underscores for spaces ("Real_Shit_(Prod_X)").
-    title = (title or "").replace("_", " ")
+    title = title.replace("_", " ")
     title = _NOISE.sub("", title)
     title = _CREDIT.sub("", title)
     title = _INLINE_FEAT.sub(" ", title)

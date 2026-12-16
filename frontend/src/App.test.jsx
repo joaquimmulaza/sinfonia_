@@ -256,6 +256,8 @@ describe('App flows', () => {
 
         await user.click(await screen.findByRole('button', { name: /não é nenhuma destas: ouvir o vídeo/i }));
         expect(api.analyzeVideo).toHaveBeenCalledWith({ videoId: 'abcdefghijk', language: expect.anything() });
+        // The database had songs, so the waiting screen doesn't say this one is missing from it.
+        expect(screen.queryByText(/não está na base de letras/i)).not.toBeInTheDocument();
         expect(await screen.findByText(/letra ouvida no vídeo/i)).toBeInTheDocument();
     });
 
