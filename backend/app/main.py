@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import tempfile
+import time
 
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
@@ -34,8 +35,10 @@ from app.services.gemini_service import (
     blank_translation,
     copied_unchanged,
     is_language,
+    build_analysis_response,
     explain_lyrics,
     explain_meaning,
+    get_analysis_budget_seconds,
     get_model_id,
     identify_song,
     normalize_language,
@@ -169,8 +172,8 @@ async def analyze_endpoint(
 ):
     """Fallback when the lyrics are not in LRCLIB: Gemini listens to the whole song, from an uploaded file
     or from a public YouTube video (video_id). Both stay on this path so the firewall's rate limit covers them."""
-    await enforce_gemini_rate_limit(request)
     language = require_language(target_language)
+    await enforce_gemini_rate_limit(request)
     if video_id is not None:
         return await listen_to_video(video_id, language)
     if file is None:
@@ -278,9 +281,9 @@ async def load_lyrics(track_id: int) -> lyrics_resolver.ResolvedLyrics:
     return resolved
 
 
-async def run_gemini(func, *args, failure_detail: str):
+async def run_gemini(func, *args, failure_detail: str, **kwargs):
     try:
-        return await run_in_threadpool(func, *args)
+        return await run_in_threadpool(func, *args, **kwargs)
     except UnsupportedLanguageError:
         raise HTTPException(status_code=422, detail="Unsupported language.")
     except VideoUnavailableError:
@@ -440,8 +443,8 @@ async def lyrics_endpoint(track_id: int, response: Response):
 async def translation_endpoint(
     request: Request, track_id: int, response: Response, lang: str = Query(..., max_length=40)
 ):
-    await enforce_gemini_rate_limit(request)
     language = require_language(lang)
+    await enforce_gemini_rate_limit(request)
     resolved = await load_lyrics(track_id)
     lines, title, artist, track_key = resolved.lines, resolved.title, resolved.artist, resolved.track_key
     cached = await cache_coordinator.read_translation(track_key, language)
@@ -464,8 +467,8 @@ async def translation_endpoint(
 async def meaning_endpoint(
     request: Request, track_id: int, response: Response, lang: str = Query(..., max_length=40)
 ):
-    await enforce_gemini_rate_limit(request)
     language = require_language(lang)
+    await enforce_gemini_rate_limit(request)
     resolved = await load_lyrics(track_id)
     lines, title, artist, track_key = resolved.lines, resolved.title, resolved.artist, resolved.track_key
     cached = await cache_coordinator.read_meaning(track_key, language)
@@ -487,9 +490,9 @@ async def meaning_endpoint(
 
 @app.post("/api/lyrics/analyze", response_model=AnalysisResponse)
 async def analyze_lyrics_endpoint(request: Request, body: LyricsAnalysisRequest):
-    """Everything in one answer (older clients). The translation and meaning calls run side by side."""
-    await enforce_gemini_rate_limit(request)
+    """Everything in one answer (older clients). Meaning runs first; translation is skipped when redundant."""
     language = require_language(body.target_language)
+    await enforce_gemini_rate_limit(request)
     resolved = await load_lyrics(body.track_id)
     lines, synced, title, artist, track_key = (
         resolved.lines,
@@ -509,8 +512,71 @@ async def analyze_lyrics_endpoint(request: Request, body: LyricsAnalysisRequest)
                 "source": resolved.source,
             }
         )
-    result = await run_gemini(
-        explain_lyrics, lines, title, artist, language, synced, failure_detail="Failed to analyze the lyrics. Please try again."
+
+    deadline = time.monotonic() + get_analysis_budget_seconds()
+    cached_translation = await cache_coordinator.read_translation(track_key, language)
+    cached_meaning = await cache_coordinator.read_meaning(track_key, language)
+
+    if cached_meaning:
+        meaning = cached_meaning.meaning
+        expressions = cached_meaning.expressions
+    else:
+        meaning, expressions = await run_gemini(
+            explain_meaning,
+            lines,
+            title,
+            artist,
+            language,
+            failure_detail="Failed to analyze the lyrics. Please try again.",
+            deadline=deadline,
+        )
+        meaning_resp = MeaningResponse(
+            meaning=meaning,
+            expressions=expressions,
+            same_language=is_language(meaning.song_language, language),
+        )
+        await cache_coordinator.write_meaning(track_key, language, meaning_resp)
+        cached_meaning = meaning_resp
+
+    skip_translation = cached_meaning.same_language or is_language(meaning.song_language, language)
+
+    if cached_translation:
+        translation = cached_translation.translation
+        tr_same = cached_translation.same_language
+    elif skip_translation:
+        translation = blank_translation(lines)
+        tr_same = True
+        await cache_coordinator.write_translation(
+            track_key, language, TranslationResponse(translation=translation, same_language=True)
+        )
+    else:
+        translated = await run_gemini(
+            translate_lines,
+            lines,
+            title,
+            artist,
+            language,
+            failure_detail="Failed to translate the lyrics. Please try again.",
+            deadline=deadline,
+        )
+        if copied_unchanged(lines, translated):
+            tr_payload = TranslationResponse(translation=blank_translation(lines), same_language=True)
+        else:
+            tr_payload = TranslationResponse(translation=translated)
+        await cache_coordinator.write_translation(track_key, language, tr_payload)
+        translation = tr_payload.translation
+        tr_same = tr_payload.same_language
+
+    result = build_analysis_response(
+        lines=lines,
+        title=title,
+        artist=artist,
+        synced=synced,
+        language=language,
+        meaning=meaning,
+        expressions=expressions,
+        translation=translation,
+        same_language=tr_same or skip_translation,
     )
     await cache_coordinator.write_full_analysis(track_key, language, result)
     return result.model_copy(update={"source": resolved.source})

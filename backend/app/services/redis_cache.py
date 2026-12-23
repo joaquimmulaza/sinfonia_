@@ -98,6 +98,19 @@ async def set_json(key: str, value: Any, ttl_seconds: int) -> None:
     await _command("SET", key, payload, "EX", str(int(ttl_seconds)))
 
 
+async def set_string(key: str, value: str, ttl_seconds: int) -> None:
+    await _command("SET", key, value, "EX", str(int(ttl_seconds)))
+
+
+async def get_string(key: str) -> Optional[str]:
+    raw = await _command("GET", key)
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        return raw
+    return str(raw)
+
+
 async def set_negative(key: str) -> None:
     await set_json(f"{NEGATIVE_PREFIX}{key}", {"miss": True}, NEGATIVE_TTL_SECONDS)
 
@@ -131,6 +144,11 @@ async def check_rate_limit(client_ip: str) -> tuple[bool, int]:
 
 def lyrics_key(track_key: str) -> str:
     return f"sinfonia:lyrics:{track_key}"
+
+
+def lrclib_track_key(lrclib_id: int) -> str:
+    """Maps an LRCLIB track id to the canonical track_key used for lyrics L1."""
+    return f"sinfonia:lrclib:{int(lrclib_id)}"
 
 
 def analysis_translation_key(track_key: str, lang: str) -> str:
