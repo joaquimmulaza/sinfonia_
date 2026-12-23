@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
@@ -22,6 +23,8 @@ from app.models import (
     Meaning,
     SongIdentification,
     SongMeaning,
+    TranscribedLine,
+    VideoTranscription,
 )
 
 load_dotenv()
@@ -380,6 +383,93 @@ def youtube_part(video_id: str) -> types.Part:
     )
 
 
+def format_duration_timestamp(seconds: int) -> str:
+    """Format seconds as M:SS for prompts."""
+    if seconds <= 0:
+        return "0:00"
+    return f"{seconds // 60}:{seconds % 60:02d}"
+
+
+def parse_timestamp_seconds(time_str: str) -> int | None:
+    """Parse a lyric timestamp like '2:31' or '0:15.2' into whole seconds."""
+    raw = (time_str or "").strip()
+    if not raw:
+        return None
+    match = _TIMESTAMP_RE.match(raw)
+    if not match:
+        return None
+    minutes = int(match.group(1) or 0)
+    secs = int(match.group(2))
+    return minutes * 60 + secs
+
+
+def last_lyric_timestamp_seconds(lines: List[LyricLine]) -> int | None:
+    for line in reversed(lines):
+        parsed = parse_timestamp_seconds(line.time)
+        if parsed is not None:
+            return parsed
+    return None
+
+
+def is_transcription_partial(lines: List[LyricLine], duration_seconds: int | None) -> bool:
+    """True when a long track's transcription likely stopped early."""
+    if not lines:
+        return False
+    if duration_seconds is None or duration_seconds < 120:
+        return False
+    if len(lines) < 12:
+        return True
+    last_ts = last_lyric_timestamp_seconds(lines)
+    if last_ts is None:
+        return True
+    return last_ts < duration_seconds * 0.5
+
+
+def transcription_coverage_score(lines: List[LyricLine]) -> tuple[int, int]:
+    """More lines and later last timestamp = fuller transcription."""
+    return len(lines), last_lyric_timestamp_seconds(lines) or 0
+
+
+def transcribed_to_lyric_lines(lines: List[TranscribedLine]) -> List[LyricLine]:
+    return [LyricLine(time=line.time, text=line.text.strip()) for line in lines if line.text.strip()]
+
+
+def build_video_transcription_prompt(
+    title: str = "", artist: str = "", duration_seconds: int | None = None
+) -> str:
+    end_hint = ""
+    if duration_seconds and duration_seconds > 0:
+        end_hint = (
+            f" Transcribe from 0:00 through {format_duration_timestamp(duration_seconds)} "
+            f"({duration_seconds} seconds), the full length of the audio."
+        )
+    prompt = f"""
+        Listen carefully to the sound of the attached YouTube video. The pictures do not matter.
+        If nobody sings, return an empty lyrics list instead of guessing.
+
+        Transcribe EVERY sung lyric line in order.{end_hint}
+        Include all verses, pre-choruses, bridges, outros, and every repetition of the chorus.
+        Do not stop early, summarize, or skip sections.
+
+        For each line provide only:
+        - `time`: line-level start timestamp as M:SS or MM:SS (e.g. "0:15", "2:31")
+        - `text`: the exact words sung on that line
+
+        Do NOT provide per-word timestamps or a `words` array.
+        Name the language most lyrics are sung in as `song_language` (English name).
+        """
+    if title:
+        prompt += f"""
+        The video title and channel are below. Use them only as context; still transcribe what is sung.
+        {SONG_DATA_RULE}
+        <<<VIDEO
+        Title: {title}
+        Channel: {artist}
+        VIDEO>>>
+        """
+    return prompt
+
+
 def build_video_prompt(target_language: str, title: str = "", artist: str = "") -> str:
     prompt = build_prompt(target_language).replace(
         "Please listen to the attached audio file carefully.",
@@ -408,7 +498,10 @@ VIDEO_ATTEMPT_BUDGET_SECONDS = 70
 # app could only say that the server was unreachable.
 VIDEO_TOTAL_SECONDS = 100
 # Per model: leave room for fallbacks when the main model is overloaded (503).
-VIDEO_ATTEMPT_TIMEOUT_SECONDS = 38
+VIDEO_ATTEMPT_TIMEOUT_SECONDS = 50
+TRANSCRIBE_MAX_OUTPUT_TOKENS = 16384
+
+_TIMESTAMP_RE = re.compile(r"^(?:(\d+):)?(\d{1,2})(?:\.(\d+))?$")
 
 
 @lru_cache(maxsize=1)
@@ -442,11 +535,8 @@ def video_models() -> list[str]:
 
 
 def _video_attempts():
-    """(client factory, lean, model), in order: main model once (lean), then each fallback plain on v1beta."""
-    main, *fallbacks = video_models()
-    attempts = [(get_video_client, True, main)]
-    attempts += [(get_video_client, False, model) for model in fallbacks]
-    return attempts
+    """(client factory, model) in order: main model first, then each fallback on v1beta."""
+    return [(get_video_client, model) for model in video_models()]
 
 
 def _server_overloaded(exc: BaseException) -> bool:
@@ -468,25 +558,61 @@ def _describe(exc: BaseException) -> str:
     return f"{type(exc).__name__} {getattr(exc, 'code', '')} {getattr(exc, 'status', '')}: {message[:300]}"
 
 
-def analyze_youtube(video_id: str, target_language: str, title: str = "", artist: str = "") -> AnalysisResponse:
-    """Blocking: Gemini listens to a public YouTube video and transcribes, translates and explains the song.
+def _video_part(video_id: str, *, lean: bool) -> types.Part:
+    if lean:
+        return youtube_part(video_id)
+    return types.Part(
+        file_data=types.FileData(file_uri=f"https://www.youtube.com/watch?v={video_id}")
+    )
 
-    Tries the documented v1beta API first, with few frames and low resolution, then without them, then
-    the SDK's default API. A server error or an argument the API refuses moves on to the next attempt;
-    a 400/404 on every attempt means the video can't be opened.
+
+def _transcribe_video_once(
+    client,
+    video_id: str,
+    model: str,
+    prompt: str,
+    *,
+    lean: bool,
+    timeout_seconds: float,
+) -> VideoTranscription:
+    return _generate(
+        client,
+        [_video_part(video_id, lean=lean), prompt],
+        VideoTranscription,
+        max_output_tokens=TRANSCRIBE_MAX_OUTPUT_TOKENS,
+        media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW if lean else None,
+        model=model,
+        timeout_seconds=timeout_seconds,
+    )
+
+
+def analyze_youtube(
+    video_id: str,
+    target_language: str,
+    title: str = "",
+    artist: str = "",
+    duration_seconds: int | None = None,
+) -> AnalysisResponse:
+    """Blocking: transcribe a public YouTube video (line-level), then translate and explain via text.
+
+    Step 1 uses lean video settings on every model; step 2 reuses explain_lyrics. Partial transcriptions
+    may trigger the next model when one is still available.
     """
     language = normalize_language(target_language)
-    prompt = build_video_prompt(language, title, artist)
+    prompt = build_video_transcription_prompt(title, artist, duration_seconds)
     started = time.monotonic()
     refused = tried = 0
     last = None
     quota = False
     attempts = _video_attempts()
     attempt_index = 0
+    best_lines: List[LyricLine] | None = None
+    best_score: tuple[int, int] = (-1, -1)
+
     while attempt_index < len(attempts):
         attempt_index += 1
         number = attempt_index
-        make_client, lean, model = attempts[number - 1]
+        make_client, model = attempts[number - 1]
         elapsed = time.monotonic() - started
         left = VIDEO_TOTAL_SECONDS - elapsed
         if number > 1 and elapsed > VIDEO_ATTEMPT_BUDGET_SECONDS:
@@ -494,65 +620,130 @@ def analyze_youtube(video_id: str, target_language: str, title: str = "", artist
         if left <= 0:
             break
         tried += 1
-        part = youtube_part(video_id) if lean else types.Part(
-            file_data=types.FileData(file_uri=f"https://www.youtube.com/watch?v={video_id}")
-        )
-        try:
-            client = make_client()
-            result = _generate(
-                client, [part, prompt], AudioAnalysis,
-                media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW if lean else None,
-                model=model,
-                timeout_seconds=_per_video_attempt_timeout(left),
-            )
-        except httpx.TimeoutException as exc:
+        lean = True
+        result: VideoTranscription | None = None
+        while True:
+            try:
+                client = make_client()
+                result = _transcribe_video_once(
+                    client,
+                    video_id,
+                    model,
+                    prompt,
+                    lean=lean,
+                    timeout_seconds=_per_video_attempt_timeout(left),
+                )
+                break
+            except httpx.TimeoutException as exc:
+                logger.warning(
+                    "YouTube transcribe attempt %s/%s (%s lean=%s) timed out after %.1f s",
+                    number,
+                    len(attempts),
+                    model,
+                    lean,
+                    time.monotonic() - started,
+                )
+                last = exc
+                result = None
+                break
+            except GeminiAPIFailure as exc:
+                if exc.detail != GEMINI_QUOTA_DETAIL:
+                    raise
+                logger.warning("YouTube attempt %s/%s (%s) over quota", number, len(attempts), model)
+                last = exc
+                quota = True
+                result = None
+                break
+            except genai_errors.ClientError as exc:
+                if exc.code in (403, 429):
+                    raise_gemini_api_failure(exc)
+                if exc.code == 400 and lean:
+                    logger.warning(
+                        "YouTube attempt %s/%s (%s) refused lean video settings, retrying plain: %s",
+                        number,
+                        len(attempts),
+                        model,
+                        _describe(exc),
+                    )
+                    last = exc
+                    lean = False
+                    continue
+                logger.warning(
+                    "YouTube attempt %s/%s (%s) refused: %s", number, len(attempts), model, _describe(exc)
+                )
+                refused += 1
+                last = exc
+                result = None
+                break
+            except genai_errors.ServerError as exc:
+                logger.warning(
+                    "YouTube attempt %s/%s (%s) failed: %s", number, len(attempts), model, _describe(exc)
+                )
+                last = exc
+                result = None
+                break
+        if result is None:
+            if quota:
+                continue
+            if isinstance(last, httpx.TimeoutException) and attempt_index >= len(attempts):
+                raise GeminiAPIFailure(504, GEMINI_SLOW_DETAIL) from last
+            if isinstance(last, genai_errors.ServerError) and _server_overloaded(last):
+                continue
+            continue
+
+        lines = transcribed_to_lyric_lines(result.lyrics)
+        score = transcription_coverage_score(lines)
+        if score > best_score:
+            best_lines, best_score = lines, score
+
+        partial = is_transcription_partial(lines, duration_seconds)
+        if partial:
             logger.warning(
-                "YouTube attempt %s/%s (%s) timed out after %.1f s",
-                number, len(attempts), model, time.monotonic() - started,
+                "partial_gemini_video_transcription line_count=%s last_ts=%s duration=%s model=%s",
+                len(lines),
+                last_lyric_timestamp_seconds(lines),
+                duration_seconds,
+                model,
             )
-            last = exc
-            if attempt_index < len(attempts) and attempts[attempt_index][2] != model:
+            more_models = attempt_index < len(attempts)
+            if more_models and (elapsed < VIDEO_ATTEMPT_BUDGET_SECONDS) and (left > 0):
                 continue
-            raise GeminiAPIFailure(504, GEMINI_SLOW_DETAIL) from exc
-        except GeminiAPIFailure as exc:
-            if exc.detail != GEMINI_QUOTA_DETAIL:
-                raise
-            # Out of quota on this model: the next model has its own.
-            logger.warning("YouTube attempt %s/%s (%s) over quota", number, len(attempts), model)
-            last = exc
-            quota = True
-            continue
-        except genai_errors.ClientError as exc:
-            if exc.code in (403, 429):
-                raise_gemini_api_failure(exc)
-            logger.warning("YouTube attempt %s/%s (%s) refused: %s", number, len(attempts), model, _describe(exc))
-            refused += 1
-            last = exc
-            continue
-        except genai_errors.ServerError as exc:
-            logger.warning("YouTube attempt %s/%s (%s) failed: %s", number, len(attempts), model, _describe(exc))
-            last = exc
-            if _server_overloaded(exc) and attempt_index < len(attempts):
-                continue
-            continue
-        logger.info("YouTube attempt %s/%s (%s) worked (%.1f s)", number, len(attempts), model, time.monotonic() - started)
-        same = is_language(result.meaning.song_language, language) or copied_unchanged(result.lyrics, result.translation)
-        return AnalysisResponse(
-            lyrics=result.lyrics,
-            translation=blank_translation(result.lyrics) if same else result.translation,
-            same_language=same,
-            meaning=result.meaning,
-            expressions=place_expressions(result.expressions, result.lyrics),
-            source="gemini_video",
-            synced=True,
+
+        chosen = lines
+        if partial and best_lines and transcription_coverage_score(best_lines) > score:
+            chosen = best_lines
+        logger.info(
+            "YouTube transcribe attempt %s/%s (%s) worked (%.1f s, %s lines)",
+            number,
+            len(attempts),
+            model,
+            time.monotonic() - started,
+            len(chosen),
         )
+        explained = explain_lyrics(chosen, title, artist, language, synced=True)
+        return explained.model_copy(
+            update={
+                "source": "gemini_video",
+                "title": title or None,
+                "artist": artist or None,
+            }
+        )
+
+    if best_lines:
+        explained = explain_lyrics(best_lines, title, artist, language, synced=True)
+        return explained.model_copy(
+            update={
+                "source": "gemini_video",
+                "title": title or None,
+                "artist": artist or None,
+            }
+        )
+
     if tried and refused == tried:
-        # Every attempt was refused as a bad request: the video itself can't be opened.
         raise VideoUnavailableError() from last
     if quota and isinstance(last, GeminiAPIFailure):
         raise last
     if getattr(last, "code", None) == 504:
-        # Gemini gave up on its own deadline: the video took too long, it wasn't a busy model.
         raise GeminiAPIFailure(504, GEMINI_SLOW_DETAIL) from last
     raise GeminiAPIFailure(503, GEMINI_BUSY_DETAIL) from last
 
