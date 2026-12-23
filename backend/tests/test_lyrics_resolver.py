@@ -152,16 +152,27 @@ def test_syncedlyrics_skips_redundant_plain_only_pass(monkeypatch):
 
 
 def test_syncedlyrics_cache_uses_tmp_not_home(monkeypatch, tmp_path):
-    monkeypatch.setenv("SYNCEDLYRICS_CACHE_DIR", str(tmp_path / "cache"))
-    lyrics_resolver._configure_syncedlyrics_cache()
+    cache_root = tmp_path / "cache"
+    monkeypatch.setenv("SYNCEDLYRICS_CACHE_DIR", str(cache_root))
+    import syncedlyrics.providers.musixmatch as musixmatch_mod
     import syncedlyrics.utils as sl_utils
 
-    token_dir = sl_utils.get_cache_path("syncedlyrics", auto_create=True)
-    token_path = token_dir / "musixmatch_token.json"
-    token_path.parent.mkdir(parents=True, exist_ok=True)
-    token_path.write_text('{"token": "t", "expiration_time": 9999999999}', encoding="utf-8")
-    assert str(tmp_path) in str(token_path)
-    assert token_path.read_text(encoding="utf-8").startswith("{")
+    lyrics_resolver._configure_syncedlyrics_cache()
+    home_cache = sl_utils.Path.home() / ".cache" / "syncedlyrics"
+
+    for get_cache_path in (sl_utils.get_cache_path, musixmatch_mod.get_cache_path):
+        token_dir = get_cache_path("syncedlyrics", auto_create=True)
+        assert token_dir == cache_root / "syncedlyrics"
+        assert str(home_cache) not in str(token_dir)
+
+    assert musixmatch_mod.get_cache_path is sl_utils.get_cache_path
+
+    token_path = musixmatch_mod.get_cache_path("syncedlyrics", auto_create=True) / "musixmatch_token.json"
+    token_path.write_text('{"token": "cached-token", "expiration_time": 9999999999}', encoding="utf-8")
+
+    provider = musixmatch_mod.Musixmatch()
+    provider._get_token()
+    assert provider.token == "cached-token"
 
 
 @pytest.mark.asyncio
