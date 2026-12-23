@@ -12,7 +12,7 @@ Há três maneiras de escolher a música:
 
 Depois:
 
-- A letra, com tempos quando existem, vem do [LRCLIB](https://lrclib.net), uma base de letras aberta.
+- A letra, com tempos quando existem, vem de uma cascata de fornecedores: cache partilhado (Upstash + Supabase), depois [LRCLIB](https://lrclib.net), opcionalmente [Lyrica API](https://github.com/zhang-hai/lyrica) auto-hospedada e `syncedlyrics`, e só por último o Gemini ouve o áudio.
 - O Gemini recebe só o texto da letra e devolve a tradução linha a linha, o significado e as expressões e gírias explicadas.
 - Se a letra não existir no LRCLIB, o Gemini ouve a música inteira e transcreve-a (limite de 4 MB por omissão na Vercel).
 - Com um link sem letra no LRCLIB, o Gemini ouve o próprio vídeo do YouTube (só vídeos públicos, até 10 minutos). Num link do Spotify, a app procura a mesma música no YouTube primeiro. A letra ouvida fica guardada pelo id do vídeo (tabela `heard_lyrics` no Supabase, se `SUPABASE_URL` e `SUPABASE_SERVICE_KEY` estiverem definidos), e a próxima pessoa recebe-a sem o Gemini ouvir outra vez.
@@ -113,6 +113,11 @@ Abra o navegador no endereço exibido (geralmente `http://localhost:5173`) e apr
 | `UPSTASH_REDIS_REST_TOKEN` | ambiente do backend | Token do Upstash Redis | — (opcional) |
 | `GEMINI_RATE_LIMIT_MAX` | ambiente do backend | Máximo de pedidos Gemini por IP em cada janela (com Upstash) | `30` |
 | `GEMINI_RATE_LIMIT_WINDOW_SECONDS` | ambiente do backend | Duração da janela do limite por IP, em segundos | `60` |
+| `LYRICA_API_URL` | ambiente do backend | URL base de uma instância Lyrica (ex. no Render Free) | — (opcional) |
+| `LYRICA_TIMEOUT_SECONDS` | ambiente do backend | Tempo máximo por pedido ao Lyrica | `6` |
+| `SYNCEDLYRICS_ENABLED` | ambiente do backend | Usar o pacote `syncedlyrics` na cascata | `true` |
+| `SYNCEDLYRICS_TIMEOUT_SECONDS` | ambiente do backend | Tempo máximo por pesquisa syncedlyrics | `8` |
+| `SYNCEDLYRICS_PROVIDERS` | ambiente do backend | Fornecedores, separados por vírgula | `NetEase,Musixmatch,Megalobiz,Genius` |
 | `VITE_API_URL` | `frontend/.env` / ambiente do frontend | URL base do backend (sem `/api/...`) | `http://localhost:8000` |
 | `VITE_MAX_UPLOAD_MB` | `frontend/.env` / ambiente do frontend | Tamanho máximo do ficheiro enviado inteiro | `4` |
 
@@ -135,6 +140,12 @@ Limites a ter em conta:
 - Os endpoints que chamam o Gemini podem usar limite por IP via Upstash (`UPSTASH_REDIS_REST_*` e `GEMINI_RATE_LIMIT_*`). Sem Upstash, não há limite na API — convém também uma regra no Firewall da Vercel antes de divulgar o endereço.
 - Para guardar letras e traduções entre utilizadores, cria no Supabase as tabelas `heard_lyrics`, `lyrics_cache` e `analysis_cache` (ficheiros em `backend/sql/`) e define `SUPABASE_URL` + `SUPABASE_SERVICE_KEY`.
 - O LRCLIB é gratuito e não pede chave, mas as letras são enviadas pela comunidade; confirma os direitos antes de uso comercial.
+
+### Lyrica no Render (opcional)
+
+1. Cria um **Web Service** no [Render](https://render.com) a partir de uma imagem ou repositório do Lyrica (porta definida pela app; expõe `GET /lyrics/?artist=...&song=...`).
+2. Define `LYRICA_API_URL` no backend Vercel com o URL público (`https://….onrender.com`, sem barra final).
+3. No plano Free o serviço adormece após ~15 min sem tráfego: um cron externo (ex. [cron-job.org](https://cron-job.org)) ou um ping Vercel Cron a `/lyrics/?artist=test&song=test` a cada 10–14 min mantém-o acordado.
 
 ---
 

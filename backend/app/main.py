@@ -21,6 +21,7 @@ from app.models import (
     TranslationResponse,
     VideoResponse,
 )
+from app import lyrics_resolver
 from app.services import cache_coordinator, links, lrclib, lyrics_store, redis_cache, youtube
 from app.services.verify import heard_words, lyrics_match
 from app.services.gemini_service import (
@@ -254,47 +255,27 @@ async def identify_endpoint(request: Request, file: UploadFile = File(...)):
     )
 
 
-async def load_lyrics(track_id: int):
-    """LRCLIB or cache -> (lines, synced, title, artist, track_key), or an HTTP error the user can understand."""
+async def load_lyrics(track_id: int) -> lyrics_resolver.ResolvedLyrics:
+    """Cache and multi-provider cascade -> resolved lyrics, or an HTTP error the user can understand."""
     if track_id <= 0:
         raise HTTPException(status_code=422, detail="Song not found.")
     negative_key = f"lrclib:{track_id}"
     if await redis_cache.is_negative(negative_key):
         raise HTTPException(status_code=404, detail="Song not found.")
 
-    cached = await cache_coordinator.lyrics_lookup(lrclib_id=track_id)
-    if cached and cached.lines:
-        return cached.lines, cached.synced, cached.title, cached.artist, cached.track_key
-
     try:
-        track = await lrclib.get_track_cached(track_id)
+        resolved = await lyrics_resolver.resolve_for_lrclib_id(track_id)
     except lrclib.LyricsServiceError:
         raise HTTPException(status_code=502, detail="The lyrics service is not responding. Please try again.")
-    if track is None:
+    if resolved is None:
         await redis_cache.set_negative(negative_key)
         raise HTTPException(status_code=404, detail="Song not found.")
-    if track.get("instrumental"):
+    if resolved.instrumental:
         raise HTTPException(status_code=422, detail="This song is instrumental, so it has no lyrics.")
-    lines, synced = lrclib.lines_from_track(track)
-    if not lines:
+    if not resolved.lines:
         await redis_cache.set_negative(negative_key)
         raise HTTPException(status_code=404, detail="No lyrics found for this song.")
-    title = str(track.get("trackName") or track.get("name") or "")
-    artist = str(track.get("artistName") or "")
-    track_key = cache_coordinator.track_key_for(artist, title, track.get("duration"))
-    await cache_coordinator.store_lyrics_layers(
-        track_key=track_key,
-        title=title,
-        artist=artist,
-        lines=lines,
-        synced=synced,
-        source="lrclib",
-        lrclib_id=int(track.get("id") or track_id),
-        synced_lyrics=str(track.get("syncedLyrics") or ""),
-        plain_lyrics=str(track.get("plainLyrics") or ""),
-        duration=track.get("duration"),
-    )
-    return lines, synced, title, artist, track_key
+    return resolved
 
 
 async def run_gemini(func, *args, failure_detail: str):
@@ -347,6 +328,20 @@ async def listen_to_video(video_id: str, language: str) -> AnalysisResponse:
     stored_title = lyrics_hit.title if lyrics_hit else ""
     stored_artist = lyrics_hit.artist if lyrics_hit else ""
     stored_synced = lyrics_hit.synced if lyrics_hit else True
+
+    if not stored_lines:
+        provider_hit = await lyrics_resolver.resolve_for_metadata(
+            artist=artist,
+            title=title,
+            duration=duration,
+            video_id=video_id,
+            track_key=track_key,
+        )
+        if provider_hit and provider_hit.lines:
+            stored_lines = provider_hit.lines
+            stored_title = provider_hit.title
+            stored_artist = provider_hit.artist
+            stored_synced = provider_hit.synced
 
     if not stored_lines:
         stored_legacy = await lyrics_store.get(video_id)
@@ -428,9 +423,17 @@ async def lyrics_endpoint(track_id: int, response: Response):
     """Just the lyrics (about a second): the app shows them while translation and meaning load."""
     if track_id <= 0:
         raise HTTPException(status_code=422, detail="Song not found.")
-    lines, synced, title, artist, _track_key = await load_lyrics(track_id)
+    resolved = await load_lyrics(track_id)
     response.headers["Cache-Control"] = LYRICS_CACHE_HEADER
-    return LyricsResponse(track_id=track_id, title=title, artist=artist, synced=synced, lyrics=lines)
+    return LyricsResponse(
+        track_id=track_id,
+        title=resolved.title,
+        artist=resolved.artist,
+        synced=resolved.synced,
+        lyrics=resolved.lines,
+        source=resolved.source,
+        has_timestamps=resolved.has_timestamps,
+    )
 
 
 @app.get("/api/lyrics/{track_id}/translation", response_model=TranslationResponse)
@@ -439,7 +442,8 @@ async def translation_endpoint(
 ):
     await enforce_gemini_rate_limit(request)
     language = require_language(lang)
-    lines, _, title, artist, track_key = await load_lyrics(track_id)
+    resolved = await load_lyrics(track_id)
+    lines, title, artist, track_key = resolved.lines, resolved.title, resolved.artist, resolved.track_key
     cached = await cache_coordinator.read_translation(track_key, language)
     if cached:
         response.headers["Cache-Control"] = ANALYSIS_CACHE_HEADER
@@ -462,7 +466,8 @@ async def meaning_endpoint(
 ):
     await enforce_gemini_rate_limit(request)
     language = require_language(lang)
-    lines, _, title, artist, track_key = await load_lyrics(track_id)
+    resolved = await load_lyrics(track_id)
+    lines, title, artist, track_key = resolved.lines, resolved.title, resolved.artist, resolved.track_key
     cached = await cache_coordinator.read_meaning(track_key, language)
     if cached:
         response.headers["Cache-Control"] = ANALYSIS_CACHE_HEADER
@@ -485,17 +490,30 @@ async def analyze_lyrics_endpoint(request: Request, body: LyricsAnalysisRequest)
     """Everything in one answer (older clients). The translation and meaning calls run side by side."""
     await enforce_gemini_rate_limit(request)
     language = require_language(body.target_language)
-    lines, synced, title, artist, track_key = await load_lyrics(body.track_id)
+    resolved = await load_lyrics(body.track_id)
+    lines, synced, title, artist, track_key = (
+        resolved.lines,
+        resolved.synced,
+        resolved.title,
+        resolved.artist,
+        resolved.track_key,
+    )
     cached = await cache_coordinator.read_full_analysis(track_key, language)
     if cached:
         return cached.model_copy(
-            update={"lyrics": lines, "title": title, "artist": artist, "synced": synced, "source": "lrclib"}
+            update={
+                "lyrics": lines,
+                "title": title,
+                "artist": artist,
+                "synced": synced,
+                "source": resolved.source,
+            }
         )
     result = await run_gemini(
         explain_lyrics, lines, title, artist, language, synced, failure_detail="Failed to analyze the lyrics. Please try again."
     )
     await cache_coordinator.write_full_analysis(track_key, language, result)
-    return result
+    return result.model_copy(update={"source": resolved.source})
 
 
 @app.get("/api/video", response_model=VideoResponse)
@@ -530,5 +548,7 @@ def health():
         "youtube_key_configured": youtube.is_configured(),
         "redis_configured": redis_cache.configured(),
         "supabase_configured": bool(os.getenv("SUPABASE_URL") and os.getenv("SUPABASE_SERVICE_KEY")),
+        "lyrica_configured": lyrics_resolver.lyrica_configured(),
+        "syncedlyrics_available": lyrics_resolver.syncedlyrics_available(),
         "model": get_model_id(),
     }

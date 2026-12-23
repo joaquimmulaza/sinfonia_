@@ -1,0 +1,234 @@
+"""Unit tests for the multi-provider lyrics resolver (no real network)."""
+import asyncio
+from unittest.mock import AsyncMock, patch
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app import lyrics_resolver
+from app.main import app
+from app.models import LyricLine
+from app.services import lrclib
+from app.services.track_key import make_track_key
+
+client = TestClient(app)
+
+TRACK = {
+    "id": 42,
+    "trackName": "Bohemian Rhapsody",
+    "artistName": "Queen",
+    "duration": 354,
+    "syncedLyrics": "[00:05.00] Is this the real life?\n[00:09.00] Is this just fantasy?",
+}
+LRC_PLAIN = "Line one here\nLine two with enough text to pass validation checks"
+LYRICA_JSON = {"lyrics": "[00:01.00] Bohemian Rhapsody chorus line one\n[00:02.00] Second line of lyrics here"}
+SYNCED_TEXT = "[00:01.00] Bohemian Rhapsody opening\n[00:02.00] Another valid synced line"
+
+
+@pytest.fixture(autouse=True)
+def clear_memory_caches():
+    from app.services import cache_store
+
+    cache_store._MEMORY_LYRICS.clear()
+    cache_store._MEMORY_BY_LRCLIB.clear()
+    cache_store._MEMORY_BY_VIDEO.clear()
+    yield
+
+
+# --- parsing & validation ---
+
+
+def test_parse_lyrics_blob_synced_vs_plain():
+    lines, synced, s, p = lyrics_resolver.parse_lyrics_blob(SYNCED_TEXT)
+    assert synced is True
+    assert lines[0].time.startswith("0:")
+    assert s.strip()
+
+    lines2, synced2, _, plain = lyrics_resolver.parse_lyrics_blob(LRC_PLAIN)
+    assert synced2 is False
+    assert len(lines2) >= 2
+    assert plain
+
+
+def test_rejects_placeholder_and_short_lyrics():
+    assert lyrics_resolver.is_placeholder_text("lyrics not found")
+    assert lyrics_resolver.is_placeholder_text("x")
+    assert not lyrics_resolver.is_placeholder_text(LRC_PLAIN)
+
+
+def test_metadata_validation_rejects_wrong_song():
+    lines = lrclib.parse_plain("Completely unrelated lyrics " * 4)
+    assert not lyrics_resolver.validate_candidate(
+        lines,
+        expected_artist="Queen",
+        expected_title="Bohemian Rhapsody",
+        provider_artist="Adele",
+        provider_title="Hello",
+    )
+
+
+# --- Lyrica ---
+
+
+@pytest.mark.asyncio
+async def test_lyrica_success(monkeypatch):
+    monkeypatch.setenv("LYRICA_API_URL", "https://lyrica.test")
+
+    class FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {"lyrics": SYNCED_TEXT, "artist": "Queen", "title": "Bohemian Rhapsody"}
+
+    with patch("httpx.AsyncClient.get", AsyncMock(return_value=FakeResp())):
+        hit = await lyrics_resolver._try_lyrica("Queen", "Bohemian Rhapsody", 354)
+    assert hit is not None
+    assert hit.source == "lyrica"
+    assert hit.synced is True
+
+
+@pytest.mark.asyncio
+async def test_lyrica_skipped_without_url(monkeypatch):
+    monkeypatch.delenv("LYRICA_API_URL", raising=False)
+    assert await lyrics_resolver._try_lyrica("Queen", "Bohemian Rhapsody", 354) is None
+
+
+@pytest.mark.asyncio
+async def test_lyrica_timeout_is_ignored(monkeypatch):
+    monkeypatch.setenv("LYRICA_API_URL", "https://lyrica.test")
+
+    async def slow(*args, **kwargs):
+        raise httpx.ReadTimeout("slow")
+
+    with patch("httpx.AsyncClient.get", slow):
+        assert await lyrics_resolver._try_lyrica("Queen", "Bohemian Rhapsody", None) is None
+
+
+# --- syncedlyrics ---
+
+
+@pytest.mark.asyncio
+async def test_syncedlyrics_parses_lrc(monkeypatch):
+    monkeypatch.setenv("SYNCEDLYRICS_ENABLED", "true")
+
+    with patch.object(lyrics_resolver, "_syncedlyrics_search", return_value=SYNCED_TEXT):
+        hit = await lyrics_resolver._try_syncedlyrics("Queen", "Bohemian Rhapsody", 354)
+    assert hit is not None
+    assert hit.source == "syncedlyrics"
+    assert hit.has_timestamps is True
+
+
+@pytest.mark.asyncio
+async def test_syncedlyrics_plain_lyrics(monkeypatch):
+    monkeypatch.setenv("SYNCEDLYRICS_ENABLED", "true")
+    plain = "Bohemian Rhapsody plain opening line\nSecond line with enough lyrics text"
+
+    with patch.object(lyrics_resolver, "_syncedlyrics_search", return_value=plain):
+        hit = await lyrics_resolver._try_syncedlyrics("Queen", "Bohemian Rhapsody", None)
+    assert hit is not None
+    assert hit.synced is False
+
+
+@pytest.mark.asyncio
+async def test_syncedlyrics_timeout(monkeypatch):
+    monkeypatch.setenv("SYNCEDLYRICS_ENABLED", "true")
+    with patch("asyncio.wait_for", side_effect=asyncio.TimeoutError()):
+        assert await lyrics_resolver._try_syncedlyrics("Queen", "Bohemian Rhapsody", None) is None
+
+
+# --- cascade ---
+
+
+@pytest.mark.asyncio
+async def test_resolve_lrclib_id_uses_cache_first():
+    from app.services import cache_store
+
+    key = make_track_key("Queen", "Bohemian Rhapsody", 354)
+    lines = [LyricLine(time="0:05.00", text="Cached line with enough length")]
+    await cache_store.save_lyrics(
+        track_key=key,
+        title="Bohemian Rhapsody",
+        artist="Queen",
+        lines=lines,
+        synced=True,
+        source="lrclib",
+        lrclib_id=42,
+    )
+    with patch.object(lrclib, "get_track_cached", AsyncMock()) as get_track:
+        resolved = await lyrics_resolver.resolve_for_lrclib_id(42)
+    get_track.assert_not_awaited()
+    assert resolved is not None
+    assert resolved.lines[0].text.startswith("Cached")
+
+
+@pytest.mark.asyncio
+async def test_resolve_lrclib_id_falls_through_to_lyrica(monkeypatch):
+    monkeypatch.delenv("LYRICA_API_URL", raising=False)
+    empty_track = {**TRACK, "syncedLyrics": "", "plainLyrics": ""}
+    lyrica_hit = lyrics_resolver.ResolvedLyrics(
+        lines=lrclib.parse_synced(SYNCED_TEXT),
+        synced=True,
+        title="Bohemian Rhapsody",
+        artist="Queen",
+        source="lyrica",
+        track_key=make_track_key("Queen", "Bohemian Rhapsody", 354),
+    )
+    with patch.object(lrclib, "get_track_cached", AsyncMock(return_value=empty_track)), \
+         patch.object(lyrics_resolver, "_alternate_providers", AsyncMock(return_value=lyrica_hit)), \
+         patch.object(lyrics_resolver, "persist_resolved", AsyncMock()) as persist:
+        resolved = await lyrics_resolver.resolve_for_lrclib_id(42)
+    assert resolved.source == "lyrica"
+    persist.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_resolve_metadata_lrclib_search_then_syncedlyrics(monkeypatch):
+    monkeypatch.setenv("SYNCEDLYRICS_ENABLED", "true")
+    sync_hit = lyrics_resolver.ResolvedLyrics(
+        lines=lrclib.parse_synced(SYNCED_TEXT),
+        synced=True,
+        title="Bohemian Rhapsody",
+        artist="Queen",
+        source="syncedlyrics",
+        track_key=make_track_key("Queen", "Bohemian Rhapsody", 354),
+    )
+    with patch.object(lrclib, "search_with_text", AsyncMock(return_value=[])), \
+         patch.object(lyrics_resolver, "_alternate_providers", AsyncMock(return_value=sync_hit)), \
+         patch.object(lyrics_resolver, "persist_resolved", AsyncMock()):
+        resolved = await lyrics_resolver.resolve_for_metadata(artist="Queen", title="Bohemian Rhapsody", duration=354)
+    assert resolved is not None
+    assert resolved.source == "syncedlyrics"
+
+
+@pytest.mark.asyncio
+async def test_persist_resolved_writes_layers():
+    resolved = lyrics_resolver.ResolvedLyrics(
+        lines=[LyricLine(time="0:01.00", text="Hello world with enough text")],
+        synced=True,
+        title="T",
+        artist="A",
+        source="lyrica",
+        track_key=make_track_key("A", "T", None),
+    )
+    with patch("app.services.cache_coordinator.store_lyrics_layers", AsyncMock()) as store:
+        await lyrics_resolver.persist_resolved(resolved)
+    store.assert_awaited_once()
+    assert store.await_args.kwargs["source"] == "lyrica"
+
+
+# --- health ---
+
+
+def test_health_reports_lyrica_and_syncedlyrics(monkeypatch):
+    monkeypatch.setenv("LYRICA_API_URL", "https://lyrica.test")
+    monkeypatch.setenv("SYNCEDLYRICS_ENABLED", "true")
+    body = client.get("/api/health").json()
+    assert body["lyrica_configured"] is True
+    assert body["syncedlyrics_available"] is True
+
+
+def test_health_endpoint_route(monkeypatch):
+    monkeypatch.delenv("LYRICA_API_URL", raising=False)
+    body = client.get("/api/health").json()
+    assert body["lyrica_configured"] is False
