@@ -1,6 +1,6 @@
 import pytest
 
-from app.services import lrclib, youtube
+from app.services import cache_store, lrclib, youtube
 
 
 @pytest.fixture(autouse=True)
@@ -16,3 +16,16 @@ def clear_video_cache(monkeypatch):
     youtube._CACHE.clear()
     yield
     youtube._CACHE.clear()
+
+
+@pytest.fixture(autouse=True)
+def clear_persistent_cache_memory():
+    cache_store._MEMORY_LYRICS.clear()
+    cache_store._MEMORY_BY_LRCLIB.clear()
+    cache_store._MEMORY_BY_VIDEO.clear()
+    cache_store._MEMORY_ANALYSIS.clear()
+    yield
+    cache_store._MEMORY_LYRICS.clear()
+    cache_store._MEMORY_BY_LRCLIB.clear()
+    cache_store._MEMORY_BY_VIDEO.clear()
+    cache_store._MEMORY_ANALYSIS.clear()
