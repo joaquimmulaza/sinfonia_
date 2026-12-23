@@ -252,12 +252,16 @@ def _syncedlyrics_cache_dir() -> str:
 def _configure_syncedlyrics_cache() -> None:
     """Musixmatch caches tokens under ~/.cache; on Vercel $HOME is read-only — use /tmp."""
     try:
+        import pkgutil
+
+        import syncedlyrics.providers as sl_providers
         import syncedlyrics.utils as sl_utils
     except ImportError:
         return
     from pathlib import Path
 
     root = Path(_syncedlyrics_cache_dir())
+    root.mkdir(parents=True, exist_ok=True)
 
     def get_cache_path(lib_name: str = "syncedlyrics", auto_create: bool = True) -> Path:
         target = root / lib_name
@@ -266,6 +270,10 @@ def _configure_syncedlyrics_cache() -> None:
         return target
 
     sl_utils.get_cache_path = get_cache_path
+    for _, name, _ in pkgutil.iter_modules(sl_providers.__path__):
+        mod = __import__(f"syncedlyrics.providers.{name}", fromlist=["get_cache_path"])
+        if hasattr(mod, "get_cache_path"):
+            mod.get_cache_path = get_cache_path
 
 
 def _syncedlyrics_search(artist: str, title: str) -> Optional[str]:
