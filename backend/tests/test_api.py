@@ -235,6 +235,8 @@ def test_health_reports_configuration_without_the_key(monkeypatch):
         "youtube_key_configured": False,
         "redis_configured": False,
         "supabase_configured": False,
+        "lyrica_configured": False,
+        "syncedlyrics_available": True,
         "model": "gemini-test",
     }
     assert "secret-value" not in str(body)
