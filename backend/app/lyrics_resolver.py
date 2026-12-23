@@ -400,6 +400,7 @@ async def resolve_for_lrclib_id(track_id: int) -> Optional[ResolvedLyrics]:
     cached = await cache_coordinator.lyrics_lookup(lrclib_id=track_id)
     if cached and cached.lines:
         return _from_cached(cached)
+    logger.info("lyrics_cache outcome=miss lrclib_id=%s", track_id)
 
     try:
         track = await lrclib.get_track_cached(track_id)
@@ -429,6 +430,13 @@ async def resolve_for_lrclib_id(track_id: int) -> Optional[ResolvedLyrics]:
     resolved = _from_lrclib_track(track)
     if resolved:
         await persist_resolved(resolved)
+        logger.info(
+            "lyrics_resolve source=%s track_key=%s lrclib_id=%s has_timestamps=%s",
+            resolved.source,
+            resolved.track_key,
+            resolved.lrclib_id,
+            resolved.has_timestamps,
+        )
         return resolved
 
     artist = str(track.get("artistName") or "")
@@ -438,6 +446,13 @@ async def resolve_for_lrclib_id(track_id: int) -> Optional[ResolvedLyrics]:
     if alt:
         alt = replace(alt, lrclib_id=track_id, title=title or alt.title, artist=artist or alt.artist)
         await persist_resolved(alt)
+        logger.info(
+            "lyrics_resolve source=%s track_key=%s lrclib_id=%s has_timestamps=%s",
+            alt.source,
+            alt.track_key,
+            alt.lrclib_id,
+            alt.has_timestamps,
+        )
     return alt
 
 

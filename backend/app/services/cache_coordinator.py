@@ -1,11 +1,25 @@
 """Cache-aside helpers: L1 Redis, L2 Supabase, then origin."""
 from __future__ import annotations
 
+import logging
 from typing import List, Optional, Tuple
 
 from app.models import AnalysisResponse, ExpressionNote, LyricLine, Meaning, TranslationResponse, MeaningResponse
 from app.services import cache_store, redis_cache
 from app.services.track_key import make_track_key
+
+logger = logging.getLogger(__name__)
+
+
+def _log_lyrics_cache_hit(outcome: str, hit: cache_store.CachedLyrics) -> None:
+    logger.info(
+        "lyrics_cache outcome=%s track_key=%s lrclib_id=%s has_timestamps=%s source=%s",
+        outcome,
+        hit.track_key,
+        hit.lrclib_id,
+        hit.synced,
+        hit.source,
+    )
 
 
 async def backfill_lyrics_l1(cached: cache_store.CachedLyrics) -> None:
@@ -58,25 +72,30 @@ async def lyrics_lookup(
     if track_key:
         hit = await read_lyrics_l1(track_key)
         if hit:
+            _log_lyrics_cache_hit("l1_hit", hit)
             return hit
         hit = await cache_store.get_lyrics_by_track_key(track_key)
         if hit:
             await backfill_lyrics_l1(hit)
+            _log_lyrics_cache_hit("l2_hit", hit)
             return hit
     if lrclib_id is not None:
         mapped_key = await redis_cache.get_string(redis_cache.lrclib_track_key(lrclib_id))
         if mapped_key:
             hit = await read_lyrics_l1(mapped_key)
             if hit:
+                _log_lyrics_cache_hit("l1_hit", hit)
                 return hit
         hit = await cache_store.get_lyrics_by_lrclib_id(lrclib_id)
         if hit:
             await backfill_lyrics_l1(hit)
+            _log_lyrics_cache_hit("l2_hit", hit)
             return hit
     if video_id:
         hit = await cache_store.get_lyrics_by_video_id(video_id)
         if hit:
             await backfill_lyrics_l1(hit)
+            _log_lyrics_cache_hit("l2_hit", hit)
             return hit
     return None
 
@@ -95,7 +114,7 @@ async def store_lyrics_layers(
     plain_lyrics: str = "",
     duration: float | None = None,
 ) -> None:
-    await cache_store.save_lyrics(
+    stored = await cache_store.save_lyrics(
         track_key=track_key,
         title=title,
         artist=artist,
@@ -108,6 +127,8 @@ async def store_lyrics_layers(
         plain_lyrics=plain_lyrics,
         duration=duration,
     )
+    if not stored:
+        return
     await backfill_lyrics_l1(
         cache_store.CachedLyrics(
             track_key=track_key,

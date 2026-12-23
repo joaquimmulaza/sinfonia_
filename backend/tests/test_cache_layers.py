@@ -265,7 +265,18 @@ async def test_supabase_write_failure_does_not_break(monkeypatch):
     async def boom(*args, **kwargs):
         raise httpx.ConnectError("down")
 
+    async def empty_get(*args, **kwargs):
+        class Resp:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return []
+
+        return Resp()
+
     with patch.object(cache_store, "make_client") as mc:
+        mc.return_value.__aenter__.return_value.get = empty_get
         mc.return_value.__aenter__.return_value.post = boom
         await cache_store.save_lyrics(
             track_key=TRACK_KEY,
