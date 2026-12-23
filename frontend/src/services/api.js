@@ -7,6 +7,9 @@ const languageName = (language) => (language && language.name) || language;
 
 export const LIMIT_MESSAGE = "Chegaste ao limite de músicas desta hora. Tenta outra vez daqui a pouco.";
 
+const LIMITED_NETWORK_MESSAGE =
+    "Não foi possível completar o pedido: a ligação falhou ou demorou demasiado. Tenta outra vez dentro de momentos.";
+
 // The calls that spend the Gemini and YouTube quota; the Vercel firewall limits them per person.
 const LIMITED_PATH = /^\/api\/(analyze|identify|video|lyrics\/analyze|lyrics\/[^/]+\/(translation|meaning))(\?|$)/;
 
@@ -20,9 +23,7 @@ async function request(path, options = {}) {
             throw new Error("Estás offline. Liga-te à internet para analisar uma música nova.");
         }
         // The firewall's 429 carries no CORS headers, so the browser reports it as a failed request.
-        throw new Error(LIMITED_PATH.test(path)
-            ? "Não foi possível contactar o servidor. Se analisaste muitas músicas na última hora, chegaste ao limite: tenta outra vez daqui a pouco."
-            : "Não foi possível contactar o servidor. Tenta outra vez.");
+        throw new Error(LIMITED_PATH.test(path) ? LIMITED_NETWORK_MESSAGE : "Não foi possível contactar o servidor. Tenta outra vez.");
     }
     if (response.status === 429) {
         const error = new Error(LIMIT_MESSAGE);

@@ -407,6 +407,8 @@ VIDEO_ATTEMPT_BUDGET_SECONDS = 70
 # function at 120 s. On Dec 16 a third attempt started at 53 s ran on until Vercel killed it, and the
 # app could only say that the server was unreachable.
 VIDEO_TOTAL_SECONDS = 100
+# Per model: leave room for fallbacks when the main model is overloaded (503).
+VIDEO_ATTEMPT_TIMEOUT_SECONDS = 38
 
 
 @lru_cache(maxsize=1)
@@ -440,12 +442,25 @@ def video_models() -> list[str]:
 
 
 def _video_attempts():
-    """(client factory, lean, model), in order: the main model with few frames, then plain, then each
-    fallback model plain. All on v1beta."""
+    """(client factory, lean, model), in order: main model once (lean), then each fallback plain on v1beta."""
     main, *fallbacks = video_models()
-    attempts = [(get_video_client, True, main), (get_video_client, False, main)]
+    attempts = [(get_video_client, True, main)]
     attempts += [(get_video_client, False, model) for model in fallbacks]
     return attempts
+
+
+def _server_overloaded(exc: BaseException) -> bool:
+    if isinstance(exc, httpx.TimeoutException):
+        return True
+    if isinstance(exc, genai_errors.ServerError):
+        return True
+    code = getattr(exc, "code", None)
+    return code in (503, 504)
+
+
+def _per_video_attempt_timeout(left: float) -> float:
+    cap = min(get_timeout_seconds(), VIDEO_ATTEMPT_TIMEOUT_SECONDS)
+    return min(cap, left) if left > 0 else cap
 
 
 def _describe(exc: BaseException) -> str:
@@ -467,10 +482,16 @@ def analyze_youtube(video_id: str, target_language: str, title: str = "", artist
     last = None
     quota = False
     attempts = _video_attempts()
-    for number, (make_client, lean, model) in enumerate(attempts, start=1):
+    attempt_index = 0
+    while attempt_index < len(attempts):
+        attempt_index += 1
+        number = attempt_index
+        make_client, lean, model = attempts[number - 1]
         elapsed = time.monotonic() - started
         left = VIDEO_TOTAL_SECONDS - elapsed
         if number > 1 and elapsed > VIDEO_ATTEMPT_BUDGET_SECONDS:
+            break
+        if left <= 0:
             break
         tried += 1
         part = youtube_part(video_id) if lean else types.Part(
@@ -482,12 +503,16 @@ def analyze_youtube(video_id: str, target_language: str, title: str = "", artist
                 client, [part, prompt], AudioAnalysis,
                 media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW if lean else None,
                 model=model,
-                timeout_seconds=min(get_timeout_seconds(), left),
+                timeout_seconds=_per_video_attempt_timeout(left),
             )
         except httpx.TimeoutException as exc:
-            # This attempt used up the time left: answer now rather than be cut off by Vercel.
-            logger.warning("YouTube attempt %s/%s (%s) ran out of time after %.1f s",
-                           number, len(attempts), model, time.monotonic() - started)
+            logger.warning(
+                "YouTube attempt %s/%s (%s) timed out after %.1f s",
+                number, len(attempts), model, time.monotonic() - started,
+            )
+            last = exc
+            if attempt_index < len(attempts) and attempts[attempt_index][2] != model:
+                continue
             raise GeminiAPIFailure(504, GEMINI_SLOW_DETAIL) from exc
         except GeminiAPIFailure as exc:
             if exc.detail != GEMINI_QUOTA_DETAIL:
@@ -507,6 +532,8 @@ def analyze_youtube(video_id: str, target_language: str, title: str = "", artist
         except genai_errors.ServerError as exc:
             logger.warning("YouTube attempt %s/%s (%s) failed: %s", number, len(attempts), model, _describe(exc))
             last = exc
+            if _server_overloaded(exc) and attempt_index < len(attempts):
+                continue
             continue
         logger.info("YouTube attempt %s/%s (%s) worked (%.1f s)", number, len(attempts), model, time.monotonic() - started)
         same = is_language(result.meaning.song_language, language) or copied_unchanged(result.lyrics, result.translation)

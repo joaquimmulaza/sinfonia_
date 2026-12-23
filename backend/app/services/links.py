@@ -130,6 +130,56 @@ def clean_author(author: str) -> str:
     return author.strip()
 
 
+_FEAT_SPLIT = re.compile(r"\s+\b(feat(?:uring)?|ft)\b\.?\s+", re.IGNORECASE)
+_COLLAB_X = re.compile(r"\s+x\s+", re.IGNORECASE)
+
+
+def primary_artist(artist: str) -> str:
+    """First billed artist when a credit lists several (for LRCLIB search retries)."""
+    text = (artist or "").strip()
+    if not text:
+        return ""
+    if "," in text:
+        return text.split(",", 1)[0].strip()
+    without_feat = _FEAT_SPLIT.split(text, maxsplit=1)[0].strip()
+    if without_feat != text:
+        return without_feat
+    if _COLLAB_X.search(text):
+        return _COLLAB_X.split(text, maxsplit=1)[0].strip()
+    # "Simon & Garfunkel" — one ampersand, no comma: treat as a single act, not a feature list.
+    if "&" in text and "," not in text:
+        parts = [p.strip() for p in text.split("&")]
+        if len(parts) == 2 and all(parts):
+            return text
+        return parts[0] if parts else text
+    if "&" in text:
+        return text.split("&", 1)[0].strip()
+    return text
+
+
+def lrclib_search_queries(link: ParsedLink, title: str, author: str) -> list[str]:
+    """Search strings for LRCLIB, longest credit first then primary-artist fallback."""
+    primary_query = build_query(link, title, author)
+    queries = [primary_query]
+    if link.provider == "youtube":
+        song_title, artist = split_title(title, author)
+    else:
+        song_title = clean_title(title)
+        artist = (author or "").strip()
+    if artist and song_title:
+        short = f"{primary_artist(artist)} {song_title}".strip()
+        if short.lower() != primary_query.strip().lower():
+            queries.append(short)
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for query in queries:
+        key = query.casefold()
+        if key not in seen:
+            seen.add(key)
+            ordered.append(query)
+    return ordered
+
+
 def build_query(link: ParsedLink, title: str, author: str) -> str:
     title = clean_title(title)
     # A YouTube title with a dash already names the artist; a Spotify title never does.

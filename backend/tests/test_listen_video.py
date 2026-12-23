@@ -267,7 +267,7 @@ def fake_clients(monkeypatch, outcomes):
     monkeypatch.setattr(gemini_service, "get_video_client", lambda: beta)
     monkeypatch.setattr(gemini_service, "get_client", lambda: default)
     monkeypatch.setattr(gemini_service, "_video_attempts",
-                        lambda: [(lambda: beta, True, "m1"), (lambda: beta, False, "m1"), (lambda: default, False, "m2")])
+                        lambda: [(lambda: beta, True, "m1"), (lambda: beta, False, "m2"), (lambda: default, False, "m3")])
     return calls
 
 
@@ -276,7 +276,8 @@ def test_youtube_tries_v1beta_first_and_falls_back_after_503(monkeypatch):
     result = gemini_service.analyze_youtube(VID, "Portuguese")
     assert result.source == "gemini_video" and result.lyrics == LINES
     assert [c[0] for c in calls] == ["v1beta", "v1beta"]
-    assert calls[0][1] is True and calls[1][1] is False  # second try drops the frame settings
+    assert calls[0][1] is True and calls[0][3] == "m1"
+    assert calls[1][3] == "m2"  # no second attempt on the same model after 503
 
 
 def test_youtube_gemini_busy_on_every_attempt_says_try_later(monkeypatch):
@@ -293,9 +294,9 @@ def test_youtube_refused_on_every_attempt_is_a_video_it_cannot_open(monkeypatch)
 
 
 def test_youtube_quota_on_one_model_tries_the_next(monkeypatch):
-    calls = fake_clients(monkeypatch, [client_error(429), client_error(429), heard_parsed()])
+    calls = fake_clients(monkeypatch, [client_error(429), heard_parsed()])
     result = gemini_service.analyze_youtube(VID, "Portuguese")
-    assert result.lyrics == LINES and [c[3] for c in calls] == ["m1", "m1", "m2"]
+    assert result.lyrics == LINES and [c[3] for c in calls] == ["m1", "m2"]
 
 
 def test_youtube_quota_on_every_model_says_so(monkeypatch):
@@ -319,10 +320,10 @@ def test_invisible_marks_in_titles_are_dropped():
 
 
 def test_busy_main_model_hands_over_to_the_fallback(monkeypatch):
-    calls = fake_clients(monkeypatch, [server_error(), server_error(), heard_parsed()])
+    calls = fake_clients(monkeypatch, [server_error(), heard_parsed()])
     result = gemini_service.analyze_youtube(VID, "Portuguese")
     assert result.lyrics == LINES
-    assert [c[3] for c in calls] == ["m1", "m1", "m2"]
+    assert [c[3] for c in calls] == ["m1", "m2"]
 
 
 def test_video_attempts_order(monkeypatch):
@@ -330,7 +331,7 @@ def test_video_attempts_order(monkeypatch):
     monkeypatch.delenv("GEMINI_VIDEO_MODELS", raising=False)
     attempts = gemini_service._video_attempts()
     assert [(lean, model) for _, lean, model in attempts] == [
-        (True, "gemini-3.8-flash"), (False, "gemini-3.8-flash"),
+        (True, "gemini-3.8-flash"),
         (False, "gemini-3.6-flash"), (False, "gemini-3.5-flash-lite"),
     ]
     assert all(factory is gemini_service.get_video_client for factory, _, _ in attempts)
@@ -406,7 +407,7 @@ def timed_clients(monkeypatch, outcomes, spend=0):
     client.models = TimedModels(outcomes, timeouts, clock, spend)
     monkeypatch.setattr(gemini_service.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(gemini_service, "_video_attempts",
-                        lambda: [(lambda: client, True, "m1"), (lambda: client, False, "m1"), (lambda: client, False, "m2")])
+                        lambda: [(lambda: client, True, "m1"), (lambda: client, False, "m2")])
     return timeouts
 
 
@@ -414,15 +415,21 @@ def test_each_attempt_only_gets_the_time_left(monkeypatch):
     monkeypatch.setenv("GEMINI_TIMEOUT_SECONDS", "120")
     timeouts = timed_clients(monkeypatch, [server_error(), heard_parsed()], spend=53)
     gemini_service.analyze_youtube(VID, "Portuguese")
-    assert timeouts == [100_000, 47_000]  # 100 s in all, 53 s already spent on the first attempt
+    assert timeouts == [38_000, 38_000]  # each attempt capped so fallbacks still run
 
 
 def test_no_attempt_starts_after_70_seconds(monkeypatch):
     monkeypatch.setenv("GEMINI_TIMEOUT_SECONDS", "120")
-    timeouts = timed_clients(monkeypatch, [server_error(), server_error(), heard_parsed()], spend=45)
+    timeouts = timed_clients(monkeypatch, [server_error(), server_error()], spend=45)
     with pytest.raises(gemini_service.GeminiAPIFailure) as info:
         gemini_service.analyze_youtube(VID, "Portuguese")
-    assert len(timeouts) == 2 and info.value.status_code == 503  # 90 s spent: no third attempt
+    assert len(timeouts) == 2 and info.value.status_code == 503  # 90 s spent: stop before a late attempt
+
+
+def test_503_on_main_model_uses_tight_timeout_for_fallback(monkeypatch):
+    timeouts = timed_clients(monkeypatch, [server_error(), heard_parsed()])
+    gemini_service.analyze_youtube(VID, "Portuguese")
+    assert timeouts[0] == gemini_service.VIDEO_ATTEMPT_TIMEOUT_SECONDS * 1000
 
 
 def test_attempt_that_runs_out_of_time_says_it_took_too_long(monkeypatch):

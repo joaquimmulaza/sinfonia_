@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { analyzeMusic, getMeaning, searchSongs, warmUp, LIMIT_MESSAGE } from './api';
 
+const LIMITED_NETWORK_RE = /liga(ç|c)ão falhou|demorou demasiado/i;
+
 const okResponse = () => ({ ok: true, json: async () => ({ lyrics: [] }) });
 
 describe('analyzeMusic', () => {
@@ -110,9 +112,15 @@ describe('usage limit', () => {
         await expect(getMeaning(42, 'Portuguese')).rejects.toThrow(LIMIT_MESSAGE);
     });
 
-    it('mentions the limit when a limited call is blocked without CORS headers', async () => {
+    it('explains timeout or connection failure for limited calls without CORS headers', async () => {
         vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
-        await expect(getMeaning(42, 'Portuguese')).rejects.toThrow(/chegaste ao limite/i);
+        await expect(getMeaning(42, 'Portuguese')).rejects.toThrow(LIMITED_NETWORK_RE);
+    });
+
+    it('uses the same network message when analyze fails to connect', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+        const { analyzeMusic: analyze } = await import('./api');
+        await expect(analyze({ file: new Blob(['x']), language: 'Portuguese' })).rejects.toThrow(LIMITED_NETWORK_RE);
     });
 
     it('keeps the plain message for calls that are not limited', async () => {
