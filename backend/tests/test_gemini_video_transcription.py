@@ -1,6 +1,7 @@
 """Two-step YouTube transcription, completeness checks, and partial cache guard."""
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -148,3 +149,207 @@ def test_full_transcription_still_cached():
     put.assert_awaited_once()
     store_layers.assert_awaited_once()
     write_analysis.assert_awaited_once()
+
+
+@pytest.fixture
+def clear_lyrics_memory():
+    from app.services import cache_store
+
+    cache_store._MEMORY_LYRICS.clear()
+    cache_store._MEMORY_BY_LRCLIB.clear()
+    cache_store._MEMORY_BY_VIDEO.clear()
+    yield
+
+
+def _partial_stale_lines() -> list[LyricLine]:
+    return [LyricLine(time=f"1:{i:02d}", text=f"L{i}") for i in range(11)] + [
+        LyricLine(time="2:31", text="last partial")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_lyrics_lookup_ignores_stale_partial_gemini_l2(clear_lyrics_memory, caplog):
+    import logging
+
+    from app.services import cache_coordinator, cache_store
+    from app.services.track_key import make_track_key
+
+    caplog.set_level(logging.INFO)
+    track_key = make_track_key("Artist", "Song", 333)
+    partial = _partial_stale_lines()
+    await cache_store.save_lyrics(
+        track_key=track_key,
+        title="Song",
+        artist="Artist",
+        lines=partial,
+        synced=True,
+        source="gemini",
+        video_id=VID,
+        duration=333,
+    )
+    hit = await cache_coordinator.lyrics_lookup(
+        track_key=track_key, video_id=VID, duration_seconds=333
+    )
+    assert hit is None
+    assert "lyrics_cache outcome=ignore_partial_gemini" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_lyrics_lookup_keeps_complete_gemini_cache(clear_lyrics_memory):
+    from app.services import cache_coordinator, cache_store
+    from app.services.track_key import make_track_key
+
+    track_key = make_track_key("Artist", "Song", 357)
+    full = _lines(44, 4, 41)
+    await cache_store.save_lyrics(
+        track_key=track_key,
+        title="Song",
+        artist="Artist",
+        lines=full,
+        synced=True,
+        source="gemini_video",
+        video_id=VID,
+        duration=357,
+    )
+    hit = await cache_coordinator.lyrics_lookup(
+        track_key=track_key, video_id=VID, duration_seconds=357
+    )
+    assert hit is not None
+    assert len(hit.lines) == 44
+
+
+@pytest.mark.asyncio
+async def test_lyrics_lookup_does_not_reject_lrclib_source(clear_lyrics_memory):
+    from app.services import cache_coordinator, cache_store
+    from app.services.track_key import make_track_key
+
+    track_key = make_track_key("Artist", "Song", 333)
+    short_catalog = _partial_stale_lines()
+    await cache_store.save_lyrics(
+        track_key=track_key,
+        title="Song",
+        artist="Artist",
+        lines=short_catalog,
+        synced=True,
+        source="lrclib",
+        lrclib_id=99,
+        duration=333,
+    )
+    hit = await cache_coordinator.lyrics_lookup(
+        track_key=track_key, duration_seconds=333
+    )
+    assert hit is not None
+    assert hit.source == "lrclib"
+
+
+def test_stale_partial_gemini_cache_triggers_fresh_transcription(clear_lyrics_memory, caplog):
+    import logging
+
+    from app.services import cache_coordinator, cache_store
+    from app.services.track_key import make_track_key
+
+    caplog.set_level(logging.INFO)
+    track_key = make_track_key("Artist", "Song", PUBLIC["seconds"])
+    partial = _partial_stale_lines()
+
+    async def _seed():
+        await cache_store.save_lyrics(
+            track_key=track_key,
+            title="Song",
+            artist="Artist",
+            lines=partial,
+            synced=True,
+            source="gemini",
+            video_id=VID,
+            duration=PUBLIC["seconds"],
+        )
+
+    asyncio.run(_seed())
+
+    stale_analysis = AnalysisResponse(
+        lyrics=partial,
+        translation=partial,
+        meaning=MEANING,
+        source="gemini_video",
+    )
+    refreshed = AnalysisResponse(
+        lyrics=_lines(40, 4, 55),
+        translation=[],
+        meaning=MEANING,
+        source="gemini_video",
+    )
+    with (
+        patch.object(youtube, "video_details", AsyncMock(return_value=PUBLIC)),
+        patch.object(lyrics_store, "get", AsyncMock(return_value=None)),
+        patch.object(main.cache_coordinator, "read_full_analysis", AsyncMock(return_value=stale_analysis)),
+        patch.object(main, "analyze_youtube", return_value=refreshed) as listen,
+        patch.object(main, "explain_lyrics") as explain,
+    ):
+        response = client.post("/api/analyze", data={"video_id": VID, "target_language": "Portuguese"})
+    assert response.status_code == 200
+    listen.assert_called_once()
+    explain.assert_not_called()
+    assert "ignore_partial_gemini" in caplog.text
+
+
+def test_complete_gemini_cache_served_without_relisten(clear_lyrics_memory):
+    from app.services import cache_store
+    from app.services.track_key import make_track_key
+
+    track_key = make_track_key("Artist", "Song", PUBLIC["seconds"])
+    full = _lines(40, 4, 55)
+
+    async def _seed():
+        await cache_store.save_lyrics(
+            track_key=track_key,
+            title="Song",
+            artist="Artist",
+            lines=full,
+            synced=True,
+            source="gemini",
+            video_id=VID,
+            duration=PUBLIC["seconds"],
+        )
+
+    asyncio.run(_seed())
+
+    cached = AnalysisResponse(
+        lyrics=full,
+        translation=full,
+        meaning=MEANING,
+        source="gemini_video",
+    )
+    with (
+        patch.object(youtube, "video_details", AsyncMock(return_value=PUBLIC)),
+        patch.object(lyrics_store, "get", AsyncMock(return_value=None)),
+        patch.object(main.cache_coordinator, "read_full_analysis", AsyncMock(return_value=cached)),
+        patch.object(main, "analyze_youtube") as listen,
+    ):
+        response = client.post("/api/analyze", data={"video_id": VID, "target_language": "Portuguese"})
+    assert response.status_code == 200
+    listen.assert_not_called()
+    assert len(response.json()["lyrics"]) == len(full)
+
+
+def test_heard_lyrics_partial_ignored_on_read(caplog):
+    import logging
+
+    caplog.set_level(logging.INFO)
+    partial = _partial_stale_lines()
+    stored = lyrics_store.StoredLyrics(title="Song", artist="Artist", synced=True, lines=partial)
+    refreshed = AnalysisResponse(
+        lyrics=_lines(40, 4, 55),
+        translation=[],
+        meaning=MEANING,
+        source="gemini_video",
+    )
+    with (
+        patch.object(youtube, "video_details", AsyncMock(return_value=PUBLIC)),
+        patch.object(lyrics_store, "get", AsyncMock(return_value=stored)),
+        patch.object(main.cache_coordinator, "lyrics_lookup", AsyncMock(return_value=None)),
+        patch.object(main, "analyze_youtube", return_value=refreshed) as listen,
+    ):
+        response = client.post("/api/analyze", data={"video_id": VID, "target_language": "Portuguese"})
+    assert response.status_code == 200
+    listen.assert_called_once()
+    assert "source=heard_lyrics" in caplog.text

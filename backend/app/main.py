@@ -333,7 +333,9 @@ async def listen_to_video(video_id: str, language: str) -> AnalysisResponse:
     duration = details.get("seconds") if details else None
     track_key = cache_coordinator.track_key_for(artist, title, duration)
 
-    lyrics_hit = await cache_coordinator.lyrics_lookup(video_id=video_id, track_key=track_key)
+    lyrics_hit = await cache_coordinator.lyrics_lookup(
+        video_id=video_id, track_key=track_key, duration_seconds=duration
+    )
     stored_lines = lyrics_hit.lines if lyrics_hit else None
     stored_title = lyrics_hit.title if lyrics_hit else ""
     stored_artist = lyrics_hit.artist if lyrics_hit else ""
@@ -356,20 +358,29 @@ async def listen_to_video(video_id: str, language: str) -> AnalysisResponse:
     if not stored_lines:
         stored_legacy = await lyrics_store.get(video_id)
         if stored_legacy:
-            stored_lines = stored_legacy.lines
-            stored_title = stored_legacy.title
-            stored_artist = stored_legacy.artist
-            stored_synced = stored_legacy.synced
-            await cache_coordinator.store_lyrics_layers(
-                track_key=track_key,
-                title=stored_title,
-                artist=stored_artist,
-                lines=stored_lines,
-                synced=stored_synced,
-                source="gemini",
-                video_id=video_id,
-                duration=duration,
-            )
+            if duration and is_transcription_partial(stored_legacy.lines, duration):
+                logger.info(
+                    "lyrics_cache outcome=ignore_partial_gemini track_key=%s video_id=%s line_count=%s duration=%s source=heard_lyrics",
+                    track_key,
+                    video_id,
+                    len(stored_legacy.lines),
+                    duration,
+                )
+            else:
+                stored_lines = stored_legacy.lines
+                stored_title = stored_legacy.title
+                stored_artist = stored_legacy.artist
+                stored_synced = stored_legacy.synced
+                await cache_coordinator.store_lyrics_layers(
+                    track_key=track_key,
+                    title=stored_title,
+                    artist=stored_artist,
+                    lines=stored_lines,
+                    synced=stored_synced,
+                    source="gemini",
+                    video_id=video_id,
+                    duration=duration,
+                )
 
     cached_analysis = await cache_coordinator.read_full_analysis(track_key, language)
     if cached_analysis and stored_lines:

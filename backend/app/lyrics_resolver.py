@@ -531,7 +531,10 @@ async def resolve_for_metadata(
 ) -> Optional[ResolvedLyrics]:
     """Cache → LRCLIB search → Lyrica → syncedlyrics."""
     tk = track_key or make_track_key(artist, title, duration)
-    cached = await cache_coordinator.lyrics_lookup(track_key=tk, video_id=video_id)
+    duration_seconds = int(duration) if duration is not None else None
+    cached = await cache_coordinator.lyrics_lookup(
+        track_key=tk, video_id=video_id, duration_seconds=duration_seconds
+    )
     if cached and cached.lines:
         return _from_cached(cached)
 
