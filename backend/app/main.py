@@ -9,6 +9,7 @@ import time
 
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi.responses import RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
 
@@ -19,6 +20,9 @@ from app.models import (
     LyricsAnalysisRequest,
     LyricsResponse,
     MeaningResponse,
+    PushSubscribeRequest,
+    PushUnsubscribeRequest,
+    SpotifyDisconnectRequest,
     TranslationResponse,
     VideoResponse,
 )
@@ -87,7 +91,7 @@ app.add_middleware(
     allow_origins=origins,
     allow_credentials=False,
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "X-Poll-Secret"],
 )
 
 
@@ -634,6 +638,15 @@ def read_root():
     return {"message": "Sinfonia API is running"}
 
 
+def _spotify_config_flags() -> dict:
+    from app.services import push_service, spotify_service
+
+    return {
+        "spotify_configured": spotify_service.spotify_configured(),
+        "push_configured": push_service.push_configured(),
+    }
+
+
 @app.get("/api/health")
 def health():
     """Configuration check without calling Gemini: is a key set, and which model will be used."""
@@ -646,4 +659,159 @@ def health():
         "lyrica_configured": lyrics_resolver.lyrica_configured(),
         "syncedlyrics_available": lyrics_resolver.syncedlyrics_available(),
         "model": get_model_id(),
+        **_spotify_config_flags(),
     }
+
+
+@app.get("/api/spotify/config")
+def spotify_config():
+    from app.services import push_service
+
+    flags = _spotify_config_flags()
+    return {
+        **flags,
+        "vapid_public_key": push_service.vapid_public_key() if flags["push_configured"] else None,
+    }
+
+
+@app.get("/api/spotify/auth-url")
+async def spotify_auth_url(language: str = Query("Portuguese", max_length=40)):
+    from app.services.spotify_service import SpotifyNotConfigured, build_auth_url
+
+    if not _spotify_config_flags().get("spotify_configured"):
+        raise HTTPException(status_code=503, detail="Spotify is not configured on this server.")
+    try:
+        return await build_auth_url(language)
+    except SpotifyNotConfigured:
+        raise HTTPException(status_code=503, detail="Spotify is not configured on this server.")
+
+
+@app.get("/api/spotify/callback")
+async def spotify_callback(
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+):
+    from app.services.spotify_service import (
+        SpotifyNotConfigured,
+        exchange_code_and_connect,
+        redirect_error,
+        redirect_success,
+    )
+
+    if error or not code or not state:
+        return RedirectResponse(redirect_error(error or "cancelled"), status_code=302)
+    try:
+        connection_id = await exchange_code_and_connect(code, state)
+        return RedirectResponse(redirect_success(connection_id), status_code=302)
+    except ValueError:
+        return RedirectResponse(redirect_error("invalid_state"), status_code=302)
+    except SpotifyNotConfigured:
+        return RedirectResponse(redirect_error("not_configured"), status_code=302)
+    except httpx.HTTPStatusError:
+        logger.warning("Spotify token exchange failed")
+        return RedirectResponse(redirect_error("token_exchange"), status_code=302)
+    except Exception:
+        logger.exception("Spotify callback failed")
+        return RedirectResponse(redirect_error("unknown"), status_code=302)
+
+
+@app.get("/api/spotify/now-playing")
+async def spotify_now_playing(connection_id: str = Query(..., min_length=8, max_length=80)):
+    from app.services.spotify_service import SpotifyNotConfigured, now_playing
+
+    if not _spotify_config_flags().get("spotify_configured"):
+        raise HTTPException(status_code=503, detail="Spotify is not configured on this server.")
+    try:
+        track = await now_playing(connection_id)
+    except ValueError as exc:
+        if str(exc) == "not_found":
+            raise HTTPException(status_code=404, detail="Connection not found.")
+        raise
+    except SpotifyNotConfigured:
+        raise HTTPException(status_code=503, detail="Spotify is not configured on this server.")
+    except httpx.HTTPStatusError:
+        raise HTTPException(status_code=502, detail="Spotify is not responding. Try again.")
+    if not track.playing:
+        return {"playing": False}
+    return {
+        "playing": True,
+        "spotify_track_id": track.spotify_track_id,
+        "title": track.title,
+        "artist": track.artist,
+        "duration_ms": track.duration_ms,
+        "progress_ms": track.progress_ms,
+        "album_art": track.album_art,
+        "spotify_url": track.spotify_url,
+        "lrclib_id": track.lrclib_id,
+        "has_timestamps": track.has_timestamps,
+        "meaning_preview": track.meaning_preview,
+    }
+
+
+@app.post("/api/push/subscribe")
+async def push_subscribe(body: PushSubscribeRequest):
+    from app.services.spotify_store import get_connection, set_notifications_enabled, upsert_push_subscription
+
+    p256dh = (body.keys or {}).get("p256dh") or ""
+    auth = (body.keys or {}).get("auth") or ""
+    if not p256dh or not auth:
+        raise HTTPException(status_code=422, detail="Push keys are required.")
+    conn = await get_connection(body.connection_id)
+    if not conn:
+        raise HTTPException(status_code=404, detail="Connection not found.")
+    if body.language:
+        try:
+            lang = require_language(body.language)
+        except HTTPException:
+            lang = conn.language
+    else:
+        lang = conn.language
+    await upsert_push_subscription(body.connection_id, body.endpoint, p256dh, auth)
+    await set_notifications_enabled(body.connection_id, True)
+    if lang != conn.language:
+        from app.services.spotify_store import upsert_connection
+
+        await upsert_connection(
+            connection_id=conn.connection_id,
+            spotify_user_id=conn.spotify_user_id,
+            display_name=conn.display_name,
+            refresh_token_enc=conn.refresh_token_enc,
+            language=lang,
+        )
+    return {"ok": True}
+
+
+@app.post("/api/push/unsubscribe")
+async def push_unsubscribe(body: PushUnsubscribeRequest):
+    from app.services.spotify_store import delete_push_subscriptions_for_connection, get_connection
+
+    conn = await get_connection(body.connection_id)
+    if not conn:
+        raise HTTPException(status_code=404, detail="Connection not found.")
+    removed = await delete_push_subscriptions_for_connection(body.connection_id, body.endpoint)
+    return {"ok": True, "removed": removed}
+
+
+@app.post("/api/spotify/disconnect")
+async def spotify_disconnect(body: SpotifyDisconnectRequest):
+    from app.services.spotify_service import disconnect
+
+    await disconnect(body.connection_id)
+    return {"ok": True}
+
+
+@app.post("/api/spotify/poll")
+async def spotify_poll(request: Request):
+    from app.services.spotify_service import poll_all_connections
+
+    secret = os.getenv("SPOTIFY_POLL_SECRET", "").strip()
+    if not secret:
+        raise HTTPException(status_code=503, detail="Spotify poll is not configured.")
+    header = request.headers.get("x-poll-secret") or request.headers.get("X-Poll-Secret") or ""
+    if header != secret:
+        raise HTTPException(status_code=401, detail="Unauthorized.")
+    if not _spotify_config_flags().get("spotify_configured"):
+        raise HTTPException(status_code=503, detail="Spotify is not configured on this server.")
+    stats = await poll_all_connections()
+    return {"ok": True, **stats}

@@ -103,3 +103,28 @@ export const getVideo = (title, artist, duration) => {
     if (duration > 0) params.set("duration", String(Math.round(duration)));
     return request(`/api/video?${params}`);
 };
+
+export const getSpotifyConfig = () => request("/api/spotify/config");
+
+export const getSpotifyAuthUrl = (language = "Portuguese") =>
+    request(`/api/spotify/auth-url?language=${encodeURIComponent(language)}`);
+
+export const getSpotifyNowPlaying = (connectionId) =>
+    request(`/api/spotify/now-playing?connection_id=${encodeURIComponent(connectionId)}`);
+
+export const subscribePush = ({ connectionId, endpoint, keys, language }) =>
+    postJson("/api/push/subscribe", {
+        connection_id: connectionId,
+        endpoint,
+        keys,
+        language,
+    });
+
+export const unsubscribePush = ({ connectionId, endpoint }) =>
+    postJson("/api/push/unsubscribe", {
+        connection_id: connectionId,
+        endpoint: endpoint || undefined,
+    });
+
+export const disconnectSpotify = (connectionId) =>
+    postJson("/api/spotify/disconnect", { connection_id: connectionId });

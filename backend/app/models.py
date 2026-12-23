@@ -180,3 +180,19 @@ class LinkRequest(BaseModel):
 class LyricsAnalysisRequest(BaseModel):
     track_id: int = Field(gt=0)
     target_language: str = Field(max_length=40)
+
+
+class PushSubscribeRequest(BaseModel):
+    connection_id: str = Field(min_length=8, max_length=80)
+    endpoint: str = Field(min_length=10, max_length=2000)
+    keys: dict[str, str]
+    language: Optional[str] = Field(default=None, max_length=40)
+
+
+class PushUnsubscribeRequest(BaseModel):
+    connection_id: str = Field(min_length=8, max_length=80)
+    endpoint: Optional[str] = Field(default=None, max_length=2000)
+
+
+class SpotifyDisconnectRequest(BaseModel):
+    connection_id: str = Field(min_length=8, max_length=80)

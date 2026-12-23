@@ -18,6 +18,12 @@ vi.mock('./services/api', () => ({
     resolveLink: vi.fn(),
     searchSongs: vi.fn(),
     warmUp: vi.fn(),
+    getSpotifyConfig: vi.fn(() => Promise.resolve({ spotify_configured: false, push_configured: false, vapid_public_key: null })),
+    getSpotifyAuthUrl: vi.fn(),
+    getSpotifyNowPlaying: vi.fn(),
+    subscribePush: vi.fn(),
+    unsubscribePush: vi.fn(),
+    disconnectSpotify: vi.fn(),
 }));
 
 vi.mock('./lib/audioClip', () => ({ makeClip: vi.fn() }));
@@ -51,6 +57,9 @@ const CANDIDATES = {
 beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    try {
+        window.history.replaceState(null, '', '/');
+    } catch { /* ignore */ }
 });
 
 // The app loads lyrics first, then translation and meaning separately.
@@ -280,7 +289,7 @@ describe('App flows', () => {
         render(<App />);
         await pasteLink(user, 'https://youtu.be/abcdefghijk');
 
-        expect(await screen.findByRole('alert')).toHaveTextContent(/não foi possível contactar o servidor/i);
+        expect(await screen.findByRole('alert')).toHaveTextContent(/não foi possível completar o pedido/i);
         await user.click(screen.getByRole('button', { name: /tentar outra vez/i }));
         expect(await screen.findByText(/letra ouvida no vídeo/i)).toBeInTheDocument();
     });
