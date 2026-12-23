@@ -285,17 +285,20 @@ def test_place_expressions_caps_the_list():
 
 
 def test_explain_lyrics_returns_placed_expressions(fake_client):
-    from app.models import Expression, LyricLine
+    from app.models import Expression, LyricLine, Meaning, SongMeaning
     lines = [LyricLine(time="0:01.00", text="Spill the beans")]
-    parsed = svc.LyricsExplanation(
-        translated_lines=["Conta tudo"],
-        meaning={"sentiment": "s", "emoji": "e", "summary": "m", "context": "c", "metaphors": []},
+    parsed = SongMeaning(
+        meaning=Meaning(sentiment="s", emoji="e", summary="m", context="c", metaphors=[]),
         expressions=[Expression(line_number=1, phrase="Spill the beans", explanation="revelar um segredo")],
     )
-    fake_client.models.generate_content.return_value = SimpleNamespace(parsed=parsed, text="")
+    fake_client.models.generate_content.side_effect = [
+        SimpleNamespace(parsed=parsed, text=""),
+        SimpleNamespace(parsed=svc.LyricsTranslation(translated_lines=["Conta tudo"]), text=""),
+    ]
     result = svc.explain_lyrics(lines, "S", "A", "Portuguese", True)
     assert [(e.line_index, e.phrase) for e in result.expressions] == [(0, "Spill the beans")]
-    assert "idioms, slang terms (including regional slang" in fake_client.models.generate_content.call_args.kwargs["contents"][0]
+    meaning_prompt = fake_client.models.generate_content.call_args_list[0].kwargs["contents"][0]
+    assert "idioms, slang terms (including regional slang" in meaning_prompt
 
 
 def test_audio_prompt_asks_for_expressions():
@@ -375,12 +378,24 @@ def test_is_language_accepts_a_regional_name():
 
 
 def test_explain_lyrics_in_the_same_language_drops_the_translation(fake_client):
-    from app.models import LyricLine
+    from app.models import LyricLine, Meaning, SongMeaning
     lines = [LyricLine(time="0:01", text="Hello"), LyricLine(time="0:02", text="It's me")]
-    fake_client.models.generate_content.return_value = SimpleNamespace(parsed=explanation(["Hello", "It's me"]), text="")
+    meaning_only = SongMeaning(
+        meaning=Meaning(
+            sentiment="s",
+            emoji="e",
+            summary="m",
+            context="c",
+            metaphors=[],
+            song_language="English",
+        ),
+        expressions=[],
+    )
+    fake_client.models.generate_content.return_value = SimpleNamespace(parsed=meaning_only, text="")
     result = svc.explain_lyrics(lines, "Hello", "Adele", "English", True)
     assert result.same_language is True
     assert [l.text for l in result.translation] == ["", ""]
+    assert fake_client.models.generate_content.call_count == 1
 
 
 # --- A busy model hands over to the next one ---

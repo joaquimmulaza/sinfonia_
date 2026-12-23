@@ -91,7 +91,7 @@ class LyricsExplanation(BaseModel):
 
 # --- API responses and requests ---
 
-LyricsSource = Literal["lrclib", "gemini_audio", "gemini_video"]
+LyricsSource = Literal["lrclib", "lyrica", "syncedlyrics", "gemini_audio", "gemini_video"]
 
 
 class AnalysisResponse(BaseModel):
@@ -113,6 +113,8 @@ class LyricsResponse(BaseModel):
     artist: str
     synced: bool
     lyrics: List[LyricLine]
+    source: Optional[str] = None
+    has_timestamps: Optional[bool] = None
 
 
 class TranslationResponse(BaseModel):

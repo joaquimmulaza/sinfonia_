@@ -33,6 +33,8 @@ DEFAULT_MODEL_ID = "gemini-3.8-flash"
 
 # Upper bound for each HTTP call to the Gemini API, so a stuck call can't hang the request forever.
 DEFAULT_TIMEOUT_SECONDS = 120
+# Total wall time for /api/lyrics/analyze on Vercel (maxDuration 120 s): stop early with JSON 504/503.
+DEFAULT_ANALYSIS_BUDGET_SECONDS = 95.0
 
 # Languages the frontend offers. Anything else is rejected before it reaches the prompt.
 SUPPORTED_LANGUAGES = (
@@ -45,6 +47,18 @@ SUPPORTED_LANGUAGES = (
     "Japanese",
 )
 _LANGUAGE_LOOKUP = {name.lower(): name for name in SUPPORTED_LANGUAGES}
+# Common ISO codes and regional tags → canonical names (full names stay supported via _LANGUAGE_LOOKUP).
+_ISO_LANGUAGE_ALIASES = {
+    "pt": "Portuguese",
+    "pt-br": "Portuguese",
+    "pt-pt": "Portuguese",
+    "en": "English",
+    "es": "Spanish",
+    "fr": "French",
+    "de": "German",
+    "it": "Italian",
+    "ja": "Japanese",
+}
 
 
 class UnsupportedLanguageError(ValueError):
@@ -76,6 +90,9 @@ GEMINI_SUSPENDED_DETAIL = (
     "Reativa a faturação no Google Cloud ou cria uma chave num projeto novo."
 )
 
+GEMINI_BUSY_DETAIL = "Gemini is busy right now. Please try again in a few minutes."
+GEMINI_SLOW_DETAIL = "The analysis took too long. Please try again."
+
 
 def raise_gemini_api_failure(exc: BaseException) -> None:
     """Re-raise as GeminiAPIFailure when the SDK reports a known API policy error."""
@@ -97,7 +114,8 @@ def raise_gemini_api_failure(exc: BaseException) -> None:
 
 def normalize_language(value: str) -> str:
     """Return the canonical language name, or raise UnsupportedLanguageError."""
-    canonical = _LANGUAGE_LOOKUP.get((value or "").strip().lower())
+    key = (value or "").strip().lower()
+    canonical = _ISO_LANGUAGE_ALIASES.get(key) or _LANGUAGE_LOOKUP.get(key)
     if canonical is None:
         raise UnsupportedLanguageError(f"Unsupported target language: {value!r}")
     return canonical
@@ -128,6 +146,27 @@ def get_timeout_seconds() -> float:
         logger.warning("Invalid GEMINI_TIMEOUT_SECONDS=%r, using default", raw)
         return DEFAULT_TIMEOUT_SECONDS
     return value if value > 0 else DEFAULT_TIMEOUT_SECONDS
+
+
+def get_analysis_budget_seconds() -> float:
+    raw = os.getenv("ANALYSIS_BUDGET_SECONDS") or os.getenv("VERCEL_ANALYSIS_BUDGET_SECONDS")
+    if not raw:
+        return DEFAULT_ANALYSIS_BUDGET_SECONDS
+    try:
+        value = float(raw)
+    except ValueError:
+        logger.warning("Invalid analysis budget env=%r, using default", raw)
+        return DEFAULT_ANALYSIS_BUDGET_SECONDS
+    return value if value > 0 else DEFAULT_ANALYSIS_BUDGET_SECONDS
+
+
+def _remaining_seconds(deadline: float | None) -> float | None:
+    if deadline is None:
+        return None
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise GeminiAPIFailure(504, GEMINI_SLOW_DETAIL)
+    return left
 
 
 @lru_cache(maxsize=1)
@@ -255,23 +294,29 @@ def _with_audio(file_path: str, run):
 
 
 def _generate(client, contents, schema, max_output_tokens=None, media_resolution=None, model=None,
-              timeout_seconds=None):
+              timeout_seconds=None, deadline: float | None = None):
     """One Gemini call. With no model given, a busy main model (503) hands over to the fallback models
     in turn, as the video path does; a given model is tried alone (the video path loops itself).
     timeout_seconds, when given, cuts this call short (the video path passes the time it has left)."""
     models = [model] if model else video_models()
-    config = types.GenerateContentConfig(
-        response_mime_type="application/json",
-        response_schema=schema,
-        thinking_config=types.ThinkingConfig(thinking_level=get_thinking_level()),
-        max_output_tokens=max_output_tokens,
-        media_resolution=media_resolution,
-        http_options=types.HttpOptions(timeout=int(timeout_seconds * 1000)) if timeout_seconds else None,
-    )
     for number, name in enumerate(models, start=1):
+        left = _remaining_seconds(deadline)
+        per_call = timeout_seconds
+        if left is not None:
+            per_call = min(per_call or get_timeout_seconds(), left)
+        config = types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=schema,
+            thinking_config=types.ThinkingConfig(thinking_level=get_thinking_level()),
+            max_output_tokens=max_output_tokens,
+            media_resolution=media_resolution,
+            http_options=types.HttpOptions(timeout=int(per_call * 1000)) if per_call else None,
+        )
         try:
             response = client.models.generate_content(model=name, contents=contents, config=config)
             break
+        except httpx.TimeoutException as exc:
+            raise GeminiAPIFailure(504, GEMINI_SLOW_DETAIL) from exc
         except (genai_errors.ServerError, genai_errors.ClientError) as exc:
             # Busy (503) or out of quota (429, counted per model): the next model may still answer.
             passing = isinstance(exc, genai_errors.ServerError) or exc.code == 429
@@ -363,8 +408,6 @@ VIDEO_API_VERSION = "v1beta"
 VIDEO_ATTEMPT_BUDGET_SECONDS = 150
 VIDEO_TOTAL_SECONDS = 270
 VIDEO_ATTEMPT_SECONDS = 150
-GEMINI_BUSY_DETAIL = "Gemini is busy right now. Please try again in a few minutes."
-GEMINI_SLOW_DETAIL = "The analysis took too long. Please try again."
 
 
 @lru_cache(maxsize=1)
@@ -574,14 +617,26 @@ def unique_texts(lines: List[LyricLine]) -> List[str]:
     return list(seen)
 
 
-def translate_lines(lines: List[LyricLine], title: str, artist: str, target_language: str) -> List[LyricLine]:
+def translate_lines(
+    lines: List[LyricLine],
+    title: str,
+    artist: str,
+    target_language: str,
+    *,
+    timeout_seconds: float | None = None,
+    deadline: float | None = None,
+) -> List[LyricLine]:
     """Blocking: translate each lyric line, keeping its time. Repeated lines are sent once."""
     language = normalize_language(target_language)
     texts = unique_texts(lines)
     if not texts:
         return []
     result: LyricsTranslation = _generate(
-        get_client(), [build_translate_prompt(texts, title, artist, language)], LyricsTranslation
+        get_client(),
+        [build_translate_prompt(texts, title, artist, language)],
+        LyricsTranslation,
+        timeout_seconds=timeout_seconds,
+        deadline=deadline,
     )
     translated = list(result.translated_lines)
     if len(translated) != len(texts):
@@ -593,13 +648,23 @@ def translate_lines(lines: List[LyricLine], title: str, artist: str, target_lang
 
 
 def explain_meaning(
-    lines: List[LyricLine], title: str, artist: str, target_language: str
+    lines: List[LyricLine],
+    title: str,
+    artist: str,
+    target_language: str,
+    *,
+    timeout_seconds: float | None = None,
+    deadline: float | None = None,
 ) -> tuple[Meaning, List[ExpressionNote]]:
     """Blocking: meaning and expressions of known lyrics, text only."""
     language = normalize_language(target_language)
     texts = [line.text for line in lines]
     result: SongMeaning = _generate(
-        get_client(), [build_meaning_prompt(texts, title, artist, language)], SongMeaning
+        get_client(),
+        [build_meaning_prompt(texts, title, artist, language)],
+        SongMeaning,
+        timeout_seconds=timeout_seconds,
+        deadline=deadline,
     )
     return result.meaning, place_expressions(result.expressions, lines)
 
@@ -607,14 +672,48 @@ def explain_meaning(
 def explain_lyrics(
     lines: List[LyricLine], title: str, artist: str, target_language: str, synced: bool
 ) -> AnalysisResponse:
-    """Blocking: translation and meaning of known lyrics, the two Gemini calls running side by side."""
+    """Blocking: translation and meaning of known lyrics (parallel when both Gemini calls are needed)."""
     language = normalize_language(target_language)
+    deadline = time.monotonic() + get_analysis_budget_seconds()
+
+    def run_meaning():
+        return explain_meaning(lines, title, artist, language, deadline=deadline)
+
     with ThreadPoolExecutor(max_workers=2) as pool:
-        translation_job = pool.submit(translate_lines, lines, title, artist, language)
-        meaning_job = pool.submit(explain_meaning, lines, title, artist, language)
-        translation = translation_job.result()
+        meaning_job = pool.submit(run_meaning)
         meaning, expressions = meaning_job.result()
-    same = is_language(meaning.song_language, language) or copied_unchanged(lines, translation)
+        skip_translation = is_language(meaning.song_language, language)
+        if skip_translation:
+            translation = blank_translation(lines)
+        else:
+            translation = translate_lines(lines, title, artist, language, deadline=deadline)
+    same = skip_translation or copied_unchanged(lines, translation)
+    return AnalysisResponse(
+        lyrics=lines,
+        translation=blank_translation(lines) if same else translation,
+        same_language=same,
+        meaning=meaning,
+        expressions=expressions,
+        source="lrclib",
+        title=title,
+        artist=artist,
+        synced=synced,
+    )
+
+
+def build_analysis_response(
+    *,
+    lines: List[LyricLine],
+    title: str,
+    artist: str,
+    synced: bool,
+    language: str,
+    meaning: Meaning,
+    expressions: List[ExpressionNote],
+    translation: List[LyricLine],
+    same_language: bool,
+) -> AnalysisResponse:
+    same = same_language or is_language(meaning.song_language, language) or copied_unchanged(lines, translation)
     return AnalysisResponse(
         lyrics=lines,
         translation=blank_translation(lines) if same else translation,

@@ -166,23 +166,28 @@ def test_identify_gemini_permission_denied_returns_503():
 
 # --- /api/lyrics/analyze ---
 
-def fake_explain(lines, title, artist, language, synced):
-    return AnalysisResponse(
-        lyrics=lines, translation=[LyricLine(time=l.time, text="T") for l in lines],
-        meaning=MEANING, source="lrclib", title=title, artist=artist, synced=synced,
-    )
-
-
 def test_analyze_lyrics_uses_lrclib_lines():
-    with patch.object(lrclib, "get_track", AsyncMock(return_value=TRACK)), \
-         patch("app.main.explain_lyrics", side_effect=fake_explain) as explain:
+    translated = [
+        LyricLine(time="0:05.00", text="T1"),
+        LyricLine(time="0:09.00", text="T2"),
+    ]
+    with patch.object(lrclib, "get_track_cached", AsyncMock(return_value=TRACK)), \
+         patch("app.services.cache_coordinator.read_full_analysis", AsyncMock(return_value=None)), \
+         patch("app.services.cache_coordinator.read_meaning", AsyncMock(return_value=None)), \
+         patch("app.services.cache_coordinator.read_translation", AsyncMock(return_value=None)), \
+         patch("app.services.cache_coordinator.write_meaning", AsyncMock()), \
+         patch("app.services.cache_coordinator.write_translation", AsyncMock()), \
+         patch("app.services.cache_coordinator.write_full_analysis", AsyncMock()), \
+         patch("app.services.cache_coordinator.store_lyrics_layers", AsyncMock()), \
+         patch("app.main.explain_meaning", return_value=(MEANING, [])), \
+         patch("app.main.translate_lines", return_value=translated) as translate:
         response = client.post("/api/lyrics/analyze", json={"track_id": 42, "target_language": "portuguese"})
     body = response.json()
     assert response.status_code == 200
     assert body["source"] == "lrclib" and body["synced"] is True
     assert body["lyrics"][0] == {"time": "0:05.00", "text": "Is this the real life?", "words": []}
     assert body["title"] == "Bohemian Rhapsody"
-    assert explain.call_args.args[3] == "Portuguese"
+    assert translate.call_args.args[3] == "Portuguese"
 
 
 def test_analyze_lyrics_rejects_language_first():
@@ -205,8 +210,12 @@ def test_analyze_lyrics_instrumental():
 
 
 def test_analyze_lyrics_timeout_returns_504():
-    with patch.object(lrclib, "get_track", AsyncMock(return_value=TRACK)), \
-         patch("app.main.explain_lyrics", side_effect=httpx.ReadTimeout("slow")):
+    with patch.object(lrclib, "get_track_cached", AsyncMock(return_value=TRACK)), \
+         patch("app.services.cache_coordinator.read_full_analysis", AsyncMock(return_value=None)), \
+         patch("app.services.cache_coordinator.read_meaning", AsyncMock(return_value=None)), \
+         patch("app.services.cache_coordinator.read_translation", AsyncMock(return_value=None)), \
+         patch("app.services.cache_coordinator.store_lyrics_layers", AsyncMock()), \
+         patch("app.main.explain_meaning", side_effect=httpx.ReadTimeout("slow")):
         response = client.post("/api/lyrics/analyze", json={"track_id": 42, "target_language": "English"})
     assert response.status_code == 504
 
