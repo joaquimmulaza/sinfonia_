@@ -12,21 +12,10 @@ import VerseSheet from './VerseSheet'
 import ShareSheet from './ShareSheet'
 import ChallengeView from './ChallengeView'
 import { useYouTube, YouTubeFrame, useFileAudio, PlayButton, SeekBar, NudgeButtons, formatClock } from './Player'
+import { hasSyncedTimestamps, isDatabaseLyricsSource, sourceAttributionLine, sourceBadgeLabel } from '@/lib/lyricsMeta'
 
 export const DESKTOP_QUERY = '(min-width: 1024px)'
 const LAYOUT_KEY = 'sinfonia:layout'
-// Where the lyrics came from, under the song's name.
-const SOURCE_LINE = {
-    lrclib: 'Letra do LRCLIB, tradução e sentido por IA',
-    gemini_audio: 'Letra transcrita, tradução e sentido por IA',
-    gemini_video: 'Letra ouvida no vídeo, tradução e sentido por IA',
-}
-// A song already in the chosen language has no translation, so the line leaves it out.
-const SAME_SOURCE_LINE = {
-    lrclib: 'Letra do LRCLIB, sentido por IA',
-    gemini_audio: 'Letra transcrita, sentido por IA',
-    gemini_video: 'Letra ouvida no vídeo, sentido por IA',
-}
 // The language's name inside a sentence ("já está em inglês").
 const IN_LANGUAGE = {
     English: 'inglês', Portuguese: 'português', Spanish: 'espanhol', French: 'francês',
@@ -94,10 +83,10 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
         setVideoTime(0)
     }, [videoId])
 
-    const synced = data?.synced !== false
+    const synced = hasSyncedTimestamps(data)
     const hasAudio = Boolean(audioFile)
     const hasVideo = !hasAudio && Boolean(videoId) && !videoFailed
-    const lookingForVideo = !hasAudio && videoId === undefined && Boolean(data?.lyrics?.length) && data?.source === 'lrclib'
+    const lookingForVideo = !hasAudio && videoId === undefined && Boolean(data?.lyrics?.length) && isDatabaseLyricsSource(data?.source)
 
     const yt = useYouTube(hasVideo ? videoId : null, {
         onTimeUpdate: setVideoTime,
@@ -275,18 +264,26 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
     }
 
     const tabIndex = tabList.findIndex((t) => t.id === tab)
-    const sources = sameLanguage ? SAME_SOURCE_LINE : SOURCE_LINE
+    const badge = sourceBadgeLabel(data.source)
     const header = (
         <div className="header-safe flex items-center gap-2 px-2 pb-2">
             <button type="button" onClick={onBack} aria-label="Voltar ao início"
                 className="grid h-11 w-11 shrink-0 place-items-center rounded-full transition-colors duration-150 hover:bg-card">
                 <CaretLeft />
             </button>
-            <div className="min-w-0 flex-1">
-                <h1 className="truncate text-lg font-semibold leading-tight">{data.title}</h1>
-                <p className="truncate text-sm text-muted-foreground">
-                    {data.artist ? `${data.artist} · ` : ''}{sources[data.source] || sources.gemini_audio}
-                </p>
+            <div className="flex min-w-0 flex-1 items-start gap-2">
+                <div className="min-w-0 flex-1">
+                    <h1 className="truncate text-lg font-semibold leading-tight">{data.title}</h1>
+                    <p className="truncate text-sm text-muted-foreground">
+                        {data.artist ? `${data.artist} · ` : ''}{sourceAttributionLine(data.source, sameLanguage)}
+                    </p>
+                </div>
+                {badge ? (
+                    <span title={`Fonte da letra: ${badge}`}
+                        className="mt-0.5 shrink-0 rounded-full bg-card px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground shadow-[inset_0_0_0_1px_hsl(var(--border))]">
+                        {badge}
+                    </span>
+                ) : null}
             </div>
         </div>
     )
@@ -324,8 +321,16 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
                 ) : (
                     <div className="mx-auto flex max-w-2xl flex-col gap-3">
                         {tab === 'lyrics' && (
-                            <MeaningCard meaning={data.meaning} pending={pending.meaning} error={errors.meaning}
-                                onRetry={retry && (() => retry('meaning'))} compact={!desktop} />
+                            <>
+                                <MeaningCard meaning={data.meaning} pending={pending.meaning} error={errors.meaning}
+                                    onRetry={retry && (() => retry('meaning'))} compact={!desktop} />
+                                {!synced && (
+                                    <p role="status" className="text-sm leading-relaxed text-muted-foreground">
+                                        <span className="font-medium text-foreground">Letra sem sincronização.</span>
+                                        {' '}Podes ler e explorar o significado; o karaoke e o seguir a letra ao som da música não estão disponíveis nesta faixa.
+                                    </p>
+                                )}
+                            </>
                         )}
                         {sameLanguage ? (
                             <p className="text-sm leading-relaxed text-muted-foreground">

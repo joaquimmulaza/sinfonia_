@@ -55,8 +55,15 @@ beforeEach(() => {
 
 // The app loads lyrics first, then translation and meaning separately.
 function mockLyricsFlow(result) {
+    const synced = result.synced !== false;
     api.getLyrics.mockResolvedValue({
-        track_id: 42, title: result.title, artist: result.artist, synced: result.synced !== false, lyrics: result.lyrics,
+        track_id: 42,
+        title: result.title,
+        artist: result.artist,
+        synced,
+        has_timestamps: result.has_timestamps ?? synced,
+        source: result.source || 'lrclib',
+        lyrics: result.lyrics,
     });
     api.getTranslation.mockResolvedValue({ translation: result.translation });
     api.getMeaning.mockResolvedValue({ meaning: result.meaning, expressions: result.expressions || [] });
@@ -523,7 +530,7 @@ describe('Expressions and karaoke', () => {
     it('karaoke is off for lyrics without times', async () => {
         const user = userEvent.setup();
         api.searchSongs.mockResolvedValue(CANDIDATES);
-        mockLyricsFlow({ ...WITH_EXPRESSIONS, synced: false });
+        mockLyricsFlow({ ...WITH_EXPRESSIONS, synced: false, has_timestamps: false });
         render(<App />);
         await user.type(screen.getByLabelText(/nome da música/i), 'queen');
         await user.click(screen.getByRole('button', { name: /ver o significado/i }));
@@ -531,7 +538,20 @@ describe('Expressions and karaoke', () => {
         await screen.findByText(/Vais deixar-me ir/);
 
         expect(screen.getByRole('tab', { name: /karaoke/i })).toBeDisabled();
+        expect(screen.getByText(/letra sem sincronização/i)).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /tocar/i })).toBeNull();
+    });
+
+    it('passes lyrics source from the API into the song screen badge', async () => {
+        const user = userEvent.setup();
+        api.searchSongs.mockResolvedValue(CANDIDATES);
+        mockLyricsFlow({ ...RESULT, source: 'lyrica' });
+        render(<App />);
+        await user.type(screen.getByLabelText(/nome da música/i), 'queen bohemian');
+        await user.click(screen.getByRole('button', { name: /ver o significado/i }));
+        await user.click(await screen.findByRole('button', { name: /bohemian rhapsody/i }));
+        await screen.findByText(/Mama, just killed a man/i);
+        expect(screen.getByTitle(/fonte da letra: Lyrica/i)).toHaveTextContent('Lyrica');
     });
 });
 

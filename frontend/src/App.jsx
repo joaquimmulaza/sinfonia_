@@ -13,6 +13,7 @@ import { Warning, WifiSlash } from './components/icons'
 import { Wordmark } from './components/brand/Encontro'
 import { CHALLENGE_PARAM, decodeChallenge } from './lib/challenge'
 import { weeklyChallenge } from './lib/weekly'
+import { isDatabaseLyricsSource, songDataFromLyricsResponse } from './lib/lyricsMeta'
 
 // The song screen is only needed after an analysis finishes, so load it on demand, but start
 // fetching it as soon as an analysis starts, so it is ready when the answer arrives.
@@ -304,6 +305,7 @@ function App() {
         const fromFile = !opts.challenge && request?.mode === 'file'
         const linkedVideo = !opts.challenge && request?.mode === 'link' ? candidates?.video_id || null : null
         // Show the lyrics right away; translation, meaning and the song's audio fill in as they arrive.
+        const meta = songDataFromLyricsResponse(lyrics)
         setData({
             title,
             artist,
@@ -311,8 +313,7 @@ function App() {
             challenge: opts.challenge || null,
             // undefined while looking on YouTube, null when there is nothing to play there.
             videoId: fromFile ? null : linkedVideo || undefined,
-            synced: lyrics.synced,
-            source: 'lrclib',
+            ...meta,
             lyrics: lyrics.lyrics,
             translation: lyrics.lyrics.map((line) => ({ time: line.time, text: '' })),
             meaning: null,
@@ -361,7 +362,7 @@ function App() {
         setData({ ...entry.data, title: entry.title, artist: entry.artist })
         setError(null)
         setView('results')
-        if (entry.data?.source === 'lrclib' && entry.data?.videoId === undefined) loadVideo(entry.title, entry.artist, undefined, pick)
+        if (isDatabaseLyricsSource(entry.data?.source) && entry.data?.videoId === undefined) loadVideo(entry.title, entry.artist, undefined, pick)
     }
 
     const handleRemoveRecent = (id) => {
