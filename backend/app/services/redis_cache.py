@@ -161,3 +161,60 @@ def analysis_meaning_key(track_key: str, lang: str) -> str:
 
 def analysis_full_key(track_key: str, lang: str) -> str:
     return f"sinfonia:analysis:full:{track_key}:{lang}"
+
+
+SPOTIFY_OAUTH_PREFIX = "sinfonia:spotify:oauth:"
+SPOTIFY_POLL_DEDUP_PREFIX = "sinfonia:spotify:poll:"
+OAUTH_TTL_SECONDS = 10 * 60
+POLL_DEDUP_TTL_SECONDS = 3 * 60
+
+_MEMORY_OAUTH: dict[str, tuple[Any, float]] = {}
+_MEMORY_POLL_DEDUP: dict[str, float] = {}
+
+
+def _purge_memory_expired(store: dict[str, float], now: float) -> None:
+    for key, expiry in list(store.items()):
+        if expiry <= now:
+            del store[key]
+
+
+async def set_spotify_oauth_state(state: str, payload: dict[str, Any], ttl_seconds: int = OAUTH_TTL_SECONDS) -> None:
+    key = f"{SPOTIFY_OAUTH_PREFIX}{state}"
+    await set_json(key, payload, ttl_seconds)
+    now = __import__("time").time()
+    _MEMORY_OAUTH[state] = (payload, now + ttl_seconds)
+
+
+async def pop_spotify_oauth_state(state: str) -> Optional[dict[str, Any]]:
+    key = f"{SPOTIFY_OAUTH_PREFIX}{state}"
+    remote = await get_json(key)
+    if remote is not None:
+        await _command("DEL", key)
+    now = __import__("time").time()
+    entry = _MEMORY_OAUTH.pop(state, None)
+    if entry:
+        payload, expiry = entry
+        if expiry > now:
+            return payload if remote is None else remote
+    return remote if isinstance(remote, dict) else None
+
+
+async def mark_poll_notified(connection_id: str, track_id: str, ttl_seconds: int = POLL_DEDUP_TTL_SECONDS) -> bool:
+    """Return True if this track was already notified recently (dedupe)."""
+    token = f"{connection_id}:{track_id}"
+    key = f"{SPOTIFY_POLL_DEDUP_PREFIX}{token}"
+    now = __import__("time").time()
+    _purge_memory_expired(_MEMORY_POLL_DEDUP, now)
+    if token in _MEMORY_POLL_DEDUP and _MEMORY_POLL_DEDUP[token] > now:
+        return True
+    existing = await get_string(key)
+    if existing:
+        return True
+    await set_string(key, "1", ttl_seconds)
+    _MEMORY_POLL_DEDUP[token] = now + ttl_seconds
+    return False
+
+
+def clear_spotify_memory() -> None:
+    _MEMORY_OAUTH.clear()
+    _MEMORY_POLL_DEDUP.clear()

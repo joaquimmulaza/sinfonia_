@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import Home from './components/home/Home'
+import SpotifyConnect, { persistSpotifyConnection } from './components/SpotifyConnect'
 import SavedList from './components/home/SavedList'
 import Waiting from './components/Waiting'
 import Candidates from './components/Candidates'
@@ -14,6 +15,7 @@ import { Wordmark } from './components/brand/Encontro'
 import { CHALLENGE_PARAM, decodeChallenge } from './lib/challenge'
 import { weeklyChallenge } from './lib/weekly'
 import { isDatabaseLyricsSource, songDataFromLyricsResponse } from './lib/lyricsMeta'
+import { languages } from './lib/songInput'
 
 // The song screen is only needed after an analysis finishes, so load it on demand, but start
 // fetching it as soon as an analysis starts, so it is ready when the answer arrives.
@@ -53,6 +55,7 @@ const RETRY_ERRORS = [
     [/failed to (analyze|fetch)|network|load failed/i, 'A ligação falhou a meio.'],
     // Already in Portuguese (services/api.js): keep its words, and offer to try again.
     [/contactar o servidor/i, null],
+    [/não foi possível completar o pedido/i, null],
 ]
 
 const stripExtension = (name = '') => name.replace(/\.[^/.]+$/, '')
@@ -89,6 +92,8 @@ function App() {
     const [data, setData] = useState(null)
     const [error, setError] = useState(null)
     const [recent, setRecent] = useState(() => listAnalyses())
+    const [spotifyStatus, setSpotifyStatus] = useState(null)
+    const [spotifyKey, setSpotifyKey] = useState(0)
     const online = useOnlineStatus()
     // Each pick gets a number, so answers that arrive after the user moved on are ignored.
     const pickRef = useRef(0)
@@ -341,14 +346,77 @@ function App() {
         })
     }
 
+    const languageFromName = (name) => languages.find((l) => l.name === name) || languages.find((l) => l.id === name) || languages[1]
+
+    const openFromQuery = () => {
+        let params
+        try { params = new URLSearchParams(window.location.search) } catch { return false }
+        const cleanUrl = () => {
+            try { window.history.replaceState(null, '', window.location.pathname) } catch { /* ignore */ }
+        }
+
+        const spotifyConnected = params.get('spotify_connected')
+        const spotifyError = params.get('spotify_error')
+        if (spotifyConnected) {
+            cleanUrl()
+            persistSpotifyConnection(spotifyConnected, request?.language || languages[1])
+            setSpotifyStatus('Spotify ligado — vamos mostrar o que estás a ouvir.')
+            setSpotifyKey((k) => k + 1)
+            return true
+        }
+        if (spotifyError) {
+            cleanUrl()
+            setError('Não foi possível ligar o Spotify. Tenta outra vez.')
+            return true
+        }
+
+        const songId = params.get('song')
+        const lang = params.get('lang')
+        const tSec = params.get('t')
+        if (songId) {
+            const id = parseInt(songId, 10)
+            if (id > 0) {
+                cleanUrl()
+                const language = languageFromName(lang ? decodeURIComponent(lang) : 'Portuguese')
+                setRequest({ mode: 'deep', language, file: null })
+                handlePick({ id, title: '', artist: '' }, { language })
+                return true
+            }
+        }
+
+        const q = params.get('q')
+        if (q) {
+            const query = decodeURIComponent(q)
+            const language = languageFromName(lang ? decodeURIComponent(lang) : 'Portuguese')
+            cleanUrl()
+            setRequest({ mode: 'search', language, file: null })
+            setView('loading')
+            setLoadingMessages(FINDING_MESSAGES)
+            searchSongs(query)
+                .then((found) => {
+                    if (found.candidates?.length === 1) {
+                        return handlePick(found.candidates[0], { language })
+                    }
+                    setCandidates(found)
+                    setView('candidates')
+                })
+                .catch((err) => fail(err, 'Não foi possível encontrar a música. Tenta outra vez.'))
+            return true
+        }
+
+        const code = params.get(CHALLENGE_PARAM)
+        if (code) {
+            cleanUrl()
+            const c = decodeChallenge(code)
+            if (c) openChallenge(c, 'friend')
+            else setError('Este link de desafio não está completo. Pede ao teu amigo para o enviar outra vez.')
+            return true
+        }
+        return false
+    }
+
     useEffect(() => {
-        let code = null
-        try { code = new URLSearchParams(window.location.search).get(CHALLENGE_PARAM) } catch { /* no URL */ }
-        if (!code) return
-        try { window.history.replaceState(null, '', window.location.pathname) } catch { /* ignore */ }
-        const c = decodeChallenge(code)
-        if (c) openChallenge(c, 'friend')
-        else setError('Este link de desafio não está completo. Pede ao teu amigo para o enviar outra vez.')
+        openFromQuery()
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
 
@@ -446,7 +514,23 @@ function App() {
                                 <span className="text-sm font-semibold">Jogar</span>
                             </button>
                         )}
-                        <Home onAnalyze={handleAnalyze} onFileChosen={prepareFile} initialMode={request?.mode && request.mode !== 'recent' ? request.mode : 'search'} />
+                        <SpotifyConnect
+                            key={spotifyKey}
+                            language={request?.language || languages[1]}
+                            onStatusMessage={setSpotifyStatus}
+                            onOpenTrack={(track) => {
+                                const lang = request?.language || languages[1]
+                                if (track.searchQuery) {
+                                    handleAnalyze({ mode: 'search', query: track.searchQuery, language: lang })
+                                    return
+                                }
+                                handlePick(track, { language: lang })
+                            }}
+                        />
+                        {spotifyStatus && (
+                            <p role="status" className="mx-auto w-full max-w-md text-center text-sm text-tongue">{spotifyStatus}</p>
+                        )}
+                        <Home onAnalyze={handleAnalyze} onFileChosen={prepareFile} initialMode={request?.mode && request.mode !== 'recent' && request.mode !== 'deep' ? request.mode : 'search'} />
                         <SavedList items={recent} onOpen={handleOpenRecent} onRemove={handleRemoveRecent} />
                     </div>
                 )}
