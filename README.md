@@ -107,6 +107,12 @@ Abra o navegador no endereço exibido (geralmente `http://localhost:5173`) e apr
 | `YOUTUBE_API_KEY` | ambiente do backend | Chave da YouTube Data API v3, para tocar a música dentro da app (sem ela, só a letra) | — (opcional) |
 | `CORS_ORIGINS` | ambiente do backend | Origens autorizadas, separadas por vírgula (ex.: `https://sinfonia.vercel.app`) | `localhost`, `:3000`, `:5173`, `:5175` |
 | `LRCLIB_BASE_URL` | ambiente do backend | Endereço do LRCLIB | `https://lrclib.net` |
+| `SUPABASE_URL` | ambiente do backend | Projeto Supabase para letras ouvidas e cache persistente (L2) | — (opcional) |
+| `SUPABASE_SERVICE_KEY` | ambiente do backend | Chave `service_role` do Supabase (só no servidor) | — (opcional) |
+| `UPSTASH_REDIS_REST_URL` | ambiente do backend | URL REST do Upstash Redis para cache L1 e limite por IP | — (opcional) |
+| `UPSTASH_REDIS_REST_TOKEN` | ambiente do backend | Token do Upstash Redis | — (opcional) |
+| `GEMINI_RATE_LIMIT_MAX` | ambiente do backend | Máximo de pedidos Gemini por IP em cada janela (com Upstash) | `30` |
+| `GEMINI_RATE_LIMIT_WINDOW_SECONDS` | ambiente do backend | Duração da janela do limite por IP, em segundos | `60` |
 | `VITE_API_URL` | `frontend/.env` / ambiente do frontend | URL base do backend (sem `/api/...`) | `http://localhost:8000` |
 | `VITE_MAX_UPLOAD_MB` | `frontend/.env` / ambiente do frontend | Tamanho máximo do ficheiro enviado inteiro | `4` |
 
@@ -126,7 +132,8 @@ São dois projetos na Vercel, a partir do mesmo repositório:
 Limites a ter em conta:
 
 - A Vercel aceita cerca de 4,5 MB por pedido. O reconhecimento envia só um excerto de 30 s, por isso cabe. A transcrição da música inteira só funciona com ficheiros até `VITE_MAX_UPLOAD_MB`.
-- Os endpoints chamam o Gemini com a tua chave e não têm limite de pedidos. Convém ativar uma regra de *rate limiting* no Firewall da Vercel antes de divulgar o endereço.
+- Os endpoints que chamam o Gemini podem usar limite por IP via Upstash (`UPSTASH_REDIS_REST_*` e `GEMINI_RATE_LIMIT_*`). Sem Upstash, não há limite na API — convém também uma regra no Firewall da Vercel antes de divulgar o endereço.
+- Para guardar letras e traduções entre utilizadores, cria no Supabase as tabelas `heard_lyrics`, `lyrics_cache` e `analysis_cache` (ficheiros em `backend/sql/`) e define `SUPABASE_URL` + `SUPABASE_SERVICE_KEY`.
 - O LRCLIB é gratuito e não pede chave, mas as letras são enviadas pela comunidade; confirma os direitos antes de uso comercial.
 
 ---
