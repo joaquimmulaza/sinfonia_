@@ -48,6 +48,21 @@ class ExpressionNote(BaseModel):
 
 # --- Schemas sent to Gemini as response_schema ---
 
+class TranscribedLine(BaseModel):
+    """One lyric line from a video-only transcription (no per-word timestamps)."""
+    time: str = Field(description="Start timestamp of the line, e.g. '0:15' or '2:31'")
+    text: str = Field(description="Exact words sung on this line")
+
+
+class VideoTranscription(BaseModel):
+    """Line-level lyrics heard on a YouTube video (step 1 of the video pipeline)."""
+    lyrics: List[TranscribedLine] = Field(description="Every sung line from start to end, in order")
+    song_language: str = Field(
+        default="",
+        description="Language most of the lyrics are sung in, English name (e.g. Portuguese)",
+    )
+
+
 class AudioAnalysis(BaseModel):
     """What Gemini returns when it listens to the whole song (fallback path)."""
     lyrics: List[LyricLine] = Field(description="Original lyrics with timestamps")

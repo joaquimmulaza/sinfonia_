@@ -41,6 +41,7 @@ from app.services.gemini_service import (
     get_analysis_budget_seconds,
     get_model_id,
     identify_song,
+    is_transcription_partial,
     normalize_language,
     translate_lines,
 )
@@ -408,22 +409,33 @@ async def listen_to_video(video_id: str, language: str) -> AnalysisResponse:
         language,
         title,
         artist,
+        duration,
         failure_detail="Failed to analyze audio. Please try again.",
     )
     if not result.lyrics:
         raise HTTPException(status_code=422, detail="No one sings in this video.")
-    await lyrics_store.put(video_id, title, artist, result.lyrics, result.synced)
-    await cache_coordinator.store_lyrics_layers(
-        track_key=track_key,
-        title=title,
-        artist=artist,
-        lines=result.lyrics,
-        synced=result.synced,
-        source="gemini",
-        video_id=video_id,
-        duration=duration,
-    )
-    await cache_coordinator.write_full_analysis(track_key, language, result)
+    partial_transcription = is_transcription_partial(result.lyrics, duration)
+    if partial_transcription:
+        logger.warning(
+            "skip_partial_cache video_id=%s track_key=%s line_count=%s duration=%s",
+            video_id,
+            track_key,
+            len(result.lyrics),
+            duration,
+        )
+    else:
+        await lyrics_store.put(video_id, title, artist, result.lyrics, result.synced)
+        await cache_coordinator.store_lyrics_layers(
+            track_key=track_key,
+            title=title,
+            artist=artist,
+            lines=result.lyrics,
+            synced=result.synced,
+            source="gemini",
+            video_id=video_id,
+            duration=duration,
+        )
+        await cache_coordinator.write_full_analysis(track_key, language, result)
     return result.model_copy(update={"title": title or None, "artist": artist or None})
 
 

@@ -14,7 +14,10 @@ client = TestClient(app)
 
 VID = "abcdefghijk"
 MEANING = Meaning(sentiment="Proud", emoji="🔥", summary="s", context="c", metaphors=[])
-LINES = [LyricLine(time="0:05", text="Eu sou real"), LyricLine(time="0:09", text="Sempre fui")]
+LINES = [
+    LyricLine(time=f"0:{10 + i:02d}", text=f"Linha {i + 1}")
+    for i in range(14)
+] + [LyricLine(time="3:00", text="Eu sou real")]
 HEARD = AnalysisResponse(lyrics=LINES, translation=LINES, meaning=MEANING, source="gemini_video")
 PUBLIC = {"title": "ZeneG - Real Shit (Prod. Edy)", "channel": "ZeneG", "seconds": 190, "public": True}
 
@@ -40,7 +43,7 @@ def test_listens_to_the_video_and_keeps_the_lyrics():
     body = response.json()
     assert body["source"] == "gemini_video"
     assert (body["title"], body["artist"]) == ("Real Shit", "ZeneG")
-    listen.assert_called_once_with(VID, "Portuguese", "Real Shit", "ZeneG")
+    listen.assert_called_once_with(VID, "Portuguese", "Real Shit", "ZeneG", 190)
     lyrics_store.put.assert_awaited_once()
     args = lyrics_store.put.await_args.args
     assert args[0] == VID and args[3] == LINES
@@ -247,9 +250,32 @@ class Parsed:
         self.usage_metadata = None
 
 
+def stub_explain(monkeypatch, *, same_language=False, translation=None):
+    def explain(lines, title, artist, language, synced):
+        trans = translation if translation is not None else [LyricLine(time=l.time, text=l.text) for l in lines]
+        if same_language:
+            trans = gemini_service.blank_translation(lines)
+        return AnalysisResponse(
+            lyrics=lines,
+            translation=trans,
+            meaning=MEANING,
+            source="lrclib",
+            synced=synced,
+            same_language=same_language,
+        )
+
+    monkeypatch.setattr(gemini_service, "explain_lyrics", explain)
+
+
 def heard_parsed():
-    from app.models import AudioAnalysis
-    return Parsed(AudioAnalysis(lyrics=LINES, translation=LINES, meaning=MEANING, expressions=[]))
+    from app.models import TranscribedLine, VideoTranscription
+
+    return Parsed(
+        VideoTranscription(
+            lyrics=[TranscribedLine(time=l.time, text=l.text) for l in LINES],
+            song_language="Portuguese",
+        )
+    )
 
 
 def server_error():
@@ -266,12 +292,16 @@ def fake_clients(monkeypatch, outcomes):
     default = FakeClient(outcomes, calls, "v1")
     monkeypatch.setattr(gemini_service, "get_video_client", lambda: beta)
     monkeypatch.setattr(gemini_service, "get_client", lambda: default)
-    monkeypatch.setattr(gemini_service, "_video_attempts",
-                        lambda: [(lambda: beta, True, "m1"), (lambda: beta, False, "m2"), (lambda: default, False, "m3")])
+    monkeypatch.setattr(
+        gemini_service,
+        "_video_attempts",
+        lambda: [(lambda: beta, "m1"), (lambda: beta, "m2"), (lambda: default, "m3")],
+    )
     return calls
 
 
 def test_youtube_tries_v1beta_first_and_falls_back_after_503(monkeypatch):
+    stub_explain(monkeypatch)
     calls = fake_clients(monkeypatch, [server_error(), heard_parsed()])
     result = gemini_service.analyze_youtube(VID, "Portuguese")
     assert result.source == "gemini_video" and result.lyrics == LINES
@@ -288,12 +318,24 @@ def test_youtube_gemini_busy_on_every_attempt_says_try_later(monkeypatch):
 
 
 def test_youtube_refused_on_every_attempt_is_a_video_it_cannot_open(monkeypatch):
-    fake_clients(monkeypatch, [client_error(), client_error(), client_error(404)])
+    # Each model may retry once without lean settings after a 400.
+    fake_clients(
+        monkeypatch,
+        [
+            client_error(),
+            client_error(),
+            client_error(),
+            client_error(),
+            client_error(),
+            client_error(404),
+        ],
+    )
     with pytest.raises(gemini_service.VideoUnavailableError):
         gemini_service.analyze_youtube(VID, "Portuguese")
 
 
 def test_youtube_quota_on_one_model_tries_the_next(monkeypatch):
+    stub_explain(monkeypatch)
     calls = fake_clients(monkeypatch, [client_error(429), heard_parsed()])
     result = gemini_service.analyze_youtube(VID, "Portuguese")
     assert result.lyrics == LINES and [c[3] for c in calls] == ["m1", "m2"]
@@ -320,6 +362,7 @@ def test_invisible_marks_in_titles_are_dropped():
 
 
 def test_busy_main_model_hands_over_to_the_fallback(monkeypatch):
+    stub_explain(monkeypatch)
     calls = fake_clients(monkeypatch, [server_error(), heard_parsed()])
     result = gemini_service.analyze_youtube(VID, "Portuguese")
     assert result.lyrics == LINES
@@ -330,11 +373,12 @@ def test_video_attempts_order(monkeypatch):
     monkeypatch.delenv("GEMINI_MODEL", raising=False)
     monkeypatch.delenv("GEMINI_VIDEO_MODELS", raising=False)
     attempts = gemini_service._video_attempts()
-    assert [(lean, model) for _, lean, model in attempts] == [
-        (True, "gemini-3.8-flash"),
-        (False, "gemini-3.6-flash"), (False, "gemini-3.5-flash-lite"),
+    assert [model for _, model in attempts] == [
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash-lite",
     ]
-    assert all(factory is gemini_service.get_video_client for factory, _, _ in attempts)
+    assert all(factory is gemini_service.get_video_client for factory, _ in attempts)
     monkeypatch.setenv("GEMINI_VIDEO_MODELS", "gemini-x, gemini-3.8-flash")
     assert gemini_service.video_models() == ["gemini-3.8-flash", "gemini-x"]
 
@@ -342,27 +386,26 @@ def test_video_attempts_order(monkeypatch):
 # --- Songs already in the chosen language ---
 
 def test_song_already_in_the_language_comes_without_translation(monkeypatch):
+    stub_explain(monkeypatch, same_language=True)
     fake_clients(monkeypatch, [heard_parsed()])
     result = gemini_service.analyze_youtube(VID, "Portuguese")
     assert result.same_language is True
-    assert [line.text for line in result.translation] == ["", ""]
-    assert [line.time for line in result.translation] == ["0:05", "0:09"]
+    assert all(line.text == "" for line in result.translation)
+    assert [line.time for line in result.translation] == [line.time for line in result.lyrics]
 
 
 def test_song_in_another_language_keeps_its_translation(monkeypatch):
-    from app.models import AudioAnalysis
     other = [LyricLine(time="0:05", text="I am real"), LyricLine(time="0:09", text="Always was")]
-    fake_clients(monkeypatch, [Parsed(AudioAnalysis(lyrics=LINES, translation=other, meaning=MEANING, expressions=[]))])
+    stub_explain(monkeypatch, translation=other)
+    fake_clients(monkeypatch, [heard_parsed()])
     result = gemini_service.analyze_youtube(VID, "English")
     assert result.same_language is False
     assert result.translation == other
 
 
 def test_named_language_alone_marks_the_song_as_same_language(monkeypatch):
-    from app.models import AudioAnalysis
-    meaning = MEANING.model_copy(update={"song_language": "Portuguese (Angola)"})
-    other = [LyricLine(time="0:05", text="É o que sou"), LyricLine(time="0:09", text="Sempre fui")]
-    fake_clients(monkeypatch, [Parsed(AudioAnalysis(lyrics=LINES, translation=other, meaning=meaning, expressions=[]))])
+    stub_explain(monkeypatch, same_language=True)
+    fake_clients(monkeypatch, [heard_parsed()])
     assert gemini_service.analyze_youtube(VID, "Portuguese").same_language is True
 
 
@@ -406,16 +449,19 @@ def timed_clients(monkeypatch, outcomes, spend=0):
     client = type("C", (), {})()
     client.models = TimedModels(outcomes, timeouts, clock, spend)
     monkeypatch.setattr(gemini_service.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(gemini_service, "_video_attempts",
-                        lambda: [(lambda: client, True, "m1"), (lambda: client, False, "m2")])
+    monkeypatch.setattr(
+        gemini_service, "_video_attempts", lambda: [(lambda: client, "m1"), (lambda: client, "m2")]
+    )
     return timeouts
 
 
 def test_each_attempt_only_gets_the_time_left(monkeypatch):
+    stub_explain(monkeypatch)
     monkeypatch.setenv("GEMINI_TIMEOUT_SECONDS", "120")
     timeouts = timed_clients(monkeypatch, [server_error(), heard_parsed()], spend=53)
     gemini_service.analyze_youtube(VID, "Portuguese")
-    assert timeouts == [38_000, 38_000]  # each attempt capped so fallbacks still run
+    assert timeouts[0] == 50_000
+    assert timeouts[1] == 47_000  # second attempt uses time left after the first spent 53 s
 
 
 def test_no_attempt_starts_after_70_seconds(monkeypatch):
@@ -427,6 +473,7 @@ def test_no_attempt_starts_after_70_seconds(monkeypatch):
 
 
 def test_503_on_main_model_uses_tight_timeout_for_fallback(monkeypatch):
+    stub_explain(monkeypatch)
     timeouts = timed_clients(monkeypatch, [server_error(), heard_parsed()])
     gemini_service.analyze_youtube(VID, "Portuguese")
     assert timeouts[0] == gemini_service.VIDEO_ATTEMPT_TIMEOUT_SECONDS * 1000
