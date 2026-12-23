@@ -72,6 +72,25 @@ def test_build_query(title, author, provider, expected):
     assert links.build_query(link, title, author) == expected
 
 
+@pytest.mark.parametrize("artist,expected", [
+    ("JAZZWRLD, Thatohatsi & Thukuthela", "JAZZWRLD"),
+    ("Drake feat. Future", "Drake"),
+    ("Cardi B x Megan Thee Stallion", "Cardi B"),
+    ("Simon & Garfunkel", "Simon & Garfunkel"),
+    ("Queen", "Queen"),
+])
+def test_primary_artist(artist, expected):
+    assert links.primary_artist(artist) == expected
+
+
+def test_lrclib_search_queries_falls_back_to_primary_youtube_artist():
+    link = links.ParsedLink("youtube", YT_ID)
+    title = "JAZZWRLD, Thatohatsi & Thukuthela - Ningikhonzele"
+    queries = links.lrclib_search_queries(link, title, "JAZZWRLD")
+    assert queries[0] == "JAZZWRLD, Thatohatsi & Thukuthela Ningikhonzele"
+    assert queries[1] == "JAZZWRLD Ningikhonzele"
+
+
 @pytest.mark.asyncio
 async def test_fetch_title_calls_fixed_oembed_host(monkeypatch):
     seen = {}

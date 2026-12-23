@@ -137,6 +137,62 @@ async def test_syncedlyrics_timeout(monkeypatch):
         assert await lyrics_resolver._try_syncedlyrics("Queen", "Bohemian Rhapsody", None) is None
 
 
+def test_syncedlyrics_default_providers_exclude_genius(monkeypatch):
+    monkeypatch.delenv("SYNCEDLYRICS_PROVIDERS", raising=False)
+    assert "Genius" not in lyrics_resolver.syncedlyrics_providers()
+
+
+def test_syncedlyrics_skips_redundant_plain_only_pass(monkeypatch):
+    monkeypatch.setenv("SYNCEDLYRICS_ENABLED", "true")
+    import syncedlyrics
+
+    with patch.object(syncedlyrics, "search", return_value=None) as search:
+        assert lyrics_resolver._syncedlyrics_search("Queen", "Bohemian Rhapsody") is None
+    assert search.call_count == 1
+
+
+def test_syncedlyrics_cache_uses_tmp_not_home(monkeypatch, tmp_path):
+    monkeypatch.setenv("SYNCEDLYRICS_CACHE_DIR", str(tmp_path / "cache"))
+    lyrics_resolver._configure_syncedlyrics_cache()
+    import syncedlyrics.utils as sl_utils
+
+    token_dir = sl_utils.get_cache_path("syncedlyrics", auto_create=True)
+    token_path = token_dir / "musixmatch_token.json"
+    token_path.parent.mkdir(parents=True, exist_ok=True)
+    token_path.write_text('{"token": "t", "expiration_time": 9999999999}', encoding="utf-8")
+    assert str(tmp_path) in str(token_path)
+    assert token_path.read_text(encoding="utf-8").startswith("{")
+
+
+@pytest.mark.asyncio
+async def test_lrclib_metadata_retries_with_primary_artist():
+    full = []
+    primary = []
+
+    async def fake_search(query: str):
+        if query.startswith("JAZZWRLD,"):
+            return []
+        if query.startswith("JAZZWRLD Ningikhonzele"):
+            candidate = lrclib.TrackCandidate(
+                id=37881637, title="Ningikhonzele", artist="JAZZWRLD", synced=True, duration=200
+            )
+            primary.append(query)
+            text = "[00:01.00] Line one with enough lyrics\n[00:02.00] Line two here for validation"
+            return [(candidate, text)]
+        full.append(query)
+        return []
+
+    with patch.object(lrclib, "search_with_text", side_effect=fake_search):
+        hit = await lyrics_resolver._search_lrclib_metadata(
+            "JAZZWRLD, Thatohatsi & Thukuthela",
+            "Ningikhonzele",
+            200,
+        )
+    assert hit is not None
+    assert hit.lrclib_id == 37881637
+    assert primary and not full
+
+
 # --- cascade ---
 
 

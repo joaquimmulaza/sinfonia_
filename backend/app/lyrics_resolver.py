@@ -13,6 +13,7 @@ import httpx
 
 from app.models import LyricLine
 from app.services import cache_coordinator, lrclib
+from app.services import links
 from app.services.track_key import (
     artists_compatible,
     duration_compatible,
@@ -74,7 +75,7 @@ def syncedlyrics_enabled() -> bool:
 
 
 def syncedlyrics_providers() -> List[str]:
-    raw = os.getenv("SYNCEDLYRICS_PROVIDERS", "NetEase,Musixmatch,Megalobiz,Genius").strip()
+    raw = os.getenv("SYNCEDLYRICS_PROVIDERS", "NetEase,Musixmatch,Megalobiz").strip()
     if not raw:
         return []
     return [p.strip() for p in raw.split(",") if p.strip()]
@@ -244,17 +245,50 @@ async def _try_lyrica(artist: str, title: str, duration: Optional[float]) -> Opt
     )
 
 
+def _syncedlyrics_cache_dir() -> str:
+    return os.getenv("SYNCEDLYRICS_CACHE_DIR", "/tmp/syncedlyrics").strip() or "/tmp/syncedlyrics"
+
+
+def _configure_syncedlyrics_cache() -> None:
+    """Musixmatch caches tokens under ~/.cache; on Vercel $HOME is read-only — use /tmp."""
+    try:
+        import syncedlyrics.utils as sl_utils
+    except ImportError:
+        return
+    from pathlib import Path
+
+    root = Path(_syncedlyrics_cache_dir())
+
+    def get_cache_path(lib_name: str = "syncedlyrics", auto_create: bool = True) -> Path:
+        target = root / lib_name
+        if auto_create:
+            target.mkdir(parents=True, exist_ok=True)
+        return target
+
+    sl_utils.get_cache_path = get_cache_path
+
+
 def _syncedlyrics_search(artist: str, title: str) -> Optional[str]:
     import syncedlyrics
 
+    _configure_syncedlyrics_cache()
     query = f"{title} - {artist}".strip(" -")
     providers = syncedlyrics_providers()
     text = syncedlyrics.search(query, providers=providers)
     if text and text.strip():
         return text
-    if providers:
-        return syncedlyrics.search(query, plain_only=True, providers=providers)
-    return syncedlyrics.search(query, plain_only=True)
+    # First pass already tried every provider; a plain_only rerun would only repeat failures.
+    return None
+
+
+def _artist_lookup_variants(artist: str) -> List[str]:
+    full = (artist or "").strip()
+    if not full:
+        return [""]
+    primary = links.primary_artist(full)
+    if primary and primary.casefold() != full.casefold():
+        return [full, primary]
+    return [full]
 
 
 async def _try_syncedlyrics(artist: str, title: str, duration: Optional[float]) -> Optional[ResolvedLyrics]:
@@ -330,13 +364,32 @@ def _from_lrclib_track(track: dict) -> Optional[ResolvedLyrics]:
 
 
 async def _search_lrclib_metadata(artist: str, title: str, duration: Optional[float]) -> Optional[ResolvedLyrics]:
-    query = f"{artist} {title}".strip()
-    if not query:
-        return None
-    try:
-        candidates = await lrclib.search_with_text(query)
-    except lrclib.LyricsServiceError:
-        return None
+    for artist_try in _artist_lookup_variants(artist):
+        query = f"{artist_try} {title}".strip()
+        if not query:
+            continue
+        try:
+            candidates = await lrclib.search_with_text(query)
+        except lrclib.LyricsServiceError:
+            return None
+        hit = _pick_lrclib_candidate(
+            candidates,
+            artist=artist,
+            title=title,
+            duration=duration,
+        )
+        if hit:
+            return hit
+    return None
+
+
+def _pick_lrclib_candidate(
+    candidates,
+    *,
+    artist: str,
+    title: str,
+    duration: Optional[float],
+) -> Optional[ResolvedLyrics]:
     for candidate, text in candidates:
         lines, synced, synced_raw, plain_raw = parse_lyrics_blob(text)
         if not lines:
@@ -370,10 +423,14 @@ async def _search_lrclib_metadata(artist: str, title: str, duration: Optional[fl
 
 
 async def _alternate_providers(artist: str, title: str, duration: Optional[float]) -> Optional[ResolvedLyrics]:
-    hit = await _try_lyrica(artist, title, duration)
-    if hit:
-        return hit
-    return await _try_syncedlyrics(artist, title, duration)
+    for artist_try in _artist_lookup_variants(artist):
+        hit = await _try_lyrica(artist_try, title, duration)
+        if hit:
+            return replace(hit, artist=artist or hit.artist)
+        hit = await _try_syncedlyrics(artist_try, title, duration)
+        if hit:
+            return replace(hit, artist=artist or hit.artist)
+    return None
 
 
 async def persist_resolved(resolved: ResolvedLyrics) -> None:

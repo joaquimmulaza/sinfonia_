@@ -273,7 +273,7 @@ describe('App flows', () => {
 
     it('server out of reach while listening: keeps the words and offers «Tentar outra vez»', async () => {
         const user = userEvent.setup();
-        const unreachable = 'Não foi possível contactar o servidor. Se analisaste muitas músicas na última hora, chegaste ao limite: tenta outra vez daqui a pouco.';
+        const unreachable = 'Não foi possível completar o pedido: a ligação falhou ou demorou demasiado. Tenta outra vez dentro de momentos.';
         api.resolveLink.mockResolvedValue({ query: 'q', candidates: [], video_id: 'abcdefghijk' });
         api.analyzeVideo.mockRejectedValueOnce(new Error(unreachable));
         api.analyzeVideo.mockResolvedValueOnce(HEARD);

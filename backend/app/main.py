@@ -204,8 +204,14 @@ async def resolve_link_endpoint(body: LinkRequest):
         title, author = await links.fetch_title(link)
     except links.LinkLookupError:
         raise HTTPException(status_code=422, detail="Could not read the song from that link.")
-    query = links.build_query(link, title, author)
-    candidates = await search_or_502(query)
+    queries = links.lrclib_search_queries(link, title, author)
+    query = queries[0]
+    candidates: list = []
+    for attempt in queries:
+        candidates = await search_or_502(attempt)
+        if candidates:
+            query = attempt
+            break
     if link.provider == "youtube":
         return CandidatesResponse(query=query, candidates=candidates, video_id=link.item_id)
     # Spotify gives no audio: the app finds the same song on YouTube from these when it must listen.
