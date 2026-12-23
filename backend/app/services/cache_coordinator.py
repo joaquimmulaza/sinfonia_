@@ -22,6 +22,12 @@ async def backfill_lyrics_l1(cached: cache_store.CachedLyrics) -> None:
         },
         redis_cache.DEFAULT_LYRICS_TTL,
     )
+    if cached.lrclib_id is not None:
+        await redis_cache.set_string(
+            redis_cache.lrclib_track_key(cached.lrclib_id),
+            cached.track_key,
+            redis_cache.DEFAULT_LYRICS_TTL,
+        )
 
 
 async def read_lyrics_l1(track_key: str) -> Optional[cache_store.CachedLyrics]:
@@ -58,6 +64,11 @@ async def lyrics_lookup(
             await backfill_lyrics_l1(hit)
             return hit
     if lrclib_id is not None:
+        mapped_key = await redis_cache.get_string(redis_cache.lrclib_track_key(lrclib_id))
+        if mapped_key:
+            hit = await read_lyrics_l1(mapped_key)
+            if hit:
+                return hit
         hit = await cache_store.get_lyrics_by_lrclib_id(lrclib_id)
         if hit:
             await backfill_lyrics_l1(hit)
