@@ -6,9 +6,32 @@ from typing import List, Optional, Tuple
 
 from app.models import AnalysisResponse, ExpressionNote, LyricLine, Meaning, TranslationResponse, MeaningResponse
 from app.services import cache_store, redis_cache
+from app.services.gemini_service import is_transcription_partial
 from app.services.track_key import make_track_key
 
 logger = logging.getLogger(__name__)
+
+_GEMINI_CACHE_SOURCES = frozenset({"gemini", "gemini_video"})
+
+
+def _accept_cached_lyrics(
+    hit: Optional[cache_store.CachedLyrics], duration_seconds: int | None
+) -> Optional[cache_store.CachedLyrics]:
+    if hit is None or duration_seconds is None:
+        return hit
+    if hit.source not in _GEMINI_CACHE_SOURCES:
+        return hit
+    if not is_transcription_partial(hit.lines, duration_seconds):
+        return hit
+    logger.info(
+        "lyrics_cache outcome=ignore_partial_gemini track_key=%s video_id=%s line_count=%s duration=%s source=%s",
+        hit.track_key,
+        hit.video_id,
+        len(hit.lines),
+        duration_seconds,
+        hit.source,
+    )
+    return None
 
 
 def _log_lyrics_cache_hit(outcome: str, hit: cache_store.CachedLyrics) -> None:
@@ -68,13 +91,14 @@ async def lyrics_lookup(
     track_key: Optional[str] = None,
     lrclib_id: Optional[int] = None,
     video_id: Optional[str] = None,
+    duration_seconds: int | None = None,
 ) -> Optional[cache_store.CachedLyrics]:
     if track_key:
-        hit = await read_lyrics_l1(track_key)
+        hit = _accept_cached_lyrics(await read_lyrics_l1(track_key), duration_seconds)
         if hit:
             _log_lyrics_cache_hit("l1_hit", hit)
             return hit
-        hit = await cache_store.get_lyrics_by_track_key(track_key)
+        hit = _accept_cached_lyrics(await cache_store.get_lyrics_by_track_key(track_key), duration_seconds)
         if hit:
             await backfill_lyrics_l1(hit)
             _log_lyrics_cache_hit("l2_hit", hit)
@@ -82,17 +106,17 @@ async def lyrics_lookup(
     if lrclib_id is not None:
         mapped_key = await redis_cache.get_string(redis_cache.lrclib_track_key(lrclib_id))
         if mapped_key:
-            hit = await read_lyrics_l1(mapped_key)
+            hit = _accept_cached_lyrics(await read_lyrics_l1(mapped_key), duration_seconds)
             if hit:
                 _log_lyrics_cache_hit("l1_hit", hit)
                 return hit
-        hit = await cache_store.get_lyrics_by_lrclib_id(lrclib_id)
+        hit = _accept_cached_lyrics(await cache_store.get_lyrics_by_lrclib_id(lrclib_id), duration_seconds)
         if hit:
             await backfill_lyrics_l1(hit)
             _log_lyrics_cache_hit("l2_hit", hit)
             return hit
     if video_id:
-        hit = await cache_store.get_lyrics_by_video_id(video_id)
+        hit = _accept_cached_lyrics(await cache_store.get_lyrics_by_video_id(video_id), duration_seconds)
         if hit:
             await backfill_lyrics_l1(hit)
             _log_lyrics_cache_hit("l2_hit", hit)
