@@ -1,6 +1,6 @@
 """L1 cache and per-IP rate limiting via Upstash Redis REST (httpx only).
 
-When UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are unset, or Redis is down,
+When no Upstash/Vercel KV REST credentials are set, or Redis is down,
 every call is a no-op: reads miss, writes are skipped, and rate limiting allows traffic.
 """
 from __future__ import annotations
@@ -23,9 +23,18 @@ RATE_LIMIT_PREFIX = "sinfonia:rl:gemini:"
 NEGATIVE_PREFIX = "sinfonia:neg:"
 
 
+def _env_nonempty(*names: str) -> str:
+    """Return the first non-empty env var (ignoring whitespace-only values)."""
+    for name in names:
+        value = os.getenv(name, "").strip()
+        if value:
+            return value
+    return ""
+
+
 def _settings() -> Optional[tuple[str, str]]:
-    url = os.getenv("UPSTASH_REDIS_REST_URL", "").strip().rstrip("/")
-    token = os.getenv("UPSTASH_REDIS_REST_TOKEN", "").strip()
+    url = _env_nonempty("UPSTASH_REDIS_REST_URL", "KV_REST_API_URL").rstrip("/")
+    token = _env_nonempty("UPSTASH_REDIS_REST_TOKEN", "KV_REST_API_TOKEN")
     if not url.startswith("https://") or not token:
         return None
     return url, token

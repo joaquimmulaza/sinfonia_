@@ -28,6 +28,8 @@ TRACK_KEY = make_track_key("Queen", "Bohemian Rhapsody", 354)
 def unset_remote_cache_env(monkeypatch):
     monkeypatch.delenv("UPSTASH_REDIS_REST_URL", raising=False)
     monkeypatch.delenv("UPSTASH_REDIS_REST_TOKEN", raising=False)
+    monkeypatch.delenv("KV_REST_API_URL", raising=False)
+    monkeypatch.delenv("KV_REST_API_TOKEN", raising=False)
     monkeypatch.delenv("SUPABASE_URL", raising=False)
     monkeypatch.delenv("SUPABASE_SERVICE_KEY", raising=False)
 
@@ -56,6 +58,68 @@ async def test_redis_allows_traffic_when_unconfigured():
 async def test_redis_get_set_noop_when_unconfigured():
     await redis_cache.set_json("k", {"a": 1}, 60)
     assert await redis_cache.get_json("k") is None
+
+
+@pytest.mark.asyncio
+async def test_redis_configured_with_vercel_kv_env_only(monkeypatch):
+    monkeypatch.setenv("KV_REST_API_URL", "https://kv-only.upstash.io")
+    monkeypatch.setenv("KV_REST_API_TOKEN", "kv-token")
+    assert redis_cache.configured() is True
+
+    captured: dict[str, object] = {}
+
+    async def capture_post(url, *, headers, json):
+        captured["url"] = url
+        captured["headers"] = headers
+        captured["json"] = json
+
+        class Resp:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"result": 1}
+
+        return Resp()
+
+    with patch("app.services.redis_cache.httpx.AsyncClient") as client_cls:
+        client_cls.return_value.__aenter__.return_value.post = capture_post
+        allowed, retry = await redis_cache.check_rate_limit("1.2.3.4")
+
+    assert allowed is True
+    assert retry == 0
+    assert captured["url"] == "https://kv-only.upstash.io"
+    assert captured["headers"] == {"Authorization": "Bearer kv-token"}
+
+
+@pytest.mark.asyncio
+async def test_redis_upstash_precedence_over_vercel_kv(monkeypatch):
+    monkeypatch.setenv("UPSTASH_REDIS_REST_URL", "https://upstash-first.upstash.io")
+    monkeypatch.setenv("UPSTASH_REDIS_REST_TOKEN", "upstash-token")
+    monkeypatch.setenv("KV_REST_API_URL", "https://kv-second.upstash.io")
+    monkeypatch.setenv("KV_REST_API_TOKEN", "kv-token")
+
+    captured: dict[str, object] = {}
+
+    async def capture_post(url, *, headers, json):
+        captured["url"] = url
+        captured["headers"] = headers
+
+        class Resp:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"result": 1}
+
+        return Resp()
+
+    with patch("app.services.redis_cache.httpx.AsyncClient") as client_cls:
+        client_cls.return_value.__aenter__.return_value.post = capture_post
+        await redis_cache.check_rate_limit("1.2.3.4")
+
+    assert captured["url"] == "https://upstash-first.upstash.io"
+    assert captured["headers"] == {"Authorization": "Bearer upstash-token"}
 
 
 # --- L2 memory: lyrics + analysis ---
