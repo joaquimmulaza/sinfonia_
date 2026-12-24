@@ -200,7 +200,7 @@ async def search_endpoint(response: Response, q: str = Query(..., min_length=2, 
 
 @app.post("/api/resolve-link", response_model=CandidatesResponse)
 async def resolve_link_endpoint(body: LinkRequest):
-    """Read the song title from a Spotify track link or a YouTube video link, then search it."""
+    """Read the song title from a Spotify or Apple Music track link or a YouTube video link, then search it."""
     try:
         link = links.parse_link(body.url)
     except links.InvalidLinkError:
@@ -219,7 +219,7 @@ async def resolve_link_endpoint(body: LinkRequest):
             break
     if link.provider == "youtube":
         return CandidatesResponse(query=query, candidates=candidates, video_id=link.item_id)
-    # Spotify gives no audio: the app finds the same song on YouTube from these when it must listen.
+    # Spotify and Apple Music give no audio: the app finds the same song on YouTube from these when it must listen.
     return CandidatesResponse(query=query, candidates=candidates, link_title=links.clean_title(title), link_artist=author or None)
 
 
