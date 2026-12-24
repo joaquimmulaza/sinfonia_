@@ -94,7 +94,7 @@ Cores: Noite #101233, Palco #1A1D4A, Palco 2 #23275C, Névoa #B8BEDD, Linha #2A2
 | Níveis Ouvi/Percebi/Domino e Caderno | Feito | efd6c32 |
 | Revisão rápida no Caderno («A rever») | Feito | 96e96e7 |
 | Resumo «Percebeste» mensal e anual | Feito | 9564705 |
-| Histórico com download (A4) | Por fazer, proposto ao Grok Build | |
+| Histórico com download (A4): «Os teus desafios» no Início, Story 9:16 e Feed 4:5 | Feito | 54c07e4 |
 | Música da semana (fase C) | Mecanismo existe (`weekly.js`), falta a lista de músicas do Joaquim | |
 
-Regras tal como estão no código (`frontend/src/lib/progress.js`): Percebi quando um desafio da música tem 75 % ou mais certas; Domino quando há um desafio perfeito num dia posterior a um desafio com 75 % ou mais. Testes: `npx vitest run` (235 a passar), `npx eslint src` limpo, `npx vite build` passa.
+Regras tal como estão no código (`frontend/src/lib/progress.js`): Percebi quando um desafio da música tem 75 % ou mais certas; Domino quando há um desafio perfeito num dia posterior a um desafio com 75 % ou mais. Testes: `npx vitest run` (240 a passar), `npx eslint src` limpo, `npx vite build` passa.
