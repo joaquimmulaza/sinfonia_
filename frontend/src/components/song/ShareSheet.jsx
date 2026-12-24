@@ -5,6 +5,9 @@ import { FORMATS, APP_URL, MAX_CARD_CHARS, cardFileName, cardFromSong, drawShare
 
 const FORMAT_KEY = 'sinfonia:share-format'
 const OPENING_MS = 800
+const SLIDE_MS = 400
+// The preview is about 1200 px high on the sharpest phones; the picture that is shared has its own canvas.
+const PREVIEW_SCALE = 0.625
 
 const readFormat = () => {
     try { return localStorage.getItem(FORMAT_KEY) === 'feed' ? 'feed' : 'story' } catch { return 'story' }
@@ -86,6 +89,13 @@ export default function ShareSheet({ data, index, expressionsByLine, desktop, on
     const closeRef = useRef(null)
     // The opening plays when the sheet opens and when the format changes; picks redraw at once.
     const openingRef = useRef(true)
+    // Drawing waits for the sheet to finish sliding in, so the two don't fight for the same frames.
+    const [settled, setSettled] = useState(Boolean(reduce || desktop))
+    useEffect(() => {
+        if (settled) return undefined
+        const timer = setTimeout(() => setSettled(true), SLIDE_MS)
+        return () => clearTimeout(timer)
+    }, [settled])
 
     const setFormat = (f) => {
         openingRef.current = true
@@ -104,35 +114,44 @@ export default function ShareSheet({ data, index, expressionsByLine, desktop, on
     useEffect(() => {
         const canvas = canvasRef.current
         const ctx = canvas?.getContext?.('2d')
-        if (!ctx) return undefined
+        if (!ctx || !present) return undefined
+        const draw = (p) => {
+            const { width: w, height: h } = FORMATS[format]
+            const pw = Math.round(w * PREVIEW_SCALE)
+            const ph = Math.round(h * PREVIEW_SCALE)
+            if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph }
+            ctx.setTransform(pw / w, 0, 0, ph / h, 0, 0)
+            drawShareCard(ctx, card, format, p)
+        }
         let frame = 0
         let cancelled = false
         loadCardFonts().then(() => {
             if (cancelled) return
             const opening = openingRef.current
+            if (opening && !settled) { draw(0); return }
             openingRef.current = false
-            if (reduce || !opening) { drawShareCard(ctx, card, format, 1); return }
+            if (reduce || !opening) { draw(1); return }
             const start = performance.now()
             const step = (now) => {
                 const p = Math.min(1, (now - start) / OPENING_MS)
-                drawShareCard(ctx, card, format, p)
+                draw(p)
                 if (p < 1) frame = requestAnimationFrame(step)
             }
             frame = requestAnimationFrame(step)
         })
         return () => { cancelled = true; cancelAnimationFrame(frame) }
-    }, [card, format, reduce])
+    }, [card, format, reduce, present, settled])
 
     // The file to share, ready before the tap.
     useEffect(() => {
         let cancelled = false
         setFile(null)
-        if (!canvasRef.current?.getContext?.('2d')) return undefined
+        if (!settled || !canvasRef.current?.getContext?.('2d')) return undefined
         renderShareCard(card, format)
             .then((blob) => { if (!cancelled) setFile(new File([blob], cardFileName(card, format), { type: 'image/png' })) })
             .catch(() => { if (!cancelled) setStatus('Não consegui fazer a imagem. Tenta outra vez.') })
         return () => { cancelled = true }
-    }, [card, format])
+    }, [card, format, settled])
 
     const shareable = canShareFile(file)
 
