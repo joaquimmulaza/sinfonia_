@@ -86,6 +86,18 @@ describe('Letra with word times', () => {
         expect(fills()).toEqual([1, 0.5])
         expect(document.querySelector('[aria-current] p').className).not.toContain('text-under')
     })
+
+    it('keeps an expression tappable on a line that has word times', () => {
+        const line = { time: '0:01.00', text: 'Spill the beans', words: [{ word: 'Spill', start_time: '0:01.0', end_time: '0:01.4' }, { word: 'the', start_time: '0:01.4', end_time: '0:01.7' }, { word: 'beans', start_time: '0:01.7', end_time: '0:02.2' }] }
+        const data = { lyrics: [line], translation: [] }
+        const expressionsByLine = new Map([[0, [{ phrase: 'Spill the beans', explanation: 'revelar um segredo' }]]])
+        const open = vi.fn()
+        render(<LyricsList data={data} layout="side" activeLineIndex={0} clock={clock} expressionsByLine={expressionsByLine}
+            onOpenExpression={open} lineRefs={{ current: [] }} />)
+        screen.getByRole('button', { name: 'Spill the beans' }).click()
+        expect(open).toHaveBeenCalled()
+        expect(document.querySelectorAll('.karaoke-word')).toHaveLength(3)
+    })
 })
 
 describe('SeekBar', () => {

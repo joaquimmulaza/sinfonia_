@@ -194,14 +194,32 @@ export function SeekBar({ clock, duration, onSeek, disabled, className = '' }) {
 
     useLayoutEffect(() => {
         const painted = {}
+        const animated = typeof fill.current.animate === 'function'
+        let motion = null // { fill, thumb, from, stamp, rate } while the song carries the bar
+        const place = (share) => {
+            fill.current.style.transform = `scaleX(${share})`
+            thumb.current.style.transform = `translate3d(${share * 100}%, 0, 0)`
+        }
+        const stopMotion = () => {
+            motion?.fill.cancel()
+            motion?.thumb.cancel()
+            motion = null
+        }
+        const startMotion = (at, rate) => {
+            stopMotion()
+            const share = Math.min(1, Math.max(0, at / max))
+            const durationMs = Math.max(1, ((max - at) / rate) * 1000)
+            const frames = (from, to) => [{ transform: from }, { transform: to }]
+            motion = {
+                fill: fill.current.animate(frames(`scaleX(${share})`, 'scaleX(1)'), { duration: durationMs, fill: 'both', easing: 'linear' }),
+                thumb: thumb.current.animate(frames(`translate3d(${share * 100}%, 0, 0)`, 'translate3d(100%, 0, 0)'), { duration: durationMs, fill: 'both', easing: 'linear' }),
+                from: at,
+                stamp: performance.now(),
+                rate,
+            }
+        }
         const paint = (time) => {
             const at = Math.min(Math.max(0, time), max)
-            const part = Math.round((at / max) * BAR_PARTS)
-            if (part !== painted.part) {
-                painted.part = part
-                fill.current.style.transform = `scaleX(${part / BAR_PARTS})`
-                thumb.current.style.transform = `translate3d(${(part / BAR_PARTS) * 100}%, 0, 0)`
-            }
             const text = formatClock(at)
             if (text !== painted.text) {
                 painted.text = text
@@ -211,18 +229,33 @@ export function SeekBar({ clock, duration, onSeek, disabled, className = '' }) {
                 // costs a layout. A held slider already has the finger's value.
                 if (!held.current) input.current.value = String(Math.round(at * 10) / 10)
             }
+            const rate = clock.getRate?.() || 1
+            const carrying = animated && !held.current && Boolean(clock.isRunning?.()) && at < max && rate > 0
+            if (carrying) {
+                const implied = motion ? motion.from + ((performance.now() - motion.stamp) / 1000) * motion.rate : null
+                if (!motion || motion.rate !== rate || Math.abs(implied - at) > 0.2) startMotion(at, rate)
+                return
+            }
+            stopMotion()
+            const part = Math.round((at / max) * BAR_PARTS)
+            if (part !== painted.part) {
+                painted.part = part
+                place(part / BAR_PARTS)
+            }
         }
         show.current = paint
         const follow = () => { if (!held.current) paint(clock.peek()) }
         const stop = clock.subscribe(follow)
         paint(held.current?.value ?? clock.peek())
-        return stop
+        return () => { stop(); stopMotion() }
     }, [clock, max, duration])
 
     const hold = () => {
         release.current?.()
         const pointer = { value: null }
         held.current = pointer
+        // The bar stops where the song is; from here only the finger moves it.
+        show.current(clock.peek())
         const events = ['pointerup', 'pointercancel']
         const stop = () => {
             events.forEach((name) => window.removeEventListener(name, drop))

@@ -9,11 +9,28 @@ import { ExplainIcon } from '../icons'
 // Lyrics that came with a time for each word: the line being sung fills like the karaoke, and is the
 // only one that listens to the clock.
 const wordsText = (line) => line.words.map((w) => String(w.word || '').trim()).filter(Boolean).join(' ')
-function LiveWords({ line, nextTime, clock }) {
+function LiveWords({ line, nextTime, clock, expressions, openPhrase, onOpen }) {
     const timing = useMemo(() => lineTiming(line, parseTime(line.time) ?? 0, parseTime(nextTime)), [line, nextTime])
-    const { parts, total } = useMemo(() => karaokeParts(wordsText(line)), [line])
+    const text = wordsText(line) || line.text
+    const { parts, total } = useMemo(() => karaokeParts(text, expressions), [text, expressions])
     const ref = useSweep({ parts, total, timing, clock })
-    return <span ref={ref}>{parts.map((part, i) => <SweepTokens key={i} tokens={part.tokens} />)}</span>
+    return (
+        <span ref={ref}>
+            <ExpressionText text={text} expressions={expressions} openPhrase={openPhrase} onOpen={onOpen}
+                renderPart={(_, i) => <SweepTokens tokens={parts[i]?.tokens} />} />
+        </span>
+    )
+}
+
+// Word-timed lines that are not being sung still show their expressions, without the yellow sweep.
+function TimedWords({ line, expressions, openPhrase, onOpen, sung }) {
+    const text = wordsText(line) || line.text
+    if (!expressions.length) return <span className={sung ? 'text-under' : undefined}>{text}</span>
+    return (
+        <span className={sung ? 'text-under' : undefined}>
+            <ExpressionText text={text} expressions={expressions} openPhrase={openPhrase} onOpen={onOpen} />
+        </span>
+    )
 }
 
 // The whole song. "stacked": each line with its translation under it, upright serif.
@@ -45,8 +62,13 @@ function LyricsList({ data, layout, activeLineIndex, clock, expressionsByLine, o
     const original = (line, idx) => {
         const lineExpressions = expressionsByLine.get(idx) || []
         if (line.words?.length) {
-            if (idx === activeLineIndex) return <LiveWords line={line} nextTime={lyrics[idx + 1]?.time} clock={clock} />
-            return <span className={idx < activeLineIndex ? 'text-under' : undefined}>{wordsText(line)}</span>
+            const openPhrase = openExpression?.lineIndex === idx ? openExpression.phrase : null
+            const onOpen = (expr) => onOpenExpression(expr, idx)
+            if (idx === activeLineIndex) {
+                return <LiveWords line={line} nextTime={lyrics[idx + 1]?.time} clock={clock}
+                    expressions={lineExpressions} openPhrase={openPhrase} onOpen={onOpen} />
+            }
+            return <TimedWords line={line} expressions={lineExpressions} openPhrase={openPhrase} onOpen={onOpen} sung={idx < activeLineIndex} />
         }
         return (
             <ExpressionText text={line.text} expressions={lineExpressions}
@@ -87,12 +109,12 @@ function LyricsList({ data, layout, activeLineIndex, clock, expressionsByLine, o
                         </button>
                         {side ? (
                             <div className="grid grid-cols-2 gap-3">
-                                <p dir="auto" className={`text-[15px] font-medium leading-snug transition-colors duration-200 ${lit ? 'text-under' : ''}`}>{original(line, idx)}</p>
+                                <p dir="auto" className={`text-[15px] font-medium leading-snug ${lit ? 'text-under' : ''}`}>{original(line, idx)}</p>
                                 <div>{tr}</div>
                             </div>
                         ) : (
                             <>
-                                <p dir="auto" className={`text-[17px] font-medium leading-snug transition-colors duration-200 ${lit ? 'text-under' : ''}`}>{original(line, idx)}</p>
+                                <p dir="auto" className={`text-[17px] font-medium leading-snug ${lit ? 'text-under' : ''}`}>{original(line, idx)}</p>
                                 {tr}
                             </>
                         )}

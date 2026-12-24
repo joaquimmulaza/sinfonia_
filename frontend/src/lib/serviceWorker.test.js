@@ -37,14 +37,14 @@ const html = (body, over = {}) => ({ ok: true, redirected: false, headers: new H
 const visit = { request: { method: 'GET', mode: 'navigate', url: 'https://app.test/' } }
 
 describe('sw.js', () => {
-    it('is v4, takes over at once and drops the caches of older versions', async () => {
-        expect(SOURCE).toMatch(/const VERSION = 'v4'/)
-        const { self, stores, fire } = boot({ existing: ['sinfonia-shell-v3', 'sinfonia-assets-v3'] })
+    it('is v5, takes over at once and drops the caches of older versions', async () => {
+        expect(SOURCE).toMatch(/const VERSION = 'v5'/)
+        const { self, stores, fire } = boot({ existing: ['sinfonia-shell-v4', 'sinfonia-assets-v4'] })
         await fire('install')
         expect(self.skipWaiting).toHaveBeenCalled()
         await fire('activate')
         expect(self.clients.claim).toHaveBeenCalled()
-        expect([...stores.keys()]).toEqual(['sinfonia-shell-v4'])
+        expect([...stores.keys()]).toEqual(['sinfonia-shell-v5'])
     })
 
     it('takes pages from the network, past the browser cache, and from the cached shell when offline', async () => {

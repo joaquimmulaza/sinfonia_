@@ -10,11 +10,17 @@ beforeEach(() => { ms = 0; clock = createPlaybackClock({ now: () => ms }) })
 describe('playback clock', () => {
     it('moves between the reports of the player, and stands still when paused', () => {
         clock.sample(10, true)
+        expect(clock.isRunning()).toBe(true)
+        expect(clock.getRate()).toBe(1)
         pass(0.1)
         expect(clock.get()).toBeCloseTo(10.1)
         clock.sample(10.1, false)
+        expect(clock.isRunning()).toBe(false)
         pass(5)
         expect(clock.get()).toBeCloseTo(10.1)
+        const shifted = shiftClock(clock, 2)
+        expect(shifted.isRunning()).toBe(false)
+        expect(shifted.getRate()).toBe(1)
     })
 
     it('ignores a report within the tolerance', () => {
@@ -156,8 +162,8 @@ describe('frames', () => {
     let frames
     beforeEach(() => {
         frames = []
-        vi.stubGlobal('requestAnimationFrame', (fn) => frames.push(fn))
-        vi.stubGlobal('cancelAnimationFrame', () => { frames = [] })
+        vi.stubGlobal('setTimeout', (fn) => { frames.push(fn); return frames.length })
+        vi.stubGlobal('clearTimeout', () => { frames = [] })
     })
     afterEach(() => vi.unstubAllGlobals())
     const tick = () => { pass(1 / 60); frames.splice(0).forEach((fn) => fn()) }
