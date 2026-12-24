@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { CHALLENGE_PARAM, encodeChallenge, gridText, summarize, wordContext } from '@/lib/challenge'
-import { currentDailyStreak } from '@/lib/dailyStreak'
 import { BADGES, monthSummary, streakOf } from '@/lib/progress'
 import { monthCard, renderResultCard, resultCard } from '@/lib/challengeCard'
 import { cardFileName } from '@/lib/shareCard'
@@ -46,7 +45,6 @@ export default function ChallengeResult({ data, language, items, results, record
     const [monthFile, setMonthFile] = useState(null)
     const month = useMemo(() => monthSummary(progress), [progress])
     const streak = progress.streakOn !== false ? streakOf(progress.weeks) : null
-    const daily = currentDailyStreak()
     const { level } = record
     const levelShare = Math.min(1, Math.max(0.04, level.share))
 
@@ -54,7 +52,7 @@ export default function ChallengeResult({ data, language, items, results, record
         ? `${window.location.origin}/?${CHALLENGE_PARAM}=${encodeChallenge({ trackId: data.trackId, language, seed, correct: summary.correct, total: summary.total, onTime: summary.onTime, title: data.title, artist: data.artist })}`
         : null
     const song = [data?.title, data?.artist].filter(Boolean).join(' · ')
-    const text = `${song} no Sinfonia: ${summary.correct}/${summary.total}${summary.onTime ? `, ${summary.onTime} na hora` : ''}\n${gridText(results)}${link ? '\nConsegues bater?' : ''}`
+    const text = `${song} no Sinfonia: ${summary.correct}/${summary.total}${summary.onTime ? `, ${summary.onTime} na hora` : ''}\n${gridText(results)}${link ? '\nE tu, percebes esta?' : ''}`
     const toBeat = challenge?.source === 'friend' ? challenge.toBeat : null
 
     // The pictures are made before the tap: phones open the share menu only straight after one.
@@ -107,7 +105,7 @@ export default function ChallengeResult({ data, language, items, results, record
         },
     )
     const challengeFriend = () => share(
-        { text: `Desafio-te: ${song}. Fiz ${summary.correct} de ${summary.total}. Consegues bater?`, url: link },
+        { text: `Desafio-te: ${song}. Percebi ${summary.correct} de ${summary.total}. E tu?`, url: link },
         async () => {
             await copyText(link || text)
             markCopied('link', 'Link copiado!')
@@ -139,9 +137,7 @@ export default function ChallengeResult({ data, language, items, results, record
                 </p>
                 {toBeat?.correct != null && (
                     <p className="font-semibold text-under">
-                        {summary.correct > toBeat.correct ? `Bateste o teu amigo (${toBeat.correct} de ${toBeat.total}).`
-                            : summary.correct === toBeat.correct ? `Empataste com o teu amigo (${toBeat.correct} de ${toBeat.total}).`
-                                : `O teu amigo fez ${toBeat.correct} de ${toBeat.total}. Revanche?`}
+                        {`O teu amigo percebeu ${toBeat.correct} de ${toBeat.total}.`}
                     </p>
                 )}
                 <div className="mt-1 flex flex-wrap justify-center gap-1.5" role="img" aria-label={`Resultado por pergunta: ${summary.correct} certas de ${summary.total}`}>
@@ -151,12 +147,6 @@ export default function ChallengeResult({ data, language, items, results, record
                     Amarelo: certa à primeira. Azul: certa à segunda. Contorno: falhada.
                     {' '}Na hora: certa à primeira, antes da palavra ser cantada.
                 </p>
-                {daily.alive && daily.streak > 0 && (
-                    <p className="text-sm text-under">
-                        {daily.streak} {daily.streak === 1 ? 'dia seguido' : 'dias seguidos'}
-                        <span className="text-muted-foreground"> · um desafio por dia chega</span>
-                    </p>
-                )}
             </section>
 
             <div className="flex flex-col gap-2">

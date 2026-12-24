@@ -1,0 +1,1 @@
+Skill de terceiros, copiada sem alterações de https://github.com/firzus/agent-skills (skills/engineering/gamification), licença MIT (ver LICENSE). Lida por inteiro a 24 dez 2026: só texto, sem scripts.

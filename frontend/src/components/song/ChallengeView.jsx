@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { MAX_TRIES, buildChallenge, isRight, lineWords, newSeed, resultFor } from '@/lib/challenge'
-import { recordDailyStreak } from '@/lib/dailyStreak'
 import { loadProgress, saveProgress, missedWords, recordPlay, songKey, streakOf, levelOf } from '@/lib/progress'
 import ChallengeResult from './ChallengeResult'
 import { Restart } from '../icons'
@@ -135,7 +134,8 @@ export default function ChallengeView({ data, language, timed, clock, playing, c
     const finish = (allResults) => {
         const out = recordPlay(progress, { data, items, results: allResults, language, source: challenge?.source || null })
         saveProgress(out.progress)
-        recordDailyStreak()
+        // The daily streak (PR #45) is gone: only the weekly one, with a week of grace, stays.
+        try { globalThis.localStorage?.removeItem('sinfonia:desafio:diario') } catch { /* blocked */ }
         setProgress(out.progress)
         setRecord(out)
         setStage('result')
@@ -216,7 +216,7 @@ export default function ChallengeView({ data, language, timed, clock, playing, c
             <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 pt-1">
                 {challenge?.source === 'friend' && toBeat?.correct != null && (
                     <p className="rounded-voice bg-under px-4 py-3 font-semibold text-background">
-                        Um amigo desafiou-te: fez {toBeat.correct} de {toBeat.total}{toBeat.onTime ? `, ${toBeat.onTime} na hora` : ''}. Consegues mais?
+                        Um amigo desafiou-te: fez {toBeat.correct} de {toBeat.total}{toBeat.onTime ? `, ${toBeat.onTime} na hora` : ''}. Vamos ver o que percebem os dois.
                     </p>
                 )}
                 {challenge?.source === 'weekly' && (
