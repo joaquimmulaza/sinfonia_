@@ -39,32 +39,29 @@ describe('groupByLine', () => {
 
 describe('useSyncClock', () => {
     it('plays, pauses, nudges and resets', () => {
-        vi.useFakeTimers();
         let now = 0;
-        const { result } = renderHook(() => useSyncClock({ tickMs: 100, now: () => now }));
+        const { result } = renderHook(() => useSyncClock({ now: () => now }));
 
         act(() => result.current.play());
         now = 2000;
-        act(() => vi.advanceTimersByTime(100));
-        expect(result.current.time).toBeCloseTo(2);
+        expect(result.current.clock.get()).toBeCloseTo(2);
 
         act(() => result.current.nudge(0.5));
-        expect(result.current.time).toBeCloseTo(2.5);
+        expect(result.current.clock.get()).toBeCloseTo(2.5);
         now = 3000;
-        act(() => vi.advanceTimersByTime(100));
-        expect(result.current.time).toBeCloseTo(3.5);
+        expect(result.current.clock.get()).toBeCloseTo(3.5);
 
         act(() => result.current.pause());
         now = 9000;
-        act(() => vi.advanceTimersByTime(500));
-        expect(result.current.time).toBeCloseTo(3.5);
+        expect(result.current.clock.get()).toBeCloseTo(3.5);
 
+        // Stops at the start of the song, and only counts what it really moved.
         act(() => result.current.nudge(-10));
-        expect(result.current.time).toBe(0);
+        expect(result.current.clock.get()).toBe(0);
+        expect(result.current.nudged).toBeCloseTo(-3);
 
         act(() => result.current.reset());
         expect(result.current.playing).toBe(false);
-        vi.useRealTimers();
     });
 });
 

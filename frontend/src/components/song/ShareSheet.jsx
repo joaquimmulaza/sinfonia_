@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { motion, useReducedMotion } from 'framer-motion'
+import { motion, useIsPresent, useReducedMotion } from 'framer-motion'
 import { Close, DownloadIcon, ShareIcon } from '../icons'
 import { FORMATS, APP_URL, MAX_CARD_CHARS, cardFileName, cardFromSong, drawShareCard, loadCardFonts, renderShareCard } from '@/lib/shareCard'
 
@@ -51,6 +51,7 @@ const canShareFile = (file) => {
 // pressed, because phones only open the share menu straight after a tap.
 export default function ShareSheet({ data, index, expressionsByLine, desktop, onClose }) {
     const reduce = useReducedMotion()
+    const present = useIsPresent()
     const [format, setFormatState] = useState(readFormat)
     const [status, setStatus] = useState('')
     const [sel, setSel] = useState([index])
@@ -214,12 +215,12 @@ export default function ShareSheet({ data, index, expressionsByLine, desktop, on
             <div className="mt-3 flex gap-2">
                 {shareable && (
                     <button type="button" onClick={share}
-                        className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-full bg-primary font-semibold text-primary-foreground transition-transform duration-150 ease-out active:scale-[0.97]">
+                        className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-full bg-primary font-semibold text-primary-foreground pressable">
                         <ShareIcon size={20} /> Partilhar
                     </button>
                 )}
                 <button type="button" onClick={save} disabled={!file}
-                    className={`flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-full font-semibold transition-transform duration-150 ease-out active:scale-[0.97] disabled:opacity-50 ${shareable ? 'shadow-[inset_0_0_0_1.5px_hsl(var(--border))]' : 'bg-primary text-primary-foreground'}`}>
+                    className={`flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-full font-semibold pressable disabled:opacity-50 ${shareable ? 'shadow-[inset_0_0_0_1.5px_hsl(var(--border))]' : 'bg-primary text-primary-foreground'}`}>
                     <DownloadIcon size={20} /> Guardar imagem
                 </button>
             </div>
@@ -228,13 +229,16 @@ export default function ShareSheet({ data, index, expressionsByLine, desktop, on
     )
 
     return (
-        <div className="fixed inset-0 z-50 flex items-end justify-center lg:items-center">
+        <div inert={!present} aria-hidden={present ? undefined : true} className="fixed inset-0 z-50 flex items-end justify-center lg:items-center">
             <motion.div aria-hidden="true" onClick={onClose}
-                initial={{ opacity: 0 }} animate={{ opacity: 0.6 }} transition={{ duration: 0.25 }}
+                initial={{ opacity: 0 }} animate={{ opacity: 0.6 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}
                 className="absolute inset-0 bg-[#05061a]" />
             <motion.section role="dialog" aria-modal="true" aria-label="Partilhar este verso"
                 initial={reduce ? { opacity: 0 } : desktop ? { opacity: 0, y: 8 } : { y: '100%' }}
                 animate={reduce ? { opacity: 1 } : desktop ? { opacity: 1, y: 0 } : { y: 0 }}
+                exit={reduce ? { opacity: 0, transition: { duration: 0.15 } } : desktop
+                    ? { opacity: 0, y: 8, transition: { duration: 0.15 } }
+                    : { y: '100%', transition: { duration: 0.3, ease: [0.32, 0.72, 0, 1] } }}
                 transition={desktop ? { duration: 0.25, ease: [0.23, 1, 0.32, 1] } : { duration: 0.4, ease: [0.32, 0.72, 0, 1] }}
                 className={`relative flex flex-col bg-card px-5 pt-4 ${desktop
                     ? 'h-[min(88dvh,820px)] w-[min(92vw,460px)] rounded-[28px] pb-4'
