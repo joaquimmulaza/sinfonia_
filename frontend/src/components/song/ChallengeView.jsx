@@ -227,7 +227,7 @@ export default function ChallengeView({ data, language, timed, currentTime, play
                 <div role="group" aria-label="Como responder" className="grid grid-cols-2 rounded-full bg-card p-1">
                     {[['choose', 'Escolher'], ['type', 'Escrever']].map(([id, label]) => (
                         <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)}
-                            className={`min-h-[40px] rounded-full text-sm font-medium transition-colors duration-200 ${mode === id ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground'}`}>
+                            className={`min-h-[44px] rounded-full text-sm font-medium transition-colors duration-200 ${mode === id ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground'}`}>
                             {label}
                         </button>
                     ))}

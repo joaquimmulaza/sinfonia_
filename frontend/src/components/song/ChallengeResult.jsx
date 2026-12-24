@@ -183,7 +183,7 @@ export default function ChallengeResult({ data, language, items, results, record
                         ) : <span className="text-muted-foreground">Sequência de semanas desligada</span>}
                     </p>
                     <button type="button" onClick={() => onStreakToggle(!streak)} aria-pressed={Boolean(streak)}
-                        className="min-h-[40px] shrink-0 rounded-full px-3 text-sm text-muted-foreground shadow-[inset_0_0_0_1.5px_hsl(var(--border))] hover:text-foreground">
+                        className="min-h-[44px] shrink-0 rounded-full px-3 text-sm text-muted-foreground shadow-[inset_0_0_0_1.5px_hsl(var(--border))] hover:text-foreground">
                         {streak ? 'Desligar' : 'Ligar'}
                     </button>
                 </div>

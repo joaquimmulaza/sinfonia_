@@ -1,4 +1,6 @@
-import React, { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import React, { Suspense, lazy, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
+import { AnimatePresence } from 'framer-motion'
+import ViewFade from './components/ViewFade'
 import Home from './components/home/Home'
 import SpotifyConnect, { persistSpotifyConnection } from './components/SpotifyConnect'
 import SavedList from './components/home/SavedList'
@@ -83,7 +85,12 @@ const toPortuguese = (message) => {
 }
 
 function App() {
-    const [view, setView] = useState('input') // input, loading, candidates, listen-failed, results
+    // input, loading, candidates, listen-failed, results. Each visit has its own number, so coming back
+    // to a screen that is still fading out opens a new one instead of the old one with its old fields.
+    const [{ view, visit }, setView] = useReducer(
+        (now, next) => (now.view === next ? now : { view: next, visit: now.visit + 1 }),
+        { view: 'input', visit: 0 },
+    )
     const [listening, setListening] = useState(null) // { note, video, onNotThis } while Gemini listens to a video
     const [listenError, setListenError] = useState(null)
     const [loadingMessages, setLoadingMessages] = useState(FINDING_MESSAGES)
@@ -466,18 +473,20 @@ function App() {
         setError(null)
     }
 
-    if (view === 'results' && data) {
-        return (
-            <div id="root-results" className="flex min-h-[100dvh] flex-col bg-background text-foreground">
-                <Suspense fallback={<Waiting messages={loadingMessages} />}>
-                    <SongScreen data={data} audioFile={request?.file || null} language={request?.language?.name || request?.language || 'Portuguese'} onBack={handleReset} />
-                </Suspense>
-            </div>
-        )
-    }
+    useLayoutEffect(() => { if (window.scrollY) window.scrollTo(0, 0) }, [view])
 
-    return (
-        <div className="flex min-h-[100dvh] flex-col bg-background text-foreground">
+    // Screens cross over: the new one is there at once while the old one, taken out of the layout,
+    // fades away. Nothing waits for an exit to finish.
+    const song = view === 'results' && data ? (
+        <ViewFade key={`song-${visit}`} id="root-results" className="flex min-h-[100dvh] w-full flex-col bg-background text-foreground">
+            <Suspense fallback={<Waiting messages={loadingMessages} />}>
+                <SongScreen data={data} audioFile={request?.file || null} language={request?.language?.name || request?.language || 'Portuguese'} onBack={handleReset} />
+            </Suspense>
+        </ViewFade>
+    ) : null
+
+    const shell = (
+        <ViewFade key="shell" className="flex min-h-[100dvh] w-full flex-col bg-background text-foreground">
             <header className="header-home-safe">
                 <div className="mx-auto flex h-14 w-full max-w-md items-center justify-between px-4 sm:max-w-2xl">
                     <Wordmark />
@@ -492,80 +501,90 @@ function App() {
                 </div>
             )}
 
-            <main className="flex flex-1 flex-col px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-                {view === 'input' && (
-                    <div className="flex flex-col gap-2">
-                        {error && (
-                            <div role="alert" className="mx-auto mt-4 flex w-full max-w-md items-start gap-3 rounded-reply bg-card p-4">
-                                <Warning className="mt-0.5 shrink-0 text-under" />
-                                <div>
-                                    <p className="font-semibold">Não conseguimos analisar a música</p>
-                                    <p className="text-sm leading-relaxed text-muted-foreground">{error}</p>
+            <main className="relative flex flex-1 flex-col px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+                <AnimatePresence mode="popLayout" initial={false}>
+                    {view === 'input' && (
+                        <ViewFade key={visit} className="flex flex-col gap-2">
+                            {error && (
+                                <div role="alert" className="mx-auto mt-4 flex w-full max-w-md items-start gap-3 rounded-reply bg-card p-4">
+                                    <Warning className="mt-0.5 shrink-0 text-under" />
+                                    <div>
+                                        <p className="font-semibold">Não conseguimos analisar a música</p>
+                                        <p className="text-sm leading-relaxed text-muted-foreground">{error}</p>
+                                    </div>
                                 </div>
-                            </div>
-                        )}
-                        {weekly && (
-                            <button type="button" onClick={() => openChallenge(weekly, 'weekly')}
-                                className="mx-auto mt-3 flex w-full max-w-md items-center gap-3 rounded-voice bg-under px-4 py-3 text-left text-background transition-transform duration-150 ease-out active:scale-[0.97]">
-                                <span className="flex-1">
-                                    <span className="block text-sm font-medium">Desafio da semana</span>
-                                    <span className="block truncate text-lg font-semibold">{weekly.title} · {weekly.artist}</span>
-                                </span>
-                                <span className="text-sm font-semibold">Jogar</span>
-                            </button>
-                        )}
-                        <SpotifyConnect
-                            key={spotifyKey}
-                            language={request?.language || languages[1]}
-                            onStatusMessage={setSpotifyStatus}
-                            onOpenTrack={(track) => {
-                                const lang = request?.language || languages[1]
-                                if (track.searchQuery) {
-                                    handleAnalyze({ mode: 'search', query: track.searchQuery, language: lang })
-                                    return
-                                }
-                                handlePick(track, { language: lang })
-                            }}
-                        />
-                        {spotifyStatus && (
-                            <p role="status" className="mx-auto w-full max-w-md text-center text-sm text-tongue">{spotifyStatus}</p>
-                        )}
-                        <Home onAnalyze={handleAnalyze} onFileChosen={prepareFile} initialMode={request?.mode && request.mode !== 'recent' && request.mode !== 'deep' ? request.mode : 'search'} />
-                        <SavedList items={recent} onOpen={handleOpenRecent} onRemove={handleRemoveRecent} />
-                    </div>
-                )}
+                            )}
+                            {weekly && (
+                                <button type="button" onClick={() => openChallenge(weekly, 'weekly')}
+                                    className="mx-auto mt-3 flex w-full max-w-md items-center gap-3 rounded-voice bg-under px-4 py-3 text-left text-background transition-transform duration-150 ease-out active:scale-[0.97]">
+                                    <span className="flex-1">
+                                        <span className="block text-sm font-medium">Desafio da semana</span>
+                                        <span className="block truncate text-lg font-semibold">{weekly.title} · {weekly.artist}</span>
+                                    </span>
+                                    <span className="text-sm font-semibold">Jogar</span>
+                                </button>
+                            )}
+                            <SpotifyConnect
+                                key={spotifyKey}
+                                language={request?.language || languages[1]}
+                                onStatusMessage={setSpotifyStatus}
+                                onOpenTrack={(track) => {
+                                    const lang = request?.language || languages[1]
+                                    if (track.searchQuery) {
+                                        handleAnalyze({ mode: 'search', query: track.searchQuery, language: lang })
+                                        return
+                                    }
+                                    handlePick(track, { language: lang })
+                                }}
+                            />
+                            {spotifyStatus && (
+                                <p role="status" className="mx-auto w-full max-w-md text-center text-sm text-tongue">{spotifyStatus}</p>
+                            )}
+                            <Home onAnalyze={handleAnalyze} onFileChosen={prepareFile} initialMode={request?.mode && request.mode !== 'recent' && request.mode !== 'deep' ? request.mode : 'search'} />
+                            <SavedList items={recent} onOpen={handleOpenRecent} onRemove={handleRemoveRecent} />
+                        </ViewFade>
+                    )}
 
-                {view === 'loading' && (
-                    <Waiting messages={loadingMessages} onCancel={handleReset}
-                        note={listening?.note} video={listening?.video} onNotThis={listening?.onNotThis} />
-                )}
+                    {view === 'loading' && (
+                        <ViewFade key={visit} className="flex flex-1 flex-col">
+                            <Waiting messages={loadingMessages} onCancel={handleReset}
+                                note={listening?.note} video={listening?.video} onNotThis={listening?.onNotThis} />
+                        </ViewFade>
+                    )}
 
-                {view === 'listen-failed' && (
-                    <div className="flex flex-1 flex-col pt-2">
-                        <ListenFailed message={listenError?.text} onRetry={listenError?.retry} onBack={handleReset} onUpload={handleUploadInstead} onSearchByName={handleSearchByName} />
-                    </div>
-                )}
+                    {view === 'listen-failed' && (
+                        <ViewFade key={visit} className="flex flex-1 flex-col pt-2">
+                            <ListenFailed message={listenError?.text} onRetry={listenError?.retry} onBack={handleReset} onUpload={handleUploadInstead} onSearchByName={handleSearchByName} />
+                        </ViewFade>
+                    )}
 
-                {view === 'candidates' && candidates && (
-                    <div className="pt-2">
-                        <Candidates
-                            result={candidates}
-                            onPick={handlePick}
-                            onBack={handleReset}
-                            onFallback={request?.mode === 'file'
-                                ? () => runFullAnalysis(request.file, request.language)
-                                : request?.mode === 'link' && candidates.candidates?.length
-                                    ? () => listenToLink(candidates, request.language, true)
-                                    : null}
-                            onSearchByName={handleSearchByName}
-                            fromLink={request?.mode === 'link'}
-                            fallbackLabel={request?.mode === 'link'
-                                ? 'Não é nenhuma destas: ouvir o vídeo'
-                                : candidates.candidates?.length ? 'Não é nenhuma destas: ouvir a música toda' : 'Ouvir a música toda e escrever a letra'}
-                        />
-                    </div>
-                )}
+                    {view === 'candidates' && candidates && (
+                        <ViewFade key={visit} className="pt-2">
+                            <Candidates
+                                result={candidates}
+                                onPick={handlePick}
+                                onBack={handleReset}
+                                onFallback={request?.mode === 'file'
+                                    ? () => runFullAnalysis(request.file, request.language)
+                                    : request?.mode === 'link' && candidates.candidates?.length
+                                        ? () => listenToLink(candidates, request.language, true)
+                                        : null}
+                                onSearchByName={handleSearchByName}
+                                fromLink={request?.mode === 'link'}
+                                fallbackLabel={request?.mode === 'link'
+                                    ? 'Não é nenhuma destas: ouvir o vídeo'
+                                    : candidates.candidates?.length ? 'Não é nenhuma destas: ouvir a música toda' : 'Ouvir a música toda e escrever a letra'}
+                            />
+                        </ViewFade>
+                    )}
+                </AnimatePresence>
             </main>
+        </ViewFade>
+    )
+
+    return (
+        <div className="relative min-h-[100dvh] bg-background">
+            <AnimatePresence mode="popLayout" initial={false}>{song || shell}</AnimatePresence>
         </div>
     )
 }

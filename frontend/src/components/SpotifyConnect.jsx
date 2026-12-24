@@ -186,7 +186,7 @@ export default function SpotifyConnect({ language, onOpenTrack, onStatusMessage 
             <div className="mx-auto mt-3 flex w-full max-w-md flex-col gap-2 rounded-voice bg-card px-4 py-3">
                 <p className="text-sm text-muted-foreground">Detetar o que ouves no Spotify</p>
                 <button type="button" disabled={busy} onClick={connect}
-                    className="min-h-[44px] rounded-full bg-primary text-sm font-semibold text-primary-foreground disabled:opacity-50">
+                    className="pressable min-h-[44px] rounded-full bg-primary text-sm font-semibold text-primary-foreground disabled:opacity-50">
                     Ligar Spotify
                 </button>
             </div>
@@ -214,7 +214,7 @@ export default function SpotifyConnect({ language, onOpenTrack, onStatusMessage 
                         <p className="truncate text-sm text-muted-foreground">{nowPlaying.artist}</p>
                     </div>
                     <button type="button" onClick={openLyrics}
-                        className="shrink-0 rounded-full bg-under px-3 py-2 text-xs font-semibold text-background">
+                        className="pressable min-h-[44px] shrink-0 rounded-full bg-under px-3 py-2 text-xs font-semibold text-background">
                         Abrir letra + significado
                     </button>
                 </div>
@@ -230,7 +230,7 @@ export default function SpotifyConnect({ language, onOpenTrack, onStatusMessage 
                         </button>
                     ) : (
                         <button type="button" disabled={busy} onClick={enablePush}
-                            className="min-h-[40px] w-full rounded-full border border-border text-sm font-medium">
+                            className="pressable min-h-[44px] w-full rounded-full border border-border text-sm font-medium">
                             Ativar notificações
                         </button>
                     )}

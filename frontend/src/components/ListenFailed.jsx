@@ -5,14 +5,14 @@ import { CaretLeft, Warning } from './icons'
 // then the two ways that can still work. A file the user has is heard directly; a name may find
 // the song under another title. When the failure may pass by itself (Gemini busy), trying again comes first.
 const PRIMARY = 'min-h-[52px] rounded-full bg-primary text-[17px] font-semibold text-primary-foreground transition-transform duration-150 ease-out active:scale-[0.97] motion-reduce:active:scale-100'
-const GHOST = 'min-h-[48px] rounded-full px-5 font-medium shadow-[inset_0_0_0_1.5px_hsl(var(--border))] transition-colors duration-150 hover:bg-card'
+const GHOST = 'min-h-[48px] rounded-full px-5 font-medium shadow-[inset_0_0_0_1.5px_hsl(var(--border))] pressable hover:bg-card'
 
 export default function ListenFailed({ message, onRetry, onBack, onUpload, onSearchByName }) {
     return (
         <div className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4">
             <div className="flex items-center gap-1">
                 <button type="button" onClick={onBack} aria-label="Voltar"
-                    className="-ml-2 grid h-11 w-11 place-items-center rounded-full transition-colors duration-150 hover:bg-card">
+                    className="-ml-2 grid h-11 w-11 place-items-center rounded-full pressable hover:bg-card">
                     <CaretLeft />
                 </button>
                 <h1 className="text-xl font-semibold leading-tight">Não encontrámos a letra desta música</h1>

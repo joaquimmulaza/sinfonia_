@@ -1,21 +1,31 @@
-import React, { useRef } from 'react'
-import { motion, useReducedMotion } from 'framer-motion'
+import React, { memo, useRef } from 'react'
+import { AnimatePresence } from 'framer-motion'
 import { parseTime } from '@/lib/time'
+import { useClockValue } from '@/lib/playbackClock'
 import { ExpressionText, ExpressionNote } from './Expression'
 import { ExplainIcon } from '../icons'
 
-const EASE = [0.23, 1, 0.32, 1]
+// Lyrics that came with a time for each word: the words already sung are yellow. Only the line
+// being sung listens to the clock.
+function TimedWords({ words, sung }) {
+    return words.map((w, i) => (
+        <span key={i} className={`transition-colors duration-150 ${i < sung ? 'text-under' : ''}`}>{w.word} </span>
+    ))
+}
+function LiveWords({ words, clock }) {
+    const sung = useClockValue(clock, (time) => words.filter((w) => time >= (parseTime(w.start_time) ?? Infinity)).length)
+    return <TimedWords words={words} sung={sung} />
+}
 
 // The whole song. "stacked": each line with its translation under it, upright serif.
-// "side": original on the left, translation on the right, like a bilingual songbook; the two
-// columns arrive from opposite sides and meet in the middle (250 ms), like the two shapes.
-export default function LyricsList({ data, layout, activeLineIndex, currentTime, expressionsByLine, openExpression,
+// "side": original on the left, translation on the right, like a bilingual songbook. The two
+// layouts are the same list, so changing between them keeps the reader's place.
+// Memoised: it renders when the line changes, never with the clock.
+function LyricsList({ data, layout, activeLineIndex, clock, expressionsByLine, openExpression,
     onOpenExpression, onCloseExpression, onLineOpen, onLineShare, lineRefs }) {
     const { lyrics = [], translation = [] } = data
     const pending = data.pending || {}
-    const reduce = useReducedMotion()
     const side = layout === 'side'
-    const slide = (dir) => (reduce || !side ? false : { opacity: 0, x: 12 * dir })
 
     // A long press on a line goes straight to sharing it (the button in "Este verso" does the same).
     const press = useRef({ timer: 0, x: 0, y: 0, fired: false })
@@ -36,10 +46,9 @@ export default function LyricsList({ data, layout, activeLineIndex, currentTime,
     const original = (line, idx) => {
         const lineExpressions = expressionsByLine.get(idx) || []
         if (line.words?.length) {
-            return line.words.map((w, i) => {
-                const start = parseTime(w.start_time) ?? Infinity
-                return <span key={i} className={`transition-colors duration-150 ${currentTime >= start ? 'text-under' : ''}`}>{w.word} </span>
-            })
+            return idx === activeLineIndex
+                ? <LiveWords words={line.words} clock={clock} />
+                : <TimedWords words={line.words} sung={idx < activeLineIndex ? line.words.length : 0} />
         }
         return (
             <ExpressionText text={line.text} expressions={lineExpressions}
@@ -61,7 +70,7 @@ export default function LyricsList({ data, layout, activeLineIndex, currentTime,
                 const openHere = openExpression?.lineIndex === idx
                 const tr = translated
                     ? <p dir="auto" lang={data.language || undefined} className={`font-serif text-[1.1875rem] leading-[1.35] transition-colors duration-200 ${active ? 'text-tongue' : 'text-tongue/70'}`}>{translated}</p>
-                    : pending.translation ? <div aria-hidden="true" className="mt-1 h-3 w-3/5 rounded-full bg-card" /> : null
+                    : pending.translation ? <div aria-hidden="true" className="mt-1 h-3 w-3/5 rounded-full bg-card motion-safe:animate-pulse" /> : null
                 return (
                     <div key={idx} ref={(el) => { lineRefs.current[idx] = el }}
                         aria-current={active ? 'true' : undefined}
@@ -77,9 +86,8 @@ export default function LyricsList({ data, layout, activeLineIndex, currentTime,
                         </button>
                         {side ? (
                             <div className="grid grid-cols-2 gap-3">
-                                <motion.p dir="auto" initial={slide(-1)} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.25, ease: EASE }}
-                                    className={`text-[15px] font-medium leading-snug ${active ? 'text-under' : ''}`}>{original(line, idx)}</motion.p>
-                                <motion.div initial={slide(1)} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.25, ease: EASE }}>{tr}</motion.div>
+                                <p dir="auto" className={`text-[15px] font-medium leading-snug transition-colors duration-200 ${active ? 'text-under' : ''}`}>{original(line, idx)}</p>
+                                <div>{tr}</div>
                             </div>
                         ) : (
                             <>
@@ -87,10 +95,14 @@ export default function LyricsList({ data, layout, activeLineIndex, currentTime,
                                 {tr}
                             </>
                         )}
-                        {openHere && <ExpressionNote expression={openExpression} onClose={onCloseExpression} />}
+                        <AnimatePresence>
+                            {openHere && <ExpressionNote key={openExpression.phrase} expression={openExpression} onClose={onCloseExpression} />}
+                        </AnimatePresence>
                     </div>
                 )
             })}
         </section>
     )
 }
+
+export default memo(LyricsList)
