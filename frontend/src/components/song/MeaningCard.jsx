@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { useReducedMotion } from 'framer-motion'
 import { EncontroMark } from '../brand/Encontro'
 
 // A part that is still on its way, or that failed with a way to try again. No pulsing dots.
@@ -28,6 +29,7 @@ export function PartStatus({ pending, error, onRetry, pendingText }) {
 
 // What the song means, before the lyrics. On a phone the details fold away.
 export default function MeaningCard({ meaning, pending, error, onRetry, compact }) {
+    const reduce = useReducedMotion()
     const [expanded, setExpanded] = useState(!compact)
     useEffect(() => setExpanded(!compact), [compact])
 
@@ -46,10 +48,10 @@ export default function MeaningCard({ meaning, pending, error, onRetry, compact 
             </p>
             <p className="mt-1 font-serif text-[1.375rem] leading-snug">{meaning.summary}</p>
             {hasMore && (
-                // The row grows from 0 to its content, so the lyrics below move down instead of jumping.
+                // Height snaps once; the reveal itself is opacity, transform and clip-path on the compositor.
                 <div inert={!expanded} aria-hidden={expanded ? undefined : true}
-                    className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${expanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
-                    <div className="min-h-0 overflow-hidden">
+                    className={`meaning-fold ${expanded ? 'is-open' : ''} ${reduce ? 'is-reduced' : ''}`}>
+                    <div className="meaning-fold-inner">
                         {meaning.context && <p className="pt-3 text-[15px] leading-relaxed text-muted-foreground">{meaning.context}</p>}
                         {(meaning.metaphors || []).length > 0 && (
                             <ul className="flex flex-col gap-2 pt-3">

@@ -2,7 +2,7 @@
 // API calls go to another origin and are never cached here.
 // The build adds its own hash to this (see vite.config.js), so every deploy is a new service worker and
 // an open app hears about it (src/lib/registerServiceWorker.js).
-const VERSION = 'v5'
+const VERSION = 'v6'
 const SHELL_CACHE = `sinfonia-shell-${VERSION}`
 const ASSET_CACHE = `sinfonia-assets-${VERSION}`
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png']
@@ -20,7 +20,7 @@ self.addEventListener('activate', (event) => {
 })
 
 self.addEventListener('push', (event) => {
-    let data = {}
+    let data
     try {
         data = event.data ? event.data.json() : {}
     } catch {

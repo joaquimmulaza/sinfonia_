@@ -91,7 +91,7 @@ function LyricsList({ data, layout, activeLineIndex, clock, expressionsByLine, o
                 const translated = translation[idx]?.text
                 const openHere = openExpression?.lineIndex === idx
                 const tr = translated
-                    ? <p dir="auto" lang={data.language || undefined} className={`font-serif text-[1.1875rem] leading-[1.35] text-tongue transition-opacity duration-200 ${active ? '' : 'opacity-70'}`}>{translated}</p>
+                    ? <p dir="auto" lang={data.language || undefined} className={`lyric-tr font-serif text-[1.1875rem] leading-[1.35] text-tongue ${active ? 'is-active' : ''}`}>{translated}</p>
                     : pending.translation ? <div aria-hidden="true" className="mt-1 h-3 w-3/5 rounded-full bg-card motion-safe:animate-pulse" /> : null
                 return (
                     <div key={idx} ref={(el) => { lineRefs.current[idx] = el }}
@@ -99,12 +99,12 @@ function LyricsList({ data, layout, activeLineIndex, clock, expressionsByLine, o
                         onClick={() => { if (press.current.fired) { press.current.fired = false; return } onLineOpen(idx) }}
                         onPointerDown={(e) => startPress(e, idx)} onPointerMove={movePress} onPointerUp={endPress} onPointerCancel={endPress}
                         onContextMenu={onLineShare ? (e) => e.preventDefault() : undefined}
-                        className="group relative cursor-pointer rounded-voice [-webkit-touch-callout:none] [@media(pointer:coarse)]:select-none py-2.5 pl-3 pr-12 text-left isolate">
-                        <span aria-hidden="true" className={`absolute inset-0 -z-10 rounded-[inherit] bg-card transition-opacity duration-200 ease-out ${active ? '' : 'opacity-0 group-hover:opacity-50'}`} />
+                        className="lyric-line group relative cursor-pointer rounded-voice [-webkit-touch-callout:none] [@media(pointer:coarse)]:select-none py-2.5 pl-3 pr-12 text-left isolate">
+                        <span aria-hidden="true" className={`lyric-line-bg ${active ? 'is-active' : ''}`} />
                         {/* The whole line opens "Este verso" on tap; this button does the same for keyboards and screen readers. */}
                         <button type="button" aria-label={`Abrir este verso: ${line.text}`}
                             onClick={(e) => { e.stopPropagation(); onLineOpen(idx) }}
-                            className={`absolute right-1 top-1.5 grid h-11 w-11 place-items-center rounded-full text-muted-foreground transition-opacity duration-150 focus-visible:opacity-100 group-hover:opacity-100 ${active ? 'opacity-100' : 'opacity-0'}`}>
+                            className={`lyric-line-open absolute right-1 top-1.5 grid h-11 w-11 place-items-center rounded-full text-muted-foreground focus-visible:opacity-100 group-hover:opacity-100 ${active ? 'is-active' : ''}`}>
                             <ExplainIcon size={20} accent={active} />
                         </button>
                         {side ? (

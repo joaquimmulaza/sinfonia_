@@ -63,12 +63,12 @@
   /* A sung word: the white word, and over it the same word in yellow inside a window. The window
      slides in from the side and the yellow word slides the other way by as much, so the letters stay
      still while the yellow crosses them. Only transforms change: the letters are painted once. */
-  .karaoke-word { position: relative; white-space: nowrap; contain: layout style; }
+  .karaoke-word { position: relative; white-space: nowrap; contain: layout style paint; }
   .karaoke-sweep {
     /* A little larger than the word, so accents and slanted letters are not cut. */
     position: absolute; inset: -0.3em -0.08em;
     overflow: hidden; pointer-events: none; user-select: none;
-    contain: layout style;
+    contain: layout style paint;
   }
   .karaoke-lit { display: flex; align-items: center; height: 100%; padding: 0 0.08em; color: hsl(var(--under)); }
   .karaoke-lit::before { content: attr(data-text); white-space: pre; }
@@ -89,9 +89,45 @@
   .seek-input:disabled { cursor: default; }
   .seek-input::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 44px; }
   .seek-input::-moz-range-thumb { width: 28px; height: 44px; border: 0; }
-  .seek-thumb { position: absolute; inset: 0 14px; pointer-events: none; }
+  .seek-thumb { position: absolute; inset: 0 14px; pointer-events: none; contain: layout style paint; }
   .seek-thumb::before { content: ''; position: absolute; left: -8px; top: calc(50% - 8px); width: 16px; height: 16px; border-radius: 50%; background: hsl(var(--primary)); }
   .seek-input:focus-visible ~ .seek-thumb::before { outline: 2px solid hsl(var(--ring)); outline-offset: 3px; }
+  .seek-fill { contain: layout style paint; }
+
+  /* Line switches only fade isolated layers. The card colour stays put, so the compositor can
+     change opacity without painting the line again or invalidating the words inside it. */
+  .lyric-line { contain: layout style paint; }
+  .lyric-line-bg {
+    position: absolute; inset: 0; z-index: -10; border-radius: inherit;
+    background: hsl(var(--card)); opacity: 0; pointer-events: none;
+    transform: translateZ(0); contain: paint;
+  }
+  .lyric-line-bg.is-active { opacity: 1; }
+  .group:hover .lyric-line-bg:not(.is-active) { opacity: 0.5; }
+  .lyric-tr { opacity: 0.7; transform: translateZ(0); contain: paint; }
+  .lyric-tr.is-active { opacity: 1; }
+  .lyric-line-open { opacity: 0; transform: translateZ(0); contain: paint; }
+  .lyric-line-open.is-active { opacity: 1; }
+  @media (prefers-reduced-motion: no-preference) {
+    .lyric-line-bg, .lyric-tr, .lyric-line-open { transition: opacity 200ms ease-out; will-change: opacity; }
+  }
+
+  /* Meaning details: the row height changes once, then the inner layer fades on the compositor. */
+  .meaning-fold { display: grid; grid-template-rows: 0fr; }
+  .meaning-fold.is-open { grid-template-rows: 1fr; }
+  .meaning-fold-inner { min-height: 0; overflow: hidden; transform: translateZ(0); contain: paint; }
+  @media (prefers-reduced-motion: no-preference) {
+    .meaning-fold:not(.is-reduced) .meaning-fold-inner {
+      transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out), clip-path 200ms var(--ease-out);
+      will-change: opacity, transform, clip-path;
+    }
+    .meaning-fold:not(.is-open):not(.is-reduced) .meaning-fold-inner {
+      opacity: 0; transform: translate3d(0, -0.35rem, 0); clip-path: inset(0 0 100% 0);
+    }
+    .meaning-fold.is-open:not(.is-reduced) .meaning-fold-inner {
+      opacity: 1; transform: translate3d(0, 0, 0); clip-path: inset(0 0 0 0);
+    }
+  }
 
   /* The two Encontro shapes while the app works. In CSS, so they keep moving when scripts are busy. */
   .encontro-drift { animation: encontro-drift 2.2s var(--ease-in-out) infinite alternate; }

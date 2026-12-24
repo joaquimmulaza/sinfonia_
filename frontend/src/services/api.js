@@ -20,10 +20,10 @@ async function request(path, options = {}) {
     } catch (error) {
         console.error("Request failed:", error);
         if (navigator.onLine === false) {
-            throw new Error("Estás offline. Liga-te à internet para analisar uma música nova.");
+            throw new Error("Estás offline. Liga-te à internet para analisar uma música nova.", { cause: error });
         }
         // The firewall's 429 carries no CORS headers, so the browser reports it as a failed request.
-        throw new Error(LIMITED_PATH.test(path) ? LIMITED_NETWORK_MESSAGE : "Não foi possível contactar o servidor. Tenta outra vez.");
+        throw new Error(LIMITED_PATH.test(path) ? LIMITED_NETWORK_MESSAGE : "Não foi possível contactar o servidor. Tenta outra vez.", { cause: error });
     }
     if (response.status === 429) {
         const error = new Error(LIMIT_MESSAGE);

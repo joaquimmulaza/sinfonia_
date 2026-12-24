@@ -25,7 +25,7 @@ export const SANS = '"Outfit Variable", Outfit, "Noto Sans", system-ui, sans-ser
 export const SERIF = '"Instrument Serif", "Noto Serif", Georgia, serif'
 export const SHAPE_A = 'M110 360V210A100 100 0 0 1 210 110H226A100 100 0 0 1 326 210V260A100 100 0 0 1 226 360Z'
 const SHAPE_B = 'M402 152V302A100 100 0 0 1 302 402H286A100 100 0 0 1 186 302V252A100 100 0 0 1 286 152Z'
-const RTL = /[֐-ࣿיִ-﷿ﹰ-﻿]/
+const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/
 // Scripts written without spaces between words; these wrap between characters.
 const NO_SPACES = /[぀-ヿ㐀-鿿豈-﫿฀-๿]/
 
