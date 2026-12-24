@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { loadYouTubeApi } from '@/lib/youtube'
-import { createPollReader, useClockValue } from '@/lib/playbackClock'
+import { createPollReader } from '@/lib/playbackClock'
 import { formatShift } from '@/lib/karaoke'
 import { PlayIcon, PauseIcon } from '../icons'
 
@@ -304,7 +304,17 @@ export function SeekBar({ clock, duration, onSeek, disabled, className = '' }) {
 }
 
 export function ClockTime({ clock, className }) {
-    return <span className={className}>{formatClock(useClockValue(clock, Math.floor))}</span>
+    const ref = useRef(null)
+    useLayoutEffect(() => {
+        const paint = () => {
+            const text = formatClock(clock.peek())
+            if (ref.current && ref.current.textContent !== text) ref.current.textContent = text
+        }
+        const stop = clock.subscribe(paint)
+        paint()
+        return stop
+    }, [clock])
+    return <span ref={ref} className={className} />
 }
 
 export const NUDGE_STEP = 0.25

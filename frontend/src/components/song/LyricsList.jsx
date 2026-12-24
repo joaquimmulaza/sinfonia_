@@ -91,7 +91,7 @@ function LyricsList({ data, layout, activeLineIndex, clock, expressionsByLine, o
                 const translated = translation[idx]?.text
                 const openHere = openExpression?.lineIndex === idx
                 const tr = translated
-                    ? <p dir="auto" lang={data.language || undefined} className={`lyric-tr font-serif text-[1.1875rem] leading-[1.35] text-tongue ${active ? 'is-active' : ''}`}>{translated}</p>
+                    ? <p dir="auto" lang={data.language || undefined} className="lyric-tr font-serif text-[1.1875rem] leading-[1.35] text-tongue">{translated}</p>
                     : pending.translation ? <div aria-hidden="true" className="mt-1 h-3 w-3/5 rounded-full bg-card motion-safe:animate-pulse" /> : null
                 return (
                     <div key={idx} ref={(el) => { lineRefs.current[idx] = el }}
@@ -100,11 +100,11 @@ function LyricsList({ data, layout, activeLineIndex, clock, expressionsByLine, o
                         onPointerDown={(e) => startPress(e, idx)} onPointerMove={movePress} onPointerUp={endPress} onPointerCancel={endPress}
                         onContextMenu={onLineShare ? (e) => e.preventDefault() : undefined}
                         className="lyric-line group relative cursor-pointer rounded-voice [-webkit-touch-callout:none] [@media(pointer:coarse)]:select-none py-2.5 pl-3 pr-12 text-left isolate">
-                        <span aria-hidden="true" className={`lyric-line-bg ${active ? 'is-active' : ''}`} />
+                        <span aria-hidden="true" className="lyric-line-bg" />
                         {/* The whole line opens "Este verso" on tap; this button does the same for keyboards and screen readers. */}
                         <button type="button" aria-label={`Abrir este verso: ${line.text}`}
                             onClick={(e) => { e.stopPropagation(); onLineOpen(idx) }}
-                            className={`lyric-line-open absolute right-1 top-1.5 grid h-11 w-11 place-items-center rounded-full text-muted-foreground focus-visible:opacity-100 group-hover:opacity-100 ${active ? 'is-active' : ''}`}>
+                            className="lyric-line-open absolute right-1 top-1.5 grid h-11 w-11 place-items-center rounded-full text-muted-foreground focus-visible:opacity-100 group-hover:opacity-100">
                             <ExplainIcon size={20} accent={active} />
                         </button>
                         {side ? (

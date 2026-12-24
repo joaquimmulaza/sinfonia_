@@ -75,7 +75,8 @@ describe('karaoke fill', () => {
 
     it('schedules each word once for the line, instead of starting and pausing every word', () => {
         const source = fs.readFileSync('src/components/song/Sweep.jsx', 'utf8')
-        expect(source).toMatch(/delay/)
+        expect(source).toMatch(/setTimeout/)
+        expect(source).not.toMatch(/delay/)
         expect(source).not.toMatch(/getComputedStyle/)
         expect(source).not.toMatch(/mode: 'wait'/)
     })
@@ -92,8 +93,9 @@ describe('Letra with word times', () => {
         at(3.5)
         expect(fills()).toEqual([1, 0.5])
         expect(document.querySelector('[aria-current] p').className).not.toContain('text-under')
-        expect(document.querySelector('.lyric-line-bg.is-active')).not.toBeNull()
+        expect(document.querySelector('.lyric-line[aria-current="true"] .lyric-line-bg')).not.toBeNull()
         expect(document.querySelector('.lyric-tr')?.className || '').not.toContain('transition-opacity')
+        expect(document.querySelector('.lyric-tr')?.className || '').not.toContain('is-active')
     })
 
     it('keeps an expression tappable on a line that has word times', () => {
