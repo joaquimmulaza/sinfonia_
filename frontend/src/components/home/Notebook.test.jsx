@@ -28,3 +28,20 @@ describe('Notebook', () => {
         expect(screen.getByText('mwangolé')).toBeInTheDocument()
     })
 })
+
+describe('Notebook review', () => {
+    it('asks three expressions, the one to review first, and keeps the answer', async () => {
+        const user = userEvent.setup()
+        const p = { expressions: { ...progress.expressions,
+            beef: { phrase: 'beef', meaning: 'conflito', line: 'no beef', title: 'S', artist: 'A', lang: 'English', days: ['2026-12-10'], misses: 0, toReview: false, last: '2026-12-10' } } }
+        render(<Notebook progress={p} />)
+        await user.click(screen.getByText('O teu caderno'))
+        await user.click(screen.getByRole('button', { name: 'Rever 3, as que falhaste primeiro' }))
+        expect(screen.getByText('1 de 3 · o que quer dizer?')).toBeInTheDocument()
+        expect(screen.getAllByText('mwangolé').length).toBeGreaterThan(0)
+        await user.click(screen.getByRole('button', { name: 'angolano' }))
+        expect(screen.getByText('Certa. Fica no caderno.')).toBeInTheDocument()
+        expect(JSON.parse(localStorage.getItem('sinfonia:desafio:v1')).expressions.mwangole.days.length).toBe(1)
+        localStorage.clear()
+    })
+})

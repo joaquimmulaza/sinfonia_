@@ -3,7 +3,7 @@
 // a word only counts as mastered after it was right on two different days (spaced retrieval),
 // the streak counts weeks and forgives one empty week, and it can be switched off.
 
-import { normalize } from './challenge'
+import { normalize, seededRandom } from './challenge'
 
 export const PROGRESS_KEY = 'sinfonia:desafio:v1'
 const MAX_PLAYS = 200
@@ -100,6 +100,38 @@ export function notebookOf(progress, { language = null, review = false } = {}) {
     return Object.values(progress?.expressions || {})
         .filter((e) => (!language || e.lang === language) && (!review || e.toReview))
         .sort((a, b) => (b.toReview - a.toReview) || (b.last || '').localeCompare(a.last || ''))
+}
+
+// A quick review inside the Caderno: up to three expressions, the ones to review first, each with
+// its meaning and two others from the Caderno to choose from. Needs three expressions or more.
+export function buildReview(progress, { seed = 1, count = 3 } = {}) {
+    const all = Object.entries(progress?.expressions || {}).map(([key, e]) => ({ key, ...e }))
+    if (all.length < 3) return []
+    const rand = seededRandom(seed)
+    const mix = (list) => list.map((v) => [rand(), v]).sort((a, b) => a[0] - b[0]).map(([, v]) => v)
+    const order = [...mix(all.filter((e) => e.toReview)), ...mix(all.filter((e) => !e.toReview))].slice(0, count)
+    return order.map((e) => ({
+        key: e.key,
+        phrase: e.phrase,
+        line: e.line,
+        answer: e.meaning,
+        options: mix([e.meaning, ...mix(all.filter((o) => o.key !== e.key && o.meaning !== e.meaning)).slice(0, 2).map((o) => o.meaning)]),
+    }))
+}
+
+export const newSeedFor = () => Math.floor(Math.random() * 2 ** 31) + 1
+
+// One answer in the review: right on a new day counts, a miss marks it to review again.
+export function reviewExpression(progress, key, right, now = Date.now()) {
+    const prev = progress?.expressions?.[key]
+    if (!prev) return progress
+    const today = dayId(now)
+    const entry = { ...prev }
+    if (right && !entry.days.includes(today)) entry.days = [...entry.days, today].slice(-5)
+    if (!right) entry.misses = (entry.misses || 0) + 1
+    entry.toReview = !right || (entry.misses > 0 && entry.days.length < 2)
+    entry.last = today
+    return { ...progress, expressions: { ...progress.expressions, [key]: entry } }
 }
 
 export const songKey = (data) => [data?.title, data?.artist].map((v) => (v || '').toLowerCase().trim()).join('|')
