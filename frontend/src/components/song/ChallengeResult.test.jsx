@@ -9,6 +9,7 @@ vi.mock('@/lib/challengeCard', () => ({
     renderResultCard: vi.fn().mockResolvedValue(new Blob(['card'], { type: 'image/png' })),
     resultCard: vi.fn(() => ({})),
     monthCard: vi.fn(() => ({})),
+    encontroCard: vi.fn(() => ({})),
 }))
 
 const lines = ['Intro sounds here tonight', 'Call me when the city sleeps', 'Started from the bottom with nothing', 'Money coming quickly through the door', 'Never ever sleeping when the city calls', 'Diamonds dancing brightly on my wrist', 'Everybody watching while engines roar', 'Remember every promise that we made']
@@ -102,5 +103,20 @@ describe('ChallengeResult sharing', () => {
         await user.click(screen.getByRole('button', { name: /desafiar um amigo/i }))
         await waitFor(() => expect(navigator.share).toHaveBeenCalled())
         await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Link copiado!'))
+    })
+})
+
+describe('ChallengeResult Encontro', () => {
+    it('shows what both understood, with no winner and no daily streak', () => {
+        const items = buildChallenge(data, { seed: 1, missed: [], timed: false })
+        const mine = items.map((_, i) => (i % 2 ? 'missed' : 'first'))
+        const theirs = items.map((_, i) => (i < 4 ? 'first' : 'missed'))
+        render(<ChallengeResult data={data} language="Portuguese" items={items} results={mine} seed={1}
+            challenge={{ source: 'friend', toBeat: { correct: 4, total: items.length, onTime: 0, results: theirs } }}
+            record={{ level: { level: 1, share: 0.5, mastered: 1, onTheWay: 1, toGo: 2 }, isBest: true, earned: [], newlyMastered: [] }}
+            progress={{ plays: [], words: {}, weeks: [] }} onStreakToggle={() => {}} onAgain={() => {}} onShowLyrics={() => {}} />)
+        const both = mine.filter((r, i) => r !== 'missed' && theirs[i] !== 'missed').length
+        expect(screen.getByText(`Perceberam juntos ${both} de ${items.length}.`)).toBeInTheDocument()
+        expect(screen.queryByText(/Bateste|Revanche|dias seguidos/)).toBeNull()
     })
 })
