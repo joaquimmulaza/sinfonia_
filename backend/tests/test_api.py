@@ -238,6 +238,8 @@ def test_health_reports_configuration_without_the_key(monkeypatch):
         "lyrica_configured": False,
         "syncedlyrics_available": True,
         "model": "gemini-test",
+        "spotify_configured": False,
+        "push_configured": False,
     }
     assert "secret-value" not in str(body)
 

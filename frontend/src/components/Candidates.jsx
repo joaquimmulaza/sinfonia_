@@ -22,7 +22,7 @@ export default function Candidates({ result, onPick, onFallback, fallbackLabel, 
         <div className="mx-auto flex w-full max-w-md flex-col gap-4">
             <div className="flex items-center gap-1">
                 <button type="button" onClick={onBack} aria-label="Voltar"
-                    className="-ml-2 grid h-11 w-11 place-items-center rounded-full transition-colors duration-150 hover:bg-card">
+                    className="-ml-2 grid h-11 w-11 place-items-center rounded-full pressable hover:bg-card">
                     <CaretLeft />
                 </button>
                 <h1 className="text-xl font-semibold leading-tight">{heading}</h1>
@@ -47,7 +47,7 @@ export default function Candidates({ result, onPick, onFallback, fallbackLabel, 
                     {candidates.map((track) => (
                         <li key={track.id}>
                             <button type="button" onClick={() => onPick(track)}
-                                className="flex w-full items-center gap-3 rounded-voice bg-card px-4 py-3 text-left transition-[transform,box-shadow] duration-150 ease-out hover:shadow-[inset_0_0_0_1.5px_hsl(var(--foreground)/0.6)] active:scale-[0.98] motion-reduce:active:scale-100">
+                                className="flex w-full items-center gap-3 rounded-voice border-[1.5px] border-transparent bg-card px-4 py-3 text-left transition-[transform,border-color] duration-150 ease-out hover:border-foreground/60 active:scale-[0.97] motion-reduce:active:scale-100">
                                 <span className="min-w-0 flex-1">
                                     <span className="block truncate font-medium">{track.title}</span>
                                     <span className="block truncate text-sm text-muted-foreground">
@@ -75,7 +75,7 @@ export default function Candidates({ result, onPick, onFallback, fallbackLabel, 
 
             {onFallback && (
                 <button type="button" onClick={onFallback}
-                    className="min-h-[48px] rounded-full px-5 font-medium shadow-[inset_0_0_0_1.5px_hsl(var(--border))] transition-colors duration-150 hover:bg-card">
+                    className="min-h-[48px] rounded-full px-5 font-medium shadow-[inset_0_0_0_1.5px_hsl(var(--border))] pressable hover:bg-card">
                     {fallbackLabel || 'Não é nenhuma destas'}
                 </button>
             )}

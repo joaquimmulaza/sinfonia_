@@ -1,11 +1,13 @@
 import React, { useEffect, useRef } from 'react'
-import { motion, useReducedMotion } from 'framer-motion'
+import { motion, useIsPresent, useReducedMotion } from 'framer-motion'
 import { splitByExpressions } from '@/lib/expressions'
 import { Close } from '../icons'
 
+const plain = (part) => part.text
+
 // A lyric line where idioms and slang carry a dotted yellow underline; tapping one opens its note.
-export function ExpressionText({ text, expressions = [], openPhrase, onOpen }) {
-    if (!expressions.length) return <>{text}</>
+// `renderPart` draws the text of each part, for the karaoke to fill it as it is sung.
+export function ExpressionText({ text, expressions = [], openPhrase, onOpen, renderPart = plain, buttonClassName = '' }) {
     return (
         <>
             {splitByExpressions(text, expressions).map((part, i) =>
@@ -13,11 +15,11 @@ export function ExpressionText({ text, expressions = [], openPhrase, onOpen }) {
                     <button key={i} type="button"
                         onClick={(e) => { e.stopPropagation(); onOpen(part.expression) }}
                         aria-expanded={openPhrase === part.expression.phrase}
-                        className="text-inherit underline decoration-under/80 decoration-dotted decoration-[2.5px] underline-offset-[5px] hover:decoration-under">
-                        {part.text}
+                        className={`text-inherit underline decoration-under/80 decoration-dotted decoration-[2.5px] underline-offset-[5px] hover:decoration-under ${buttonClassName}`}>
+                        {renderPart(part, i)}
                     </button>
                 ) : (
-                    <React.Fragment key={i}>{part.text}</React.Fragment>
+                    <React.Fragment key={i}>{renderPart(part, i)}</React.Fragment>
                 )
             )}
         </>
@@ -28,6 +30,7 @@ export function ExpressionText({ text, expressions = [], openPhrase, onOpen }) {
 // It lives inside the lyrics, so it can never sit behind the player; once open it scrolls into view.
 export function ExpressionNote({ expression, onClose }) {
     const reduce = useReducedMotion()
+    const present = useIsPresent()
     const ref = useRef(null)
     useEffect(() => {
         try { navigator.vibrate?.(10) } catch { /* not supported */ }
@@ -35,9 +38,10 @@ export function ExpressionNote({ expression, onClose }) {
     }, [expression?.phrase, reduce])
     if (!expression) return null
     return (
-        <motion.div ref={ref} role="note"
+        <motion.div ref={ref} role="note" inert={!present} aria-hidden={present ? undefined : true}
             initial={{ opacity: 0, scale: reduce ? 1 : 0.96 }}
             animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: reduce ? 1 : 0.96, transition: { duration: 0.15 } }}
             transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
             style={{ transformOrigin: '0 0' }}
             onClick={(e) => e.stopPropagation()}

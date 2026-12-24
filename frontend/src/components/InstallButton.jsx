@@ -6,7 +6,7 @@ import { useInstallPrompt } from '@/lib/useInstallPrompt'
 export default function InstallButton() {
     const { canInstall, showIosHint, install } = useInstallPrompt()
     const [hintOpen, setHintOpen] = useState(false)
-    const cls = 'inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-3 text-sm font-medium shadow-[inset_0_0_0_1.5px_hsl(var(--border))] transition-colors duration-150 hover:bg-card'
+    const cls = 'inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-sm font-medium shadow-[inset_0_0_0_1.5px_hsl(var(--border))] pressable hover:bg-card'
 
     if (canInstall) {
         return <button type="button" onClick={install} className={cls}><DownloadIcon size={18} /> Instalar</button>

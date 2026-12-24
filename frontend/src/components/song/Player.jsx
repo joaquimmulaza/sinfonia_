@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import { loadYouTubeApi } from '@/lib/youtube'
+import { inSteps, useClockValue } from '@/lib/playbackClock'
+import { formatShift } from '@/lib/karaoke'
 import { PlayIcon, PauseIcon } from '../icons'
 
 export const formatClock = (seconds) => {
@@ -9,15 +12,18 @@ export const formatClock = (seconds) => {
 
 // The song on YouTube through the official IFrame player. YouTube's own controls are hidden and
 // Sinfonia's drive it; the frame stays visible, uncovered and at least 200 by 200 px, as YouTube asks.
-export function useYouTube(videoId, { onTimeUpdate, onError }) {
+// The position goes to `clock`, not to React state, so playing doesn't render the screen again.
+const START_WAIT_MS = 2500
+
+export function useYouTube(videoId, { clock, onError }) {
     const hostRef = useRef(null)
     const playerRef = useRef(null)
+    const askedToPlay = useRef(0) // until when a play() still loading counts as playing
     const [ready, setReady] = useState(false)
     const [playing, setPlaying] = useState(false)
-    const [time, setTime] = useState(0)
     const [duration, setDuration] = useState(0)
-    const callbacks = useRef({ onTimeUpdate, onError })
-    callbacks.current = { onTimeUpdate, onError }
+    const callbacks = useRef({ onError })
+    callbacks.current = { onError }
 
     useEffect(() => {
         if (!videoId) return undefined
@@ -26,7 +32,8 @@ export function useYouTube(videoId, { onTimeUpdate, onError }) {
         let cancelled = false
         setReady(false)
         setPlaying(false)
-        setTime(0)
+        askedToPlay.current = 0
+        clock.sample(0, false)
         setDuration(0)
         loadYouTubeApi().then((YT) => {
             if (cancelled || !hostRef.current) return
@@ -42,16 +49,16 @@ export function useYouTube(videoId, { onTimeUpdate, onError }) {
                 },
             })
             playerRef.current = player
-            const isPlaying = () => player.getPlayerState?.() === YT.PlayerState.PLAYING
             timer = setInterval(() => {
+                const state = player.getPlayerState?.()
+                const running = state === YT.PlayerState.PLAYING
                 const now = player.getCurrentTime?.()
-                if (typeof now === 'number') {
-                    setTime(now)
-                    callbacks.current.onTimeUpdate?.(now)
-                }
+                if (typeof now === 'number') clock.sample(now, running)
                 const length = player.getDuration?.()
                 if (typeof length === 'number' && length > 0) setDuration(length)
-                setPlaying(isPlaying())
+                if (running) askedToPlay.current = 0
+                // Loading counts as playing for the buttons, so they don't flicker while the song starts.
+                setPlaying(running || state === YT.PlayerState.BUFFERING || performance.now() < askedToPlay.current)
             }, 200)
         }).catch(() => {
             if (!cancelled) callbacks.current.onError?.()
@@ -62,76 +69,94 @@ export function useYouTube(videoId, { onTimeUpdate, onError }) {
             playerRef.current = null
             player?.destroy?.()
         }
-    }, [videoId])
+    }, [videoId, clock])
 
-    const play = useCallback(() => { playerRef.current?.playVideo?.(); setPlaying(true) }, [])
-    const pause = useCallback(() => { playerRef.current?.pauseVideo?.(); setPlaying(false) }, [])
+    const play = useCallback(() => {
+        askedToPlay.current = performance.now() + START_WAIT_MS
+        playerRef.current?.playVideo?.()
+        setPlaying(true)
+    }, [])
+    const pause = useCallback(() => {
+        askedToPlay.current = 0
+        playerRef.current?.pauseVideo?.()
+        setPlaying(false)
+    }, [])
     const seek = useCallback((seconds) => {
         const to = Math.max(0, seconds)
         playerRef.current?.seekTo?.(to, true)
-        setTime(to)
-        callbacks.current.onTimeUpdate?.(to)
-    }, [])
+        clock.set(to, { settle: true })
+    }, [clock])
     const isPlaying = useCallback(() => {
         const p = playerRef.current
         return Boolean(p && window.YT && p.getPlayerState?.() === window.YT.PlayerState.PLAYING)
     }, [])
     // Slower or normal speed. YouTube takes it as a suggestion and rounds to a speed the video has.
-    const setRate = useCallback((rate) => { try { playerRef.current?.setPlaybackRate?.(rate) } catch { /* not supported */ } }, [])
+    const setRate = useCallback((rate) => {
+        try {
+            playerRef.current?.setPlaybackRate?.(rate)
+            clock.setRate(rate)
+        } catch { /* not supported */ }
+    }, [clock])
 
-    return { hostRef, ready, playing, time, duration, play, pause, seek, isPlaying, setRate }
+    return { hostRef, ready, playing, duration, play, pause, seek, isPlaying, setRate }
 }
 
 // The video frame. On a phone it is a 200 px square; on a computer it fills the column at 200 px high.
-export function YouTubeFrame({ hostRef, wide }) {
+// Only CSS tells the two apart: moving the frame in the page would stop the video.
+export function YouTubeFrame({ hostRef, className = '' }) {
     return (
-        <div className={`h-[200px] shrink-0 overflow-hidden rounded-voice bg-black ${wide ? 'w-full' : 'w-[200px]'}`}>
+        <div className={`h-[200px] w-[200px] shrink-0 overflow-hidden rounded-voice bg-black lg:w-full ${className}`}>
             <div ref={hostRef} title="A música no YouTube" className="h-full w-full" />
         </div>
     )
 }
 
 // The user's own file, played by a plain <audio> element with Sinfonia's controls.
-export function useFileAudio(src, onTimeUpdate) {
+export function useFileAudio(src, clock) {
     const audioRef = useRef(null)
     const [playing, setPlaying] = useState(false)
-    const [time, setTime] = useState(0)
     const [duration, setDuration] = useState(0)
-    const cb = useRef(onTimeUpdate)
-    cb.current = onTimeUpdate
 
     useEffect(() => {
         const audio = audioRef.current
         if (!audio) return undefined
-        const tick = () => { setTime(audio.currentTime); cb.current?.(audio.currentTime) }
+        const tick = () => clock.sample(audio.currentTime, !audio.paused)
+        const stall = () => clock.sample(audio.currentTime, false)
         const meta = () => setDuration(Number.isFinite(audio.duration) ? audio.duration : 0)
         const on = () => setPlaying(true)
-        const off = () => setPlaying(false)
-        audio.addEventListener('timeupdate', tick)
+        const off = () => { stall(); setPlaying(false) }
+        const moving = ['timeupdate', 'playing', 'seeked']
+        moving.forEach((name) => audio.addEventListener(name, tick))
+        audio.addEventListener('waiting', stall)
         audio.addEventListener('loadedmetadata', meta)
         audio.addEventListener('play', on)
         audio.addEventListener('pause', off)
         return () => {
-            audio.removeEventListener('timeupdate', tick)
+            moving.forEach((name) => audio.removeEventListener(name, tick))
+            audio.removeEventListener('waiting', stall)
             audio.removeEventListener('loadedmetadata', meta)
             audio.removeEventListener('play', on)
             audio.removeEventListener('pause', off)
         }
-    }, [src])
+    }, [src, clock])
 
     const play = useCallback(() => { audioRef.current?.play?.()?.catch?.(() => { }) }, [])
     const pause = useCallback(() => { audioRef.current?.pause?.() }, [])
     const seek = useCallback((seconds) => {
         if (!audioRef.current) return
-        audioRef.current.currentTime = Math.max(0, seconds)
-        setTime(Math.max(0, seconds))
-        cb.current?.(Math.max(0, seconds))
-    }, [])
-    const setRate = useCallback((rate) => { if (audioRef.current) audioRef.current.playbackRate = rate }, [])
-    return { audioRef, playing, time, duration, play, pause, seek, setRate, ready: true }
+        const to = Math.max(0, seconds)
+        audioRef.current.currentTime = to
+        clock.set(to, { settle: true })
+    }, [clock])
+    const setRate = useCallback((rate) => {
+        if (!audioRef.current) return
+        audioRef.current.playbackRate = rate
+        clock.setRate(rate)
+    }, [clock])
+    return { audioRef, playing, duration, play, pause, seek, setRate, ready: true }
 }
 
-export function PlayButton({ playing, onToggle, disabled, playLabel = 'Tocar a música', size = 64 }) {
+export function PlayButton({ playing, onToggle, disabled, playLabel = 'Tocar a música', size = 64, quiet = false, className = '' }) {
     return (
         <button type="button" onClick={() => {
             try { navigator.vibrate?.(8) } catch { /* not supported */ }
@@ -139,32 +164,100 @@ export function PlayButton({ playing, onToggle, disabled, playLabel = 'Tocar a m
         }} disabled={disabled}
             aria-label={playing ? 'Pausa' : playLabel}
             style={{ width: size, height: size }}
-            className="grid shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-transform duration-150 ease-out active:scale-[0.97] disabled:opacity-50 motion-reduce:active:scale-100">
+            className={`pressable grid shrink-0 place-items-center rounded-full disabled:opacity-50 ${quiet ? 'bg-card text-foreground' : 'bg-primary text-primary-foreground'} ${className}`}>
             {playing ? <PauseIcon size={26} /> : <PlayIcon size={26} />}
         </button>
     )
 }
 
-export function SeekBar({ time, duration, onSeek, disabled }) {
+export const SEEK_STEP = 0.2
+const seekPosition = inSteps(SEEK_STEP)
+
+// While the thumb is held it follows the finger and nothing else; the song moves when it is let go.
+export function SeekBar({ clock, duration, onSeek, disabled, className = '' }) {
+    const time = useClockValue(clock, seekPosition)
+    const [scrub, setScrub] = useState(null)
+    const held = useRef(null) // { value } while a pointer is down
+    const release = useRef(null)
+    useEffect(() => () => release.current?.(), [])
+
     const max = Math.max(1, Math.round(duration))
+    const shown = Math.min(Math.max(0, scrub ?? time), max)
+
+    const hold = () => {
+        release.current?.()
+        const pointer = { value: null }
+        held.current = pointer
+        const events = ['pointerup', 'pointercancel']
+        const stop = () => {
+            events.forEach((name) => window.removeEventListener(name, drop))
+            held.current = null
+            release.current = null
+        }
+        const drop = () => {
+            stop()
+            if (pointer.value !== null) onSeek(pointer.value)
+            setScrub(null)
+        }
+        events.forEach((name) => window.addEventListener(name, drop))
+        release.current = stop
+    }
+    const change = (e) => {
+        const value = Number(e.target.value)
+        if (!held.current) { onSeek(value); return }
+        held.current.value = value
+        setScrub(value)
+    }
+    // The fine step is for the finger; the arrow keys still move a whole second.
+    const arrows = (e) => {
+        const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]
+        if (!step) return
+        e.preventDefault()
+        onSeek(Math.min(max, Math.max(0, clock.get() + step)))
+    }
+
     return (
-        <div className="flex w-full items-center gap-2 text-xs tabular-nums text-muted-foreground">
-            <span className="w-9 text-right">{formatClock(time)}</span>
-            <input type="range" min="0" max={max} step="1" value={Math.min(Math.round(time), max)}
-                onChange={(e) => onSeek(Number(e.target.value))} disabled={disabled || !duration}
-                aria-label="Posição na música"
-                className="h-11 min-w-0 flex-1 accent-[hsl(var(--primary))]" />
+        <div className={`flex w-full min-w-0 items-center gap-2 text-xs tabular-nums text-muted-foreground ${className}`}>
+            <span className="w-9 text-right">{formatClock(shown)}</span>
+            <input type="range" min="0" max={max} step={SEEK_STEP} value={shown}
+                onChange={change} onPointerDown={hold} onKeyDown={arrows} disabled={disabled || !duration}
+                aria-label="Posição na música" aria-valuetext={`${formatClock(shown)} de ${formatClock(duration)}`}
+                className="h-11 min-w-0 flex-1 touch-none accent-[hsl(var(--primary))]" />
             <span className="w-9">{formatClock(duration)}</span>
         </div>
     )
 }
 
+export function ClockTime({ clock, className }) {
+    return <span className={className}>{formatClock(useClockValue(clock, Math.floor))}</span>
+}
+
+export const NUDGE_STEP = 0.25
+export const nudgeClass = 'pressable min-h-[44px] whitespace-nowrap rounded-full bg-card px-1.5 text-sm tabular-nums hover:bg-accent'
+
 export function NudgeButtons({ onEarlier, onLater, earlierLabel, laterLabel }) {
-    const cls = 'min-h-[44px] flex-1 rounded-full bg-card px-3 text-sm tabular-nums transition-colors duration-150 hover:bg-accent'
     return (
         <div className="flex gap-2">
-            <button type="button" onClick={onEarlier} aria-label={earlierLabel} className={cls}>−0,5 s</button>
-            <button type="button" onClick={onLater} aria-label={laterLabel} className={cls}>+0,5 s</button>
+            <button type="button" onClick={onEarlier} aria-label={earlierLabel} className={`flex-1 ${nudgeClass}`}>−0,25 s</button>
+            <button type="button" onClick={onLater} aria-label={laterLabel} className={`flex-1 ${nudgeClass}`}>+0,25 s</button>
         </div>
+    )
+}
+
+// How far the lyrics were moved, and the way back to where they started.
+export function ShiftChip({ seconds, onReset }) {
+    const shift = formatShift(seconds)
+    return (
+        <AnimatePresence>
+            {shift && (
+                <motion.div key="shift" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}
+                    className="flex justify-center">
+                    <button type="button" onClick={onReset} aria-label={`Letra ajustada ${shift}. Repor`}
+                        className="pressable min-h-[44px] whitespace-nowrap rounded-full px-3 text-sm tabular-nums text-tongue hover:bg-card">
+                        {shift} · Repor
+                    </button>
+                </motion.div>
+            )}
+        </AnimatePresence>
     )
 }

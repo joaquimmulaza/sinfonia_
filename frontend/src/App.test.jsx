@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Home from './components/home/Home';
@@ -18,6 +18,12 @@ vi.mock('./services/api', () => ({
     resolveLink: vi.fn(),
     searchSongs: vi.fn(),
     warmUp: vi.fn(),
+    getSpotifyConfig: vi.fn(() => Promise.resolve({ spotify_configured: false, push_configured: false, vapid_public_key: null })),
+    getSpotifyAuthUrl: vi.fn(),
+    getSpotifyNowPlaying: vi.fn(),
+    subscribePush: vi.fn(),
+    unsubscribePush: vi.fn(),
+    disconnectSpotify: vi.fn(),
 }));
 
 vi.mock('./lib/audioClip', () => ({ makeClip: vi.fn() }));
@@ -51,12 +57,22 @@ const CANDIDATES = {
 beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    try {
+        window.history.replaceState(null, '', '/');
+    } catch { /* ignore */ }
 });
 
 // The app loads lyrics first, then translation and meaning separately.
 function mockLyricsFlow(result) {
+    const synced = result.synced !== false;
     api.getLyrics.mockResolvedValue({
-        track_id: 42, title: result.title, artist: result.artist, synced: result.synced !== false, lyrics: result.lyrics,
+        track_id: 42,
+        title: result.title,
+        artist: result.artist,
+        synced,
+        has_timestamps: result.has_timestamps ?? synced,
+        source: result.source || 'lrclib',
+        lyrics: result.lyrics,
     });
     api.getTranslation.mockResolvedValue({ translation: result.translation });
     api.getMeaning.mockResolvedValue({ meaning: result.meaning, expressions: result.expressions || [] });
@@ -190,7 +206,7 @@ describe('App flows', () => {
         render(<App />);
         await pasteLink(user, 'https://youtu.be/abcdefghijk');
 
-        expect(await screen.findByText(/não está na base de letras\. pode levar um ou dois minutos/i)).toBeInTheDocument();
+        expect(await screen.findByText(/não está na base de letras\. pode levar até um minuto/i)).toBeInTheDocument();
         expect(screen.getByRole('status')).toHaveTextContent(/a ouvir o vídeo/i);
         expect(api.analyzeVideo).toHaveBeenCalledWith({ videoId: 'abcdefghijk', language: expect.anything() });
 
@@ -266,14 +282,14 @@ describe('App flows', () => {
 
     it('server out of reach while listening: keeps the words and offers «Tentar outra vez»', async () => {
         const user = userEvent.setup();
-        const unreachable = 'Não foi possível contactar o servidor. Se analisaste muitas músicas na última hora, chegaste ao limite: tenta outra vez daqui a pouco.';
+        const unreachable = 'Não foi possível completar o pedido: a ligação falhou ou demorou demasiado. Tenta outra vez dentro de momentos.';
         api.resolveLink.mockResolvedValue({ query: 'q', candidates: [], video_id: 'abcdefghijk' });
         api.analyzeVideo.mockRejectedValueOnce(new Error(unreachable));
         api.analyzeVideo.mockResolvedValueOnce(HEARD);
         render(<App />);
         await pasteLink(user, 'https://youtu.be/abcdefghijk');
 
-        expect(await screen.findByRole('alert')).toHaveTextContent(/não foi possível contactar o servidor/i);
+        expect(await screen.findByRole('alert')).toHaveTextContent(/não foi possível completar o pedido/i);
         await user.click(screen.getByRole('button', { name: /tentar outra vez/i }));
         expect(await screen.findByText(/letra ouvida no vídeo/i)).toBeInTheDocument();
     });
@@ -514,8 +530,7 @@ describe('Expressions and karaoke', () => {
         const karaoke = screen.getByRole('region', { name: /modo karaoke/i });
         expect(karaoke).toHaveTextContent('Vem fácil, vai fácil');
 
-        await user.click(screen.getByRole('button', { name: /adiantar meio segundo/i }));
-        for (let i = 0; i < 7; i++) await user.click(screen.getByRole('button', { name: /adiantar meio segundo/i }));
+        for (let i = 0; i < 16; i++) await user.click(screen.getByRole('button', { name: /adiantar um quarto de segundo/i }));
         await waitFor(() => expect(karaoke).toHaveTextContent('Vais deixar-me ir?'));
         expect(karaoke).toHaveTextContent('Will you let me go?');
     });
@@ -523,7 +538,7 @@ describe('Expressions and karaoke', () => {
     it('karaoke is off for lyrics without times', async () => {
         const user = userEvent.setup();
         api.searchSongs.mockResolvedValue(CANDIDATES);
-        mockLyricsFlow({ ...WITH_EXPRESSIONS, synced: false });
+        mockLyricsFlow({ ...WITH_EXPRESSIONS, synced: false, has_timestamps: false });
         render(<App />);
         await user.type(screen.getByLabelText(/nome da música/i), 'queen');
         await user.click(screen.getByRole('button', { name: /ver o significado/i }));
@@ -531,7 +546,20 @@ describe('Expressions and karaoke', () => {
         await screen.findByText(/Vais deixar-me ir/);
 
         expect(screen.getByRole('tab', { name: /karaoke/i })).toBeDisabled();
+        expect(screen.getByText(/letra sem sincronização/i)).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /tocar/i })).toBeNull();
+    });
+
+    it('passes lyrics source from the API into the song screen badge', async () => {
+        const user = userEvent.setup();
+        api.searchSongs.mockResolvedValue(CANDIDATES);
+        mockLyricsFlow({ ...RESULT, source: 'lyrica' });
+        render(<App />);
+        await user.type(screen.getByLabelText(/nome da música/i), 'queen bohemian');
+        await user.click(screen.getByRole('button', { name: /ver o significado/i }));
+        await user.click(await screen.findByRole('button', { name: /bohemian rhapsody/i }));
+        await screen.findByText(/Mama, just killed a man/i);
+        expect(screen.getByTitle(/fonte da letra: Lyrica/i)).toHaveTextContent('Lyrica');
     });
 });
 
@@ -568,9 +596,10 @@ describe('Phone layout', () => {
         expect(section).toHaveTextContent(/Spill the beans\s*Conta tudo/);
         expect(screen.queryByText('Letra original')).toBeNull();
 
-        expect(screen.queryByText('Contexto longo')).toBeNull();
+        // Folded: in the page so it can open smoothly, but out of reach.
+        expect(screen.getByText('Contexto longo').closest('[inert]')).not.toBeNull();
         await user.click(screen.getByRole('button', { name: /ver contexto e metáforas/i }));
-        expect(screen.getByText('Contexto longo')).toBeInTheDocument();
+        expect(screen.getByText('Contexto longo').closest('[inert]')).toBeNull();
 
         await user.click(screen.getByRole('button', { name: 'Spill the beans' }));
         expect(screen.getByRole('note')).toHaveTextContent(/Revelar um segredo/);
@@ -624,8 +653,41 @@ describe('Lyrics layout and one-tap sync', () => {
         await user.click(screen.getByRole('button', { name: /tocar a partir daqui/i }));
         expect(screen.queryByRole('dialog', { name: /este verso/i })).toBeNull();
         expect(screen.getByRole('button', { name: /pausa/i })).toBeInTheDocument();
-        const row = screen.getByText('Second line').closest('[aria-current]');
+        const row = within(screen.getByRole('region', { name: /letra e tradução/i })).getByText('Second line').closest('[aria-current]');
         expect(row).toHaveAttribute('aria-current', 'true');
+    });
+
+    it('a nudge of the finger keeps following the song; a real scroll stops it', async () => {
+        const user = userEvent.setup();
+        await open(user);
+        await user.click(screen.getByText('Second line'));
+        await user.click(screen.getByRole('button', { name: /tocar a partir daqui/i }));
+        const list = screen.getByRole('region', { name: /letra e tradução/i });
+
+        fireEvent.touchStart(list, { touches: [{ clientY: 300 }] });
+        fireEvent.touchMove(list, { touches: [{ clientY: 290 }] });
+        expect(screen.queryByRole('button', { name: /voltar ao verso/i })).toBeNull();
+        fireEvent.touchMove(list, { touches: [{ clientY: 270 }] });
+        expect(screen.getByRole('button', { name: /voltar ao verso/i })).toBeInTheDocument();
+    });
+
+    it('Letra and Lado a lado are the same list, not a new one', async () => {
+        const user = userEvent.setup();
+        await open(user);
+        const row = screen.getByText('Second line').closest('.group');
+        await user.click(screen.getByRole('tab', { name: /lado a lado/i }));
+        expect(screen.getByText('Second line').closest('.group')).toBe(row);
+    });
+
+    it('the verse sheet slides away instead of vanishing', async () => {
+        const user = userEvent.setup();
+        await open(user);
+        await user.click(screen.getByText('Second line'));
+        const sheet = screen.getByRole('dialog', { name: /este verso/i });
+        await user.click(within(sheet).getByRole('button', { name: /^fechar$/i }));
+        expect(sheet).toBeInTheDocument();
+        expect(sheet).toHaveAttribute('inert');
+        await waitFor(() => expect(sheet).not.toBeInTheDocument());
     });
 
     it('karaoke: one tap on the start button syncs the first line', async () => {
@@ -822,10 +884,98 @@ describe('Playing the song from YouTube', () => {
         await searchAndPick(user);
         await waitFor(() => expect(players).toHaveLength(1));
 
-        await user.click(screen.getByRole('tab', { name: /karaoke/i }));
-        await user.click(screen.getByRole('button', { name: /toca aqui quando começar/i }));
+        await user.click(screen.getByText(/Mama, just killed a man/i));
+        await user.click(screen.getByRole('button', { name: /tocar a partir daqui/i }));
         expect(players[0].seekTo).toHaveBeenCalledWith(5, true);
         expect(players[0].playVideo).toHaveBeenCalled();
+    });
+
+    it('karaoke starts with one button, and the intro has a way to say the singing began', async () => {
+        const user = userEvent.setup();
+        mockLyricsFlow(RESULT);
+        api.getVideo.mockResolvedValue({ video_id: 'TOPIC000001' });
+        await searchAndPick(user);
+        await waitFor(() => expect(players).toHaveLength(1));
+        await user.click(screen.getByRole('tab', { name: /karaoke/i }));
+
+        expect(screen.queryByRole('button', { name: /toca aqui quando começar/i })).toBeNull();
+        await user.click(screen.getByRole('button', { name: /começar o karaoke/i }));
+        expect(players[0].seekTo).not.toHaveBeenCalled(); // the intro plays
+
+        // The video is 2 s in and the singing starts now, 3 s before the lyrics say: the shift is negative.
+        players[0].time = 2;
+        await waitFor(() => expect(screen.getByRole('slider', { name: /posição/i })).toHaveAttribute('aria-valuetext', expect.stringMatching(/^0:02/)));
+        await user.click(screen.getByRole('button', { name: /toca aqui quando começar/i }));
+        const chip = await screen.findByRole('button', { name: /letra ajustada \+[23](,\d+)? s\. repor/i });
+        expect(document.querySelector('.karaoke-word')).not.toBeNull();
+        await waitFor(() => expect(screen.queryByRole('button', { name: /toca aqui quando começar/i })).toBeNull());
+
+        await user.click(chip);
+        await waitFor(() => expect(screen.queryByRole('button', { name: /repor/i })).toBeNull());
+        // Back on the original times the first line has not started yet.
+        expect(screen.getByRole('button', { name: /toca aqui quando começar/i })).toBeInTheDocument();
+    });
+
+    it('shows how far the lyrics were moved, a quarter of a second at a time', async () => {
+        const user = userEvent.setup();
+        mockLyricsFlow(RESULT);
+        api.getVideo.mockResolvedValue({ video_id: 'TOPIC000001' });
+        await searchAndPick(user);
+        await waitFor(() => expect(players).toHaveLength(1));
+
+        const later = await screen.findByRole('button', { name: /adiantar a letra/i });
+        for (let i = 0; i < 3; i++) await user.click(later);
+        expect(screen.getByText('+0,75 s · Repor')).toBeInTheDocument();
+        for (let i = 0; i < 5; i++) await user.click(screen.getByRole('button', { name: /atrasar a letra/i }));
+        expect(screen.getByText('−0,5 s · Repor')).toBeInTheDocument();
+    });
+
+    it('while the thumb is held the bar follows it, and the song moves when it is let go', async () => {
+        const user = userEvent.setup();
+        mockLyricsFlow(RESULT);
+        api.getVideo.mockResolvedValue({ video_id: 'TOPIC000001' });
+        await searchAndPick(user);
+        await waitFor(() => expect(players).toHaveLength(1));
+        const slider = screen.getByRole('slider', { name: /posição na música/i });
+        await waitFor(() => expect(slider).not.toBeDisabled());
+
+        fireEvent.pointerDown(slider);
+        fireEvent.change(slider, { target: { value: '60' } });
+        fireEvent.change(slider, { target: { value: '90.4' } });
+        expect(slider).toHaveValue('90.4');
+        expect(players[0].seekTo).not.toHaveBeenCalled();
+        fireEvent.pointerUp(window);
+        expect(players[0].seekTo).toHaveBeenCalledTimes(1);
+        expect(players[0].seekTo).toHaveBeenCalledWith(90.4, true);
+        expect(slider).toHaveValue('90.4');
+    });
+
+    it('keeps the same video when the screen goes from phone to computer width', async () => {
+        const user = userEvent.setup();
+        const lists = new Set();
+        let wide = false;
+        window.matchMedia = (query) => {
+            const list = {
+                get matches() { return wide && query.includes('min-width: 1024px'); },
+                addEventListener(_, fn) { lists.add(fn); }, removeEventListener(_, fn) { lists.delete(fn); },
+            };
+            return list;
+        };
+        try {
+            mockLyricsFlow(RESULT);
+            api.getVideo.mockResolvedValue({ video_id: 'TOPIC000001' });
+            await searchAndPick(user);
+            await waitFor(() => expect(players).toHaveLength(1));
+            const host = document.querySelector('[title="A música no YouTube"]');
+
+            wide = true;
+            act(() => lists.forEach((fn) => fn()));
+            expect(screen.getByRole('complementary', { name: /leitor/i })).toContainElement(host);
+            expect(players).toHaveLength(1);
+            expect(players[0].destroy).not.toHaveBeenCalled();
+        } finally {
+            window.matchMedia = () => ({ matches: false, addListener() { }, removeListener() { }, addEventListener() { }, removeEventListener() { } });
+        }
     });
 
     it("uses Sinfonia's own controls with YouTube's hidden and a player at least 200 px high", async () => {

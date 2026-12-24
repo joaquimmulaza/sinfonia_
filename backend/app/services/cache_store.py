@@ -79,6 +79,15 @@ def _headers(key: str) -> dict:
     return {"apikey": key, "Authorization": f"Bearer {key}"}
 
 
+def existing_has_synced_lyrics(cached: CachedLyrics) -> bool:
+    return bool(cached.synced or cached.has_word_timing)
+
+
+def would_downgrade_synced(existing: Optional[CachedLyrics], *, synced: bool) -> bool:
+    """Plain-text (or unsynced) writes must not replace synced cache entries."""
+    return existing is not None and existing_has_synced_lyrics(existing) and not synced
+
+
 def _remember_lyrics(cached: CachedLyrics) -> None:
     _MEMORY_LYRICS[cached.track_key] = cached
     _MEMORY_LYRICS.move_to_end(cached.track_key)
@@ -238,9 +247,18 @@ async def save_lyrics(
     synced_lyrics: str = "",
     plain_lyrics: str = "",
     duration: float | None = None,
-) -> None:
+) -> bool:
     if not lines:
-        return
+        return False
+    existing = await get_lyrics_by_track_key(track_key)
+    if would_downgrade_synced(existing, synced=synced):
+        logger.info(
+            "lyrics_cache skip_downgrade track_key=%s existing_lrclib_id=%s new_lrclib_id=%s",
+            track_key,
+            existing.lrclib_id if existing else None,
+            lrclib_id,
+        )
+        return False
     has_word_timing = any(line.words for line in lines)
     cached = CachedLyrics(
         track_key=track_key,
@@ -256,7 +274,7 @@ async def save_lyrics(
     _remember_lyrics(cached)
     config = supabase_settings()
     if not config:
-        return
+        return True
     url, key = config
     from app.services.track_key import duration_bucket
 
@@ -283,6 +301,7 @@ async def save_lyrics(
             response.raise_for_status()
     except httpx.HTTPError as exc:
         logger.warning("Lyrics cache write failed: %s", type(exc).__name__)
+    return True
 
 
 def save_lyrics_from_lrclib_track(track: dict, lines: List[LyricLine], synced: bool) -> str:

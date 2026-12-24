@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8">
+  <title>Sinfonia</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <svg viewBox="100 100 312 312" width="26" height="26" aria-hidden="true">
+      <defs><clipPath id="a"><path d="M110 360V210A100 100 0 0 1 210 110H226A100 100 0 0 1 326 210V260A100 100 0 0 1 226 360Z"/></clipPath></defs>
+      <path fill="#FF6A4D" d="M110 360V210A100 100 0 0 1 210 110H226A100 100 0 0 1 326 210V260A100 100 0 0 1 226 360Z"/>
+      <path fill="#29C5F6" d="M402 152V302A100 100 0 0 1 302 402H286A100 100 0 0 1 186 302V252A100 100 0 0 1 286 152Z"/>
+      <path fill="#FFE45C" clip-path="url(#a)" d="M402 152V302A100 100 0 0 1 302 402H286A100 100 0 0 1 186 302V252A100 100 0 0 1 286 152Z"/>
+    </svg>
+    <h1>sinfonia</h1>
+    <label class="switch"><span>Detetar</span><input type="checkbox" role="switch" id="enabled"><i></i></label>
+  </header>
+
+  <section id="now" aria-live="polite">
+    <p class="hint" id="now-label"></p>
+    <p class="song" id="now-title"></p>
+    <p class="artist" id="now-artist"></p>
+    <a class="open" id="now-open" target="_blank" rel="noopener">Ver letra + significado</a>
+  </section>
+
+  <fieldset id="options">
+    <label class="row switch">
+      <span>Modo discreto<small>Sem notificações, só um sinal amarelo no ícone.</small></span>
+      <input type="checkbox" role="switch" id="quiet"><i></i>
+    </label>
+    <h2>Onde detetar</h2>
+    <div id="sites"></div>
+  </fieldset>
+
+  <footer>
+    <button type="button" id="test">Testar notificação</button>
+    <a id="app" target="_blank" rel="noopener">Abrir o Sinfonia</a>
+  </footer>
+  <p class="hint" id="test-note" role="status"></p>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

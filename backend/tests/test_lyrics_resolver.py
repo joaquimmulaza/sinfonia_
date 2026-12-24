@@ -137,6 +137,73 @@ async def test_syncedlyrics_timeout(monkeypatch):
         assert await lyrics_resolver._try_syncedlyrics("Queen", "Bohemian Rhapsody", None) is None
 
 
+def test_syncedlyrics_default_providers_exclude_genius(monkeypatch):
+    monkeypatch.delenv("SYNCEDLYRICS_PROVIDERS", raising=False)
+    assert "Genius" not in lyrics_resolver.syncedlyrics_providers()
+
+
+def test_syncedlyrics_skips_redundant_plain_only_pass(monkeypatch):
+    monkeypatch.setenv("SYNCEDLYRICS_ENABLED", "true")
+    import syncedlyrics
+
+    with patch.object(syncedlyrics, "search", return_value=None) as search:
+        assert lyrics_resolver._syncedlyrics_search("Queen", "Bohemian Rhapsody") is None
+    assert search.call_count == 1
+
+
+def test_syncedlyrics_cache_uses_tmp_not_home(monkeypatch, tmp_path):
+    cache_root = tmp_path / "cache"
+    monkeypatch.setenv("SYNCEDLYRICS_CACHE_DIR", str(cache_root))
+    import syncedlyrics.providers.musixmatch as musixmatch_mod
+    import syncedlyrics.utils as sl_utils
+
+    lyrics_resolver._configure_syncedlyrics_cache()
+    home_cache = sl_utils.Path.home() / ".cache" / "syncedlyrics"
+
+    for get_cache_path in (sl_utils.get_cache_path, musixmatch_mod.get_cache_path):
+        token_dir = get_cache_path("syncedlyrics", auto_create=True)
+        assert token_dir == cache_root / "syncedlyrics"
+        assert str(home_cache) not in str(token_dir)
+
+    assert musixmatch_mod.get_cache_path is sl_utils.get_cache_path
+
+    token_path = musixmatch_mod.get_cache_path("syncedlyrics", auto_create=True) / "musixmatch_token.json"
+    token_path.write_text('{"token": "cached-token", "expiration_time": 9999999999}', encoding="utf-8")
+
+    provider = musixmatch_mod.Musixmatch()
+    provider._get_token()
+    assert provider.token == "cached-token"
+
+
+@pytest.mark.asyncio
+async def test_lrclib_metadata_retries_with_primary_artist():
+    full = []
+    primary = []
+
+    async def fake_search(query: str):
+        if query.startswith("JAZZWRLD,"):
+            return []
+        if query.startswith("JAZZWRLD Ningikhonzele"):
+            candidate = lrclib.TrackCandidate(
+                id=37881637, title="Ningikhonzele", artist="JAZZWRLD", synced=True, duration=200
+            )
+            primary.append(query)
+            text = "[00:01.00] Line one with enough lyrics\n[00:02.00] Line two here for validation"
+            return [(candidate, text)]
+        full.append(query)
+        return []
+
+    with patch.object(lrclib, "search_with_text", side_effect=fake_search):
+        hit = await lyrics_resolver._search_lrclib_metadata(
+            "JAZZWRLD, Thatohatsi & Thukuthela",
+            "Ningikhonzele",
+            200,
+        )
+    assert hit is not None
+    assert hit.lrclib_id == 37881637
+    assert primary and not full
+
+
 # --- cascade ---
 
 
@@ -232,3 +299,8 @@ def test_health_endpoint_route(monkeypatch):
     monkeypatch.delenv("LYRICA_API_URL", raising=False)
     body = client.get("/api/health").json()
     assert body["lyrica_configured"] is False
+
+def test_a_song_that_says_sorry_is_not_a_placeholder():
+    verse = "Hello from the other side\nI must have called a thousand times\nTo tell you I'm sorry for everything that I've done\n"
+    assert not lyrics_resolver.is_placeholder_text(verse * 3)
+    assert lyrics_resolver.is_placeholder_text("Sorry, we have no lyrics for this song yet. Please come back later.")

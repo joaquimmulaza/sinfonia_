@@ -16,7 +16,7 @@ export function PartStatus({ pending, error, onRetry, pendingText }) {
                 <span>{error}</span>
                 {onRetry && (
                     <button type="button" onClick={onRetry}
-                        className="min-h-[40px] rounded-full px-4 font-medium shadow-[inset_0_0_0_1.5px_hsl(var(--border))] hover:bg-card">
+                        className="pressable min-h-[44px] rounded-full px-4 font-medium shadow-[inset_0_0_0_1.5px_hsl(var(--border))] hover:bg-card">
                         Tentar outra vez
                     </button>
                 )}
@@ -45,20 +45,28 @@ export default function MeaningCard({ meaning, pending, error, onRetry, compact 
                 <span aria-hidden="true">{meaning.emoji} </span>O sentido{meaning.sentiment ? ` · ${meaning.sentiment}` : ''}
             </p>
             <p className="mt-1 font-serif text-[1.375rem] leading-snug">{meaning.summary}</p>
-            {expanded && meaning.context && <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">{meaning.context}</p>}
-            {expanded && (meaning.metaphors || []).length > 0 && (
-                <ul className="mt-3 flex flex-col gap-2">
-                    {meaning.metaphors.map((m, i) => (
-                        <li key={i} className="rounded-voice bg-background/60 p-3">
-                            <span className="block font-medium text-under">{m.text}</span>
-                            <span className="text-sm text-muted-foreground">{m.explanation}</span>
-                        </li>
-                    ))}
-                </ul>
+            {hasMore && (
+                // The row grows from 0 to its content, so the lyrics below move down instead of jumping.
+                <div inert={!expanded} aria-hidden={expanded ? undefined : true}
+                    className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${expanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
+                    <div className="min-h-0 overflow-hidden">
+                        {meaning.context && <p className="pt-3 text-[15px] leading-relaxed text-muted-foreground">{meaning.context}</p>}
+                        {(meaning.metaphors || []).length > 0 && (
+                            <ul className="flex flex-col gap-2 pt-3">
+                                {meaning.metaphors.map((m, i) => (
+                                    <li key={i} className="rounded-voice bg-background/60 p-3">
+                                        <span className="block font-medium text-under">{m.text}</span>
+                                        <span className="text-sm text-muted-foreground">{m.explanation}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
+                </div>
             )}
             {compact && hasMore && (
                 <button type="button" onClick={() => setExpanded((v) => !v)} aria-expanded={expanded}
-                    className="mt-2 min-h-[44px] text-sm font-medium text-tongue underline underline-offset-4">
+                    className="pressable mt-2 min-h-[44px] text-sm font-medium text-tongue underline underline-offset-4">
                     {expanded ? 'Ver menos' : 'Ver contexto e metáforas'}
                 </button>
             )}

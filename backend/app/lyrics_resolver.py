@@ -13,6 +13,7 @@ import httpx
 
 from app.models import LyricLine
 from app.services import cache_coordinator, lrclib
+from app.services import links
 from app.services.track_key import (
     artists_compatible,
     duration_compatible,
@@ -29,6 +30,8 @@ _PLACEHOLDER = re.compile(
     r"\b(instrumental|lyrics?\s+not\s+found|no\s+lyrics|sorry|placeholder|lorem\s+ipsum)\b",
     re.I,
 )
+# A provider's "Sorry, no lyrics" note is short. Real songs say "sorry" too ("Hello", by Adele).
+_MAX_PLACEHOLDER_CHARS = 200
 
 
 @dataclass(frozen=True)
@@ -74,7 +77,7 @@ def syncedlyrics_enabled() -> bool:
 
 
 def syncedlyrics_providers() -> List[str]:
-    raw = os.getenv("SYNCEDLYRICS_PROVIDERS", "NetEase,Musixmatch,Megalobiz,Genius").strip()
+    raw = os.getenv("SYNCEDLYRICS_PROVIDERS", "NetEase,Musixmatch,Megalobiz").strip()
     if not raw:
         return []
     return [p.strip() for p in raw.split(",") if p.strip()]
@@ -103,7 +106,7 @@ def is_placeholder_text(text: str) -> bool:
     cleaned = (text or "").strip()
     if not cleaned:
         return True
-    if _PLACEHOLDER.search(cleaned):
+    if len(cleaned) <= _MAX_PLACEHOLDER_CHARS and _PLACEHOLDER.search(cleaned):
         return True
     lines = [ln.strip() for ln in cleaned.splitlines() if ln.strip()]
     if len(lines) < _MIN_LINES and len(cleaned) < _MIN_TEXT_CHARS:
@@ -244,17 +247,58 @@ async def _try_lyrica(artist: str, title: str, duration: Optional[float]) -> Opt
     )
 
 
+def _syncedlyrics_cache_dir() -> str:
+    return os.getenv("SYNCEDLYRICS_CACHE_DIR", "/tmp/syncedlyrics").strip() or "/tmp/syncedlyrics"
+
+
+def _configure_syncedlyrics_cache() -> None:
+    """Musixmatch caches tokens under ~/.cache; on Vercel $HOME is read-only — use /tmp."""
+    try:
+        import pkgutil
+
+        import syncedlyrics.providers as sl_providers
+        import syncedlyrics.utils as sl_utils
+    except ImportError:
+        return
+    from pathlib import Path
+
+    root = Path(_syncedlyrics_cache_dir())
+    root.mkdir(parents=True, exist_ok=True)
+
+    def get_cache_path(lib_name: str = "syncedlyrics", auto_create: bool = True) -> Path:
+        target = root / lib_name
+        if auto_create:
+            target.mkdir(parents=True, exist_ok=True)
+        return target
+
+    sl_utils.get_cache_path = get_cache_path
+    for _, name, _ in pkgutil.iter_modules(sl_providers.__path__):
+        mod = __import__(f"syncedlyrics.providers.{name}", fromlist=["get_cache_path"])
+        if hasattr(mod, "get_cache_path"):
+            mod.get_cache_path = get_cache_path
+
+
 def _syncedlyrics_search(artist: str, title: str) -> Optional[str]:
     import syncedlyrics
 
+    _configure_syncedlyrics_cache()
     query = f"{title} - {artist}".strip(" -")
     providers = syncedlyrics_providers()
     text = syncedlyrics.search(query, providers=providers)
     if text and text.strip():
         return text
-    if providers:
-        return syncedlyrics.search(query, plain_only=True, providers=providers)
-    return syncedlyrics.search(query, plain_only=True)
+    # First pass already tried every provider; a plain_only rerun would only repeat failures.
+    return None
+
+
+def _artist_lookup_variants(artist: str) -> List[str]:
+    full = (artist or "").strip()
+    if not full:
+        return [""]
+    primary = links.primary_artist(full)
+    if primary and primary.casefold() != full.casefold():
+        return [full, primary]
+    return [full]
 
 
 async def _try_syncedlyrics(artist: str, title: str, duration: Optional[float]) -> Optional[ResolvedLyrics]:
@@ -330,13 +374,32 @@ def _from_lrclib_track(track: dict) -> Optional[ResolvedLyrics]:
 
 
 async def _search_lrclib_metadata(artist: str, title: str, duration: Optional[float]) -> Optional[ResolvedLyrics]:
-    query = f"{artist} {title}".strip()
-    if not query:
-        return None
-    try:
-        candidates = await lrclib.search_with_text(query)
-    except lrclib.LyricsServiceError:
-        return None
+    for artist_try in _artist_lookup_variants(artist):
+        query = f"{artist_try} {title}".strip()
+        if not query:
+            continue
+        try:
+            candidates = await lrclib.search_with_text(query)
+        except lrclib.LyricsServiceError:
+            return None
+        hit = _pick_lrclib_candidate(
+            candidates,
+            artist=artist,
+            title=title,
+            duration=duration,
+        )
+        if hit:
+            return hit
+    return None
+
+
+def _pick_lrclib_candidate(
+    candidates,
+    *,
+    artist: str,
+    title: str,
+    duration: Optional[float],
+) -> Optional[ResolvedLyrics]:
     for candidate, text in candidates:
         lines, synced, synced_raw, plain_raw = parse_lyrics_blob(text)
         if not lines:
@@ -370,10 +433,14 @@ async def _search_lrclib_metadata(artist: str, title: str, duration: Optional[fl
 
 
 async def _alternate_providers(artist: str, title: str, duration: Optional[float]) -> Optional[ResolvedLyrics]:
-    hit = await _try_lyrica(artist, title, duration)
-    if hit:
-        return hit
-    return await _try_syncedlyrics(artist, title, duration)
+    for artist_try in _artist_lookup_variants(artist):
+        hit = await _try_lyrica(artist_try, title, duration)
+        if hit:
+            return replace(hit, artist=artist or hit.artist)
+        hit = await _try_syncedlyrics(artist_try, title, duration)
+        if hit:
+            return replace(hit, artist=artist or hit.artist)
+    return None
 
 
 async def persist_resolved(resolved: ResolvedLyrics) -> None:
@@ -400,6 +467,7 @@ async def resolve_for_lrclib_id(track_id: int) -> Optional[ResolvedLyrics]:
     cached = await cache_coordinator.lyrics_lookup(lrclib_id=track_id)
     if cached and cached.lines:
         return _from_cached(cached)
+    logger.info("lyrics_cache outcome=miss lrclib_id=%s", track_id)
 
     try:
         track = await lrclib.get_track_cached(track_id)
@@ -429,6 +497,13 @@ async def resolve_for_lrclib_id(track_id: int) -> Optional[ResolvedLyrics]:
     resolved = _from_lrclib_track(track)
     if resolved:
         await persist_resolved(resolved)
+        logger.info(
+            "lyrics_resolve source=%s track_key=%s lrclib_id=%s has_timestamps=%s",
+            resolved.source,
+            resolved.track_key,
+            resolved.lrclib_id,
+            resolved.has_timestamps,
+        )
         return resolved
 
     artist = str(track.get("artistName") or "")
@@ -438,6 +513,13 @@ async def resolve_for_lrclib_id(track_id: int) -> Optional[ResolvedLyrics]:
     if alt:
         alt = replace(alt, lrclib_id=track_id, title=title or alt.title, artist=artist or alt.artist)
         await persist_resolved(alt)
+        logger.info(
+            "lyrics_resolve source=%s track_key=%s lrclib_id=%s has_timestamps=%s",
+            alt.source,
+            alt.track_key,
+            alt.lrclib_id,
+            alt.has_timestamps,
+        )
     return alt
 
 
@@ -451,7 +533,10 @@ async def resolve_for_metadata(
 ) -> Optional[ResolvedLyrics]:
     """Cache → LRCLIB search → Lyrica → syncedlyrics."""
     tk = track_key or make_track_key(artist, title, duration)
-    cached = await cache_coordinator.lyrics_lookup(track_key=tk, video_id=video_id)
+    duration_seconds = int(duration) if duration is not None else None
+    cached = await cache_coordinator.lyrics_lookup(
+        track_key=tk, video_id=video_id, duration_seconds=duration_seconds
+    )
     if cached and cached.lines:
         return _from_cached(cached)
 

@@ -7,7 +7,7 @@ Sinfonia é um aplicativo Full Stack de inteligência artificial musical, que al
 Há três maneiras de escolher a música:
 
 1. **Pesquisar** pelo nome e artista.
-2. **Colar um link** de uma música do Spotify ou de um vídeo do YouTube (o título é lido pelo oEmbed público de cada serviço).
+2. **Colar um link** de uma música do Spotify ou do Apple Music, ou de um vídeo do YouTube (o título é lido por endpoints públicos: oEmbed no Spotify e no YouTube, iTunes Lookup no Apple Music).
 3. **Carregar o ficheiro**: o navegador corta um excerto de 30 s (WAV mono, cerca de 1 MB) e só esse excerto é enviado para o Gemini reconhecer a música.
 
 Depois:
@@ -16,8 +16,26 @@ Depois:
 - O Gemini recebe só o texto da letra e devolve a tradução linha a linha, o significado e as expressões e gírias explicadas.
 - Se a letra não existir no LRCLIB, o Gemini ouve a música inteira e transcreve-a (limite de 4 MB por omissão na Vercel).
 - Com um link sem letra no LRCLIB, o Gemini ouve o próprio vídeo do YouTube (só vídeos públicos, até 10 minutos). Num link do Spotify, a app procura a mesma música no YouTube primeiro. A letra ouvida fica guardada pelo id do vídeo (tabela `heard_lyrics` no Supabase, se `SUPABASE_URL` e `SUPABASE_SERVICE_KEY` estiverem definidos), e a próxima pessoa recebe-a sem o Gemini ouvir outra vez.
-- Toca numa expressão sublinhada para ver o que quer dizer. O modo **Karaoke** mostra a linha cantada com a tradução por baixo; sem ficheiro, um relógio com tocar/pausa e ±0,5 s acompanha a música que estiver a tocar noutro lado.
+- Toca numa expressão sublinhada para ver o que quer dizer. O modo **Karaoke** mostra a linha cantada com a tradução por baixo; sem ficheiro, um relógio com tocar/pausa e ±0,25 s acompanha a música que estiver a tocar noutro lado.
 - A app é uma **PWA**: pode ser instalada, abre offline e guarda as últimas 15 análises para ver sem internet.
+
+## Detetar o que está a tocar
+
+Há duas opções grátis, que não precisam de Spotify Premium, e a ligação ao Spotify. Na app estão em **Detetar o que estás a ouvir**.
+
+| Opção | Onde | Como funciona |
+|---|---|---|
+| Extensão de browser | Chrome, Brave, Edge e Arc | Deteta a música no YouTube, YouTube Music, Spotify Web, Apple Music Web e SoundCloud, e mostra uma notificação. Ver [`extension/README.md`](extension/README.md). |
+| Atalho iOS | iPhone | Abre no Sinfonia o que partilhares do YouTube, Spotify ou Apple Music, ou o que o Shazam reconhecer. |
+| Menu Partilhar | Android, com a app instalada | A PWA aparece no menu Partilhar (`share_target`). |
+| Spotify + Web Push | Qualquer aparelho | Usa a Web API do Spotify, que pode exigir Premium. |
+
+Endereços que a app aceita:
+
+- `/?song=<número>`: música do LRCLIB (Web Push).
+- `/?song=<id do vídeo>`: vídeo do YouTube (extensão).
+- `/?q=<texto ou link>`: pesquisa, ou link do YouTube, Spotify ou Apple Music (extensão e atalho).
+- `/?title=&text=&url=`: menu Partilhar do Android.
 
 ## Estrutura do Projeto
 
@@ -25,6 +43,7 @@ O projeto adota uma arquitetura em pastas separadas para facilitar o desenvolvim
 
 - `frontend/`: Aplicativo Web em React (criado com Vite e estizado com Tailwind CSS).
 - `backend/`: Servidor de API em Python (criado com FastAPI).
+- `extension/`: Extensão de browser (Manifest V3, sem dependências).
 
 ---
 
@@ -162,4 +181,10 @@ pytest tests/
 No diretório `frontend`:
 ```bash
 npm run test
+```
+
+### Testes da Extensão
+No diretório `extension` (Node 20+):
+```bash
+npm test
 ```
