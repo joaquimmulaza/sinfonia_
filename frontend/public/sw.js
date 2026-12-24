@@ -1,12 +1,14 @@
 // Sinfonia service worker: keeps the app shell available offline.
 // API calls go to another origin and are never cached here.
-const VERSION = 'v3'
+// The build adds its own hash to this (see vite.config.js), so every deploy is a new service worker and
+// an open app hears about it (src/lib/registerServiceWorker.js).
+const VERSION = 'v4'
 const SHELL_CACHE = `sinfonia-shell-${VERSION}`
 const ASSET_CACHE = `sinfonia-assets-${VERSION}`
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png']
 
 self.addEventListener('install', (event) => {
-    event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()))
+    event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.addAll(SHELL.map((url) => new Request(url, { cache: 'reload' })))).then(() => self.skipWaiting()))
 })
 
 self.addEventListener('activate', (event) => {
@@ -63,13 +65,16 @@ self.addEventListener('fetch', (event) => {
     const url = new URL(request.url)
     if (url.origin !== self.location.origin) return
 
-    // Pages: network first, so a new deploy shows up; the cached shell when offline.
+    // Pages: network first and never from the browser's own cache, so a new deploy shows up; the cached
+    // shell when offline. Only a good page replaces the shell.
     if (request.mode === 'navigate') {
         event.respondWith(
-            fetch(request)
+            fetch(request, { cache: 'no-cache' })
                 .then((response) => {
-                    const copy = response.clone()
-                    caches.open(SHELL_CACHE).then((cache) => cache.put('/', copy))
+                    if (response.ok && !response.redirected && (response.headers.get('content-type') || '').includes('text/html')) {
+                        const copy = response.clone()
+                        event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.put('/', copy)))
+                    }
                     return response
                 })
                 .catch(() => caches.match('/'))

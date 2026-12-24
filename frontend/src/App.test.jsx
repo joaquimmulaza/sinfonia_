@@ -207,7 +207,7 @@ describe('App flows', () => {
         await pasteLink(user, 'https://youtu.be/abcdefghijk');
 
         expect(await screen.findByText(/não está na base de letras\. pode levar até um minuto/i)).toBeInTheDocument();
-        expect(screen.getByRole('status')).toHaveTextContent(/a ouvir o vídeo/i);
+        await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/a ouvir o vídeo/i));
         expect(api.analyzeVideo).toHaveBeenCalledWith({ videoId: 'abcdefghijk', language: expect.anything() });
 
         listening.resolve(HEARD);
