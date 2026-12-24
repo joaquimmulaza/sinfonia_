@@ -30,6 +30,8 @@ _PLACEHOLDER = re.compile(
     r"\b(instrumental|lyrics?\s+not\s+found|no\s+lyrics|sorry|placeholder|lorem\s+ipsum)\b",
     re.I,
 )
+# A provider's "Sorry, no lyrics" note is short. Real songs say "sorry" too ("Hello", by Adele).
+_MAX_PLACEHOLDER_CHARS = 200
 
 
 @dataclass(frozen=True)
@@ -104,7 +106,7 @@ def is_placeholder_text(text: str) -> bool:
     cleaned = (text or "").strip()
     if not cleaned:
         return True
-    if _PLACEHOLDER.search(cleaned):
+    if len(cleaned) <= _MAX_PLACEHOLDER_CHARS and _PLACEHOLDER.search(cleaned):
         return True
     lines = [ln.strip() for ln in cleaned.splitlines() if ln.strip()]
     if len(lines) < _MIN_LINES and len(cleaned) < _MIN_TEXT_CHARS:
