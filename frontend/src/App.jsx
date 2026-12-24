@@ -357,7 +357,7 @@ function App() {
         setCandidates(null)
         handlePick({ id: c.trackId, title: c.title, artist: c.artist }, {
             language: c.language,
-            challenge: { seed: c.seed, source, toBeat: source === 'friend' ? { correct: c.correct, total: c.total, onTime: c.onTime } : null },
+            challenge: { seed: c.seed, source, toBeat: source === 'friend' ? { correct: c.correct, total: c.total, onTime: c.onTime, results: c.results || null } : null },
         })
     }
 

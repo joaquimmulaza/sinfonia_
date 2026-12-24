@@ -50,6 +50,24 @@ export function drawResultCard(ctx, card, progress = 1) {
     }
     y += 80
 
+    if (card.rows?.length) {
+        // The Encontro: each person's grid in their colour, then what both understood in yellow.
+        const size = 72
+        const gap = 18
+        const labelW = 230
+        for (const row of card.rows) {
+            ctx.fillStyle = COLORS.mist
+            ctx.font = `500 40px ${SANS}`
+            ctx.fillText(clip(ctx, row.label, labelW - 20), x, y + size * 0.62)
+            row.grid.forEach((r, i) => {
+                const look = r === 'missed' || r === false ? { stroke: row.stroke } : { fill: row.fill }
+                drawShape(ctx, x + labelW + i * (size + gap), y, size, look)
+            })
+            y += size + gap + 14
+        }
+        y += 30
+    }
+
     if (card.grid?.length) {
         const size = 104
         const gap = 28
@@ -112,6 +130,22 @@ export const resultCard = ({ data, summary, results }) => ({
     small: `de ${summary.total}`,
     grid: results,
     lines: [],
+    title: data?.title || '',
+    artist: data?.artist || '',
+})
+
+// The Encontro card: two grids over the same questions, and in yellow what both understood.
+export const encontroCard = ({ data, mine, theirs, together }) => ({
+    kicker: 'Um Encontro no Sinfonia',
+    big: String(together.count),
+    small: `de ${together.total} juntos`,
+    grid: [],
+    rows: [
+        { label: 'Tu', grid: mine, fill: COLORS.voice, stroke: COLORS.voice },
+        { label: 'Amigo', grid: theirs, fill: COLORS.tongue, stroke: COLORS.tongue },
+        { label: 'Juntos', grid: together.both, fill: COLORS.under, stroke: COLORS.mist },
+    ],
+    lines: ['Perceberam juntos esta música.'],
     title: data?.title || '',
     artist: data?.artist || '',
 })

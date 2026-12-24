@@ -268,10 +268,27 @@ export function summarize(results) {
 const GRID = { now: '🟨', first: '🟨', second: '🟦', missed: '⬜' }
 export const gridText = (results) => results.map((r) => GRID[r]).join('')
 
-// A link that opens the same challenge for a friend: song, language, seed and the score to beat.
+// The grid in a link: one letter per question, so a friend's Encontro card can show both grids.
+const GRID_CODE = { now: 'n', first: 'f', second: 's', missed: 'm' }
+const GRID_FROM = Object.fromEntries(Object.entries(GRID_CODE).map(([k, v]) => [v, k]))
+export const gridCode = (results = []) => results.map((r) => GRID_CODE[r] || 'm').join('')
+export function gridFromCode(code) {
+    if (typeof code !== 'string' || !code || code.length > 20 || !/^[nfsm]+$/.test(code)) return null
+    return [...code].map((c) => GRID_FROM[c])
+}
+
+// The Encontro: question by question, what both people understood. Same questions, same order.
+export function together(mine = [], theirs = []) {
+    if (!theirs?.length || theirs.length !== mine.length) return null
+    const both = mine.map((r, i) => r !== 'missed' && theirs[i] !== 'missed')
+    return { both, count: both.filter(Boolean).length, total: mine.length }
+}
+
+// A link that opens the same challenge for a friend: song, language, seed, the result and its grid.
 // The app's own address, no server: everything sits in the link.
-export function encodeChallenge({ trackId, language, seed, correct, total, onTime, title, artist }) {
+export function encodeChallenge({ trackId, language, seed, correct, total, onTime, title, artist, results }) {
     const payload = { t: String(trackId), l: language, s: seed, c: correct, n: total, h: onTime, ti: title, a: artist }
+    if (results?.length) payload.g = gridCode(results)
     const json = JSON.stringify(payload)
     const b64 = typeof btoa === 'function'
         ? btoa(unescape(encodeURIComponent(json)))
@@ -298,6 +315,7 @@ export function decodeChallenge(code) {
             onTime: num(p.h, 20),
             title: typeof p.ti === 'string' ? p.ti.slice(0, 120) : '',
             artist: typeof p.a === 'string' ? p.a.slice(0, 120) : '',
+            results: gridFromCode(p.g),
         }
     } catch {
         return null

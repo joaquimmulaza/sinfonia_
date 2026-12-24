@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
-import { CHALLENGE_PARAM, encodeChallenge, gridText, summarize, wordContext } from '@/lib/challenge'
+import { CHALLENGE_PARAM, encodeChallenge, gridText, summarize, together, wordContext } from '@/lib/challenge'
 import { BADGES, monthSummary, streakOf } from '@/lib/progress'
-import { monthCard, renderResultCard, resultCard } from '@/lib/challengeCard'
+import { encontroCard, monthCard, renderResultCard, resultCard } from '@/lib/challengeCard'
 import { cardFileName } from '@/lib/shareCard'
 import { canOpenShareMenu, copyText } from '@/lib/shareText'
 import { ShareIcon, LinkIcon, Restart, DownloadIcon } from '../icons'
@@ -49,16 +49,17 @@ export default function ChallengeResult({ data, language, items, results, record
     const levelShare = Math.min(1, Math.max(0.04, level.share))
 
     const link = data?.trackId
-        ? `${window.location.origin}/?${CHALLENGE_PARAM}=${encodeChallenge({ trackId: data.trackId, language, seed, correct: summary.correct, total: summary.total, onTime: summary.onTime, title: data.title, artist: data.artist })}`
+        ? `${window.location.origin}/?${CHALLENGE_PARAM}=${encodeChallenge({ trackId: data.trackId, language, seed, correct: summary.correct, total: summary.total, onTime: summary.onTime, title: data.title, artist: data.artist, results })}`
         : null
     const song = [data?.title, data?.artist].filter(Boolean).join(' · ')
     const text = `${song} no Sinfonia: ${summary.correct}/${summary.total}${summary.onTime ? `, ${summary.onTime} na hora` : ''}\n${gridText(results)}${link ? '\nE tu, percebes esta?' : ''}`
     const toBeat = challenge?.source === 'friend' ? challenge.toBeat : null
+    const encontro = toBeat?.results ? together(results, toBeat.results) : null
 
     // The pictures are made before the tap: phones open the share menu only straight after one.
     useEffect(() => {
         let cancelled = false
-        renderResultCard(resultCard({ data, summary, results }))
+        renderResultCard(encontro ? encontroCard({ data, mine: results, theirs: toBeat.results, together: encontro }) : resultCard({ data, summary, results }))
             .then((b) => { if (!cancelled) setFile(new File([b], cardFileName({ title: data?.title }, 'desafio'), { type: 'image/png' })) })
             .catch(() => {})
         renderResultCard(monthCard(month))
@@ -135,7 +136,15 @@ export default function ChallengeResult({ data, language, items, results, record
                     {summary.onTime ? `${summary.onTime} na hora` : 'Nenhuma na hora'}
                     {record.isBest ? (record.prevBest ? ' · o teu melhor nesta música' : '') : ` · o teu melhor é ${record.prevBest.correct} de ${record.prevBest.total}`}
                 </p>
-                {toBeat?.correct != null && (
+                {encontro ? (
+                    <div className="flex flex-col items-center gap-1.5">
+                        <p className="font-semibold text-under">Perceberam juntos {encontro.count} de {encontro.total}.</p>
+                        <div className="flex flex-wrap justify-center gap-1.5" role="img" aria-label={`Perceberam juntos ${encontro.count} de ${encontro.total} perguntas`}>
+                            {encontro.both.map((b, i) => <Shape key={i} result={b ? 'first' : 'missed'} i={i} reduce={reduce} />)}
+                        </div>
+                        <p className="text-xs text-muted-foreground">Amarelo: os dois perceberam. O teu amigo percebeu {toBeat.correct} de {toBeat.total}.</p>
+                    </div>
+                ) : toBeat?.correct != null && (
                     <p className="font-semibold text-under">
                         {`O teu amigo percebeu ${toBeat.correct} de ${toBeat.total}.`}
                     </p>
