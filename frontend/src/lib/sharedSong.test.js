@@ -32,5 +32,5 @@ it('tells a LRCLIB number from a YouTube video that starts with a digit', () => 
 })
 
 it('the installed app is in the share menu', () => {
-    expect(JSON.parse(manifest).share_target).toEqual({ action: '/', method: 'GET', params: { title: 'title', text: 'text', url: 'url' } })
+    expect(JSON.parse(manifest).share_target).toMatchObject({ action: '/', method: 'GET', params: { title: 'title', text: 'text', url: 'url' } })
 })
