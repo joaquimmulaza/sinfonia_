@@ -28,4 +28,10 @@ describe('Histórico', () => {
         expect(entry.results).toEqual([])
         expect(cardOf(entry)).toMatchObject({ big: '6', small: 'de 8', grid: [] })
     })
+
+    it('lists the first page by default and can open the rest', () => {
+        const plays = Array.from({ length: 31 }, (_, i) => ({ at: '2026-12-01', song: `s${i}`, title: `T${i}`, artist: 'B', correct: 6, total: 8, onTime: 0 }))
+        expect(historyOf({ plays })).toHaveLength(30)
+        expect(historyOf({ plays }, { limit: 31 })).toHaveLength(31)
+    })
 })

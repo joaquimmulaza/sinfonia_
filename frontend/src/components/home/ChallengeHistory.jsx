@@ -8,6 +8,7 @@ const FORMATS = [
     ['story', 'Story', '9:16'],
     ['feed', 'Feed', '4:5'],
 ]
+const PAGE = 30
 
 function save(blob, name) {
     const url = URL.createObjectURL(blob)
@@ -23,7 +24,9 @@ function save(blob, name) {
 // The Histórico: the challenges played on this phone, each with its card ready to download again.
 // Closed until opened, next to the Caderno, so it never crowds the start screen.
 export default function ChallengeHistory({ progress }) {
-    const entries = useMemo(() => historyOf(progress), [progress])
+    const total = progress?.plays?.length || 0
+    const [shown, setShown] = useState(PAGE)
+    const entries = useMemo(() => historyOf(progress, { limit: shown }), [progress, shown])
     const [busy, setBusy] = useState('')
     const [status, setStatus] = useState('')
     if (!entries.length) return null
@@ -49,7 +52,7 @@ export default function ChallengeHistory({ progress }) {
                 <span>
                     <span className="block font-semibold">Os teus desafios</span>
                     <span className="block text-sm text-muted-foreground">
-                        {entries.length} {entries.length === 1 ? 'desafio' : 'desafios'} · imagens para descarregar
+                        {total} {total === 1 ? 'desafio' : 'desafios'} · imagens para descarregar
                     </span>
                 </span>
                 <CaretDown size={18} aria-hidden="true" className="shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-180" />
@@ -69,7 +72,7 @@ export default function ChallengeHistory({ progress }) {
                         {e.results.length > 0 && (
                             <div className="flex gap-1" aria-hidden="true">
                                 {e.results.map((r, i) => (
-                                    <i key={i} className={`h-3 w-5 rounded-[4px_4px_4px_1px] ${r === 'missed' ? 'shadow-[inset_0_0_0_1.5px_hsl(var(--border))]' : 'bg-primary'}`} />
+                                    <i key={i} className={`h-3 w-5 rounded-[4px_4px_4px_1px] ${r === 'missed' ? 'shadow-[inset_0_0_0_1.5px_hsl(var(--border))]' : r === 'second' ? 'bg-tongue' : 'bg-under'}`} />
                                 ))}
                             </div>
                         )}
@@ -85,6 +88,12 @@ export default function ChallengeHistory({ progress }) {
                     </li>
                 ))}
             </ul>
+            {total > entries.length && (
+                <button type="button" onClick={() => setShown((n) => n + PAGE)}
+                    className="mx-4 mb-3 flex min-h-[44px] w-[calc(100%-2rem)] items-center justify-center rounded-full text-sm font-medium text-tongue shadow-[inset_0_0_0_1.5px_hsl(var(--border))] pressable">
+                    Mostrar mais
+                </button>
+            )}
             <p role="status" aria-live="polite" className="px-4 pb-3 text-sm text-muted-foreground">{status}</p>
         </details>
     )

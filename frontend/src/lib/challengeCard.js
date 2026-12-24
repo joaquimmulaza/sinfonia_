@@ -54,14 +54,28 @@ export function drawResultCard(ctx, card, progress = 1, format = 'story') {
         const w = ctx.measureText(card.big || '').width
         ctx.fillStyle = COLORS.mist
         ctx.font = `600 80px ${SANS}`
-        ctx.fillText(card.small, x + w + 20, y)
+        const beside = x + w + 20
+        const room = width - x - beside
+        // «expressões percebidas» does not fit beside a two-digit score: keep the whole phrase on the next line.
+        if (ctx.measureText(card.small).width <= room) {
+            ctx.fillText(card.small, beside, y)
+            y += 80
+        } else {
+            y += 100
+            ctx.fillText(clip(ctx, card.small, width - x * 2), x, y)
+            y += 36
+        }
+    } else {
+        y += 80
     }
-    y += 80
 
     if (card.rows?.length) {
         // The Encontro: each person's grid in their colour, then what both understood in yellow.
-        const size = 72
-        const gap = 18
+        // Feed is shorter, so the three rows sit a little tighter and leave the caption clear of the footer.
+        const feed = format === 'feed'
+        const size = feed ? 64 : 72
+        const gap = feed ? 14 : 18
+        const rowExtra = feed ? 10 : 14
         const labelW = 230
         for (const row of card.rows) {
             ctx.fillStyle = COLORS.mist
@@ -71,9 +85,9 @@ export function drawResultCard(ctx, card, progress = 1, format = 'story') {
                 const look = r === 'missed' || r === false ? { stroke: row.stroke } : { fill: row.fill }
                 drawShape(ctx, x + labelW + i * (size + gap), y, size, look)
             })
-            y += size + gap + 14
+            y += size + gap + rowExtra
         }
-        y += 30
+        y += feed ? 18 : 30
     }
 
     if (card.grid?.length) {

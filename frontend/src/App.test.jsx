@@ -1110,6 +1110,7 @@ describe('Language challenge', () => {
 
         expect(await screen.findByRole('region', { name: 'Resultado' }, { timeout: 3000 })).toHaveTextContent(/de 8/);
         expect(screen.getByRole('button', { name: /partilhar resultado/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Descarregar imagem' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /desafiar um amigo/i })).toBeInTheDocument();
         expect(screen.getByRole('region', { name: 'O teu progresso' })).toHaveTextContent(/Nível/);
         expect(screen.getByText(/Conquista: Primeiro desafio/)).toBeInTheDocument();

@@ -26,4 +26,19 @@ describe('ChallengeHistory', () => {
         expect(renderResultCard).toHaveBeenCalledWith(expect.objectContaining({ big: '7', small: 'de 8' }), 'feed')
         expect(await screen.findByText('Imagem guardada.')).toBeInTheDocument()
     })
+
+    it('keeps older plays reachable with Mostrar mais', async () => {
+        const plays = Array.from({ length: 31 }, (_, i) => ({
+            at: '2026-12-14', song: `s${i}`, title: `Música ${i + 1}`, artist: 'A', correct: 6, total: 8, onTime: 0,
+        }))
+        const user = userEvent.setup()
+        render(<ChallengeHistory progress={{ plays }} />)
+        await user.click(screen.getByText('Os teus desafios'))
+        expect(screen.getByText('31 desafios · imagens para descarregar')).toBeInTheDocument()
+        expect(screen.getByText('Música 30')).toBeInTheDocument()
+        expect(screen.queryByText('Música 31')).toBeNull()
+        await user.click(screen.getByRole('button', { name: 'Mostrar mais' }))
+        expect(screen.getByText('Música 31')).toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: 'Mostrar mais' })).toBeNull()
+    })
 })

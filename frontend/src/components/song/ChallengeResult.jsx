@@ -43,6 +43,7 @@ export default function ChallengeResult({ data, language, items, results, record
     const summary = summarize(results)
     const [status, setStatus] = useState('')
     const [copied, setCopied] = useState('')
+    const [format, setFormat] = useState('story')
     const [file, setFile] = useState(null)
     const [monthFile, setMonthFile] = useState(null)
     const month = useMemo(() => monthSummary(progress), [progress])
@@ -69,9 +70,17 @@ export default function ChallengeResult({ data, language, items, results, record
     // The pictures are made before the tap: phones open the share menu only straight after one.
     useEffect(() => {
         let cancelled = false
-        renderResultCard(encontro ? encontroCard({ data, mine: results, theirs: toBeat.results, together: encontro }) : resultCard({ data, summary, results }))
-            .then((b) => { if (!cancelled) setFile(new File([b], cardFileName({ title: data?.title }, 'desafio'), { type: 'image/png' })) })
+        setFile(null)
+        const card = encontro ? encontroCard({ data, mine: results, theirs: toBeat.results, together: encontro }) : resultCard({ data, summary, results })
+        renderResultCard(card, format)
+            .then((b) => { if (!cancelled) setFile(new File([b], cardFileName({ title: data?.title }, `desafio-${format}`), { type: 'image/png' })) })
             .catch(() => {})
+        return () => { cancelled = true }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [format])
+
+    useEffect(() => {
+        let cancelled = false
         renderResultCard(monthCard(month))
             .then((b) => { if (!cancelled) setMonthFile(new File([b], `sinfonia-${month.month}.png`, { type: 'image/png' })) })
             .catch(() => {})
@@ -120,6 +129,12 @@ export default function ChallengeResult({ data, language, items, results, record
             markCopied('result', 'Resultado copiado!')
         },
     )
+    const downloadResult = () => {
+        if (!file) return
+        download(file)
+        setCopied('')
+        setStatus('Imagem guardada.')
+    }
     const challengeFriend = () => share(
         { text: replyingTo ? `Respondo ao teu desafio de «${replyingTo.title}» com uma música na minha língua: ${song}. Percebi ${summary.correct} de ${summary.total}. E tu?` : `Desafio-te: ${song}. Percebi ${summary.correct} de ${summary.total}. E tu?`, url: link },
         async () => {
@@ -187,9 +202,21 @@ export default function ChallengeResult({ data, language, items, results, record
             </section>
 
             <div className="flex flex-col gap-2">
+                <div role="group" aria-label="Formato da imagem" className="grid grid-cols-2 rounded-full bg-card p-1">
+                    {[['story', 'Story 9:16'], ['feed', 'Feed 4:5']].map(([id, label]) => (
+                        <button key={id} type="button" aria-pressed={format === id} onClick={() => setFormat(id)}
+                            className={`min-h-[44px] rounded-full text-sm font-medium transition-colors duration-200 ${format === id ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground'}`}>
+                            {label}
+                        </button>
+                    ))}
+                </div>
                 <button type="button" onClick={shareResult}
                     className="flex min-h-[52px] items-center justify-center gap-2 rounded-full bg-primary font-semibold text-primary-foreground pressable">
                     <ShareIcon size={20} /> {copied === 'result' ? 'Resultado copiado!' : 'Partilhar resultado'}
+                </button>
+                <button type="button" onClick={downloadResult} disabled={!file}
+                    className="flex min-h-[48px] items-center justify-center gap-2 rounded-full font-semibold shadow-[inset_0_0_0_1.5px_hsl(var(--border))] pressable disabled:opacity-50">
+                    <DownloadIcon size={20} /> Descarregar imagem
                 </button>
                 <button type="button" onClick={challengeFriend}
                     className="flex min-h-[48px] items-center justify-center gap-2 rounded-full font-semibold shadow-[inset_0_0_0_1.5px_hsl(var(--border))] pressable">

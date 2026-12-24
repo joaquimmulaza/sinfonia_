@@ -59,10 +59,23 @@ describe('ChallengeResult words, legend and replay', () => {
         expect(again).toHaveBeenCalled()
         expect(screen.getByRole('button', { name: /partilhar resultado/i })).toBeInTheDocument()
         expect(screen.getByRole('button', { name: /desafiar um amigo/i })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Descarregar imagem' })).toBeInTheDocument()
+        expect(screen.getByRole('group', { name: 'Formato da imagem' })).toBeInTheDocument()
     })
 })
 
 describe('ChallengeResult sharing', () => {
+    it('downloads the result image in Story or Feed', async () => {
+        const user = userEvent.setup()
+        const { renderResultCard } = await import('@/lib/challengeCard')
+        renderResult()
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Descarregar imagem' })).toBeEnabled())
+        await user.click(screen.getByRole('button', { name: 'Descarregar imagem' }))
+        expect(screen.getByRole('status')).toHaveTextContent('Imagem guardada.')
+        await user.click(screen.getByRole('button', { name: 'Feed 4:5' }))
+        await waitFor(() => expect(renderResultCard).toHaveBeenCalledWith(expect.anything(), 'feed'))
+    })
+
     it('copies the result on a computer even when the share menu aborts', async () => {
         const user = userEvent.setup()
         renderResult()

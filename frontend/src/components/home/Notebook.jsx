@@ -86,7 +86,7 @@ export default function Notebook({ progress: initial }) {
                 <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar o caderno">
                     {chips.map(([id, label]) => (
                         <button key={id} type="button" onClick={() => setFilter(id)} aria-pressed={filter === id}
-                            className={`min-h-[36px] rounded-full px-3 text-sm ${filter === id ? 'bg-foreground font-medium text-background' : 'bg-background/60 text-muted-foreground'}`}>
+                            className={`min-h-[44px] rounded-full px-3 text-sm ${filter === id ? 'bg-foreground font-medium text-background' : 'bg-background/60 text-muted-foreground'}`}>
                             {label}
                         </button>
                     ))}
