@@ -16,7 +16,7 @@ Depois:
 - O Gemini recebe só o texto da letra e devolve a tradução linha a linha, o significado e as expressões e gírias explicadas.
 - Se a letra não existir no LRCLIB, o Gemini ouve a música inteira e transcreve-a (limite de 4 MB por omissão na Vercel).
 - Com um link sem letra no LRCLIB, o Gemini ouve o próprio vídeo do YouTube (só vídeos públicos, até 10 minutos). Num link do Spotify, a app procura a mesma música no YouTube primeiro. A letra ouvida fica guardada pelo id do vídeo (tabela `heard_lyrics` no Supabase, se `SUPABASE_URL` e `SUPABASE_SERVICE_KEY` estiverem definidos), e a próxima pessoa recebe-a sem o Gemini ouvir outra vez.
-- Toca numa expressão sublinhada para ver o que quer dizer. O modo **Karaoke** mostra a linha cantada com a tradução por baixo; sem ficheiro, um relógio com tocar/pausa e ±0,5 s acompanha a música que estiver a tocar noutro lado.
+- Toca numa expressão sublinhada para ver o que quer dizer. O modo **Karaoke** mostra a linha cantada com a tradução por baixo; sem ficheiro, um relógio com tocar/pausa e ±0,25 s acompanha a música que estiver a tocar noutro lado.
 - A app é uma **PWA**: pode ser instalada, abre offline e guarda as últimas 15 análises para ver sem internet.
 
 ## Detetar o que está a tocar

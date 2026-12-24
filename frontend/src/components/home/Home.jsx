@@ -1,5 +1,4 @@
 import React, { useCallback, useId, useRef, useState } from 'react'
-import { motion, useReducedMotion } from 'framer-motion'
 import { SearchIcon, LinkIcon, UploadIcon, MusicNote } from '../icons'
 import { languages, isAudioFile, LINK_PATTERN, linkKind } from '@/lib/songInput'
 
@@ -8,8 +7,6 @@ const MODES = [
     { id: 'link', label: 'Link' },
     { id: 'file', label: 'Ficheiro' },
 ]
-
-const EASE = [0.23, 1, 0.32, 1]
 
 // The home screen: one field that changes with the way the user chooses the song.
 // A pill slides between the three ways (200 ms), so it reads as one box changing shape, not three screens.
@@ -22,7 +19,6 @@ export default function Home({ onAnalyze, onFileChosen, initialMode = 'search' }
     const [fileError, setFileError] = useState('')
     const [dragging, setDragging] = useState(false)
     const fileInput = useRef(null)
-    const reduce = useReducedMotion()
     const langId = useId()
 
     const pickFile = (candidate) => {
@@ -69,11 +65,8 @@ export default function Home({ onAnalyze, onFileChosen, initialMode = 'search' }
     const modeIndex = MODES.findIndex((m) => m.id === mode)
 
     return (
-        <motion.form
+        <form
             onSubmit={submit}
-            initial={reduce ? false : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25, ease: EASE }}
             className="mx-auto flex w-full max-w-md flex-col gap-4"
         >
             <h1 className="mt-6 text-balance text-[2rem] font-semibold leading-[1.05] tracking-[-0.025em] sm:text-[2.5rem]">
@@ -171,9 +164,9 @@ export default function Home({ onAnalyze, onFileChosen, initialMode = 'search' }
             </div>
 
             <button type="submit" disabled={!canSubmit}
-                className="min-h-[52px] rounded-full bg-primary text-[17px] font-semibold text-primary-foreground transition-[transform,opacity] duration-150 ease-out active:scale-[0.97] disabled:opacity-50 motion-reduce:active:scale-100">
+                className="min-h-[52px] rounded-full bg-primary text-[17px] font-semibold text-primary-foreground pressable disabled:bg-card disabled:text-muted-foreground">
                 Ver o significado
             </button>
-        </motion.form>
+        </form>
     )
 }

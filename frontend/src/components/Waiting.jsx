@@ -47,7 +47,7 @@ export default function Waiting({ messages = DEFAULT_MESSAGES, onCancel, note, v
                     </div>
                     {onNotThis && (
                         <button type="button" onClick={onNotThis}
-                            className="min-h-[44px] shrink-0 rounded-full px-3 text-sm font-medium text-tongue transition-colors duration-150 hover:bg-background/40">
+                            className="min-h-[44px] shrink-0 rounded-full px-3 text-sm font-medium text-tongue pressable hover:bg-background/40">
                             Não é esta
                         </button>
                     )}
@@ -55,7 +55,7 @@ export default function Waiting({ messages = DEFAULT_MESSAGES, onCancel, note, v
             )}
             {onCancel && (
                 <button type="button" onClick={onCancel}
-                    className="min-h-[44px] rounded-full px-5 text-muted-foreground shadow-[inset_0_0_0_1.5px_hsl(var(--border))] transition-colors duration-150 hover:text-foreground">
+                    className="min-h-[44px] rounded-full px-5 text-muted-foreground shadow-[inset_0_0_0_1.5px_hsl(var(--border))] pressable hover:text-foreground">
                     Cancelar
                 </button>
             )}

@@ -2,14 +2,14 @@ import { render, screen } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import SongScreen from './SongScreen'
 
-vi.mock('./Player', () => ({
-    useYouTube: () => ({ hostRef: { current: null }, ready: false, playing: false, time: 0, duration: 0, seek: vi.fn(), play: vi.fn(), pause: vi.fn(), isPlaying: () => false }),
+vi.mock('./Player', async (original) => ({
+    ...(await original()),
+    useYouTube: () => ({ hostRef: { current: null }, ready: false, playing: false, duration: 0, seek: vi.fn(), play: vi.fn(), pause: vi.fn(), isPlaying: () => false }),
     YouTubeFrame: () => <div data-testid="yt" />,
-    useFileAudio: () => ({ playing: false, time: 0, duration: 0, seek: vi.fn(), play: vi.fn(), pause: vi.fn(), audioRef: { current: null } }),
+    useFileAudio: () => ({ playing: false, duration: 0, seek: vi.fn(), play: vi.fn(), pause: vi.fn(), audioRef: { current: null } }),
     PlayButton: () => null,
     SeekBar: () => null,
     NudgeButtons: () => null,
-    formatClock: (t) => String(t),
 }))
 
 window.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} })
