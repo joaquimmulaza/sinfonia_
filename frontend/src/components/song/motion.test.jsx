@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import { Profiler } from 'react'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPlaybackClock } from '@/lib/playbackClock'
 import { buildChallenge } from '@/lib/challenge'
@@ -130,17 +130,15 @@ describe('SeekBar', () => {
 })
 
 describe('ChallengeResult', () => {
-    it('the level bar grows by scale, never by width', async () => {
+    it('shows the level of the song instead of a points bar', () => {
         const lines = ['Intro sounds here tonight', 'Call me when the city sleeps', 'Started from the bottom with nothing', 'Money coming quickly through the door', 'Never ever sleeping when the city calls', 'Diamonds dancing brightly on my wrist', 'Everybody watching while engines roar', 'Remember every promise that we made']
         const data = { title: 'S', artist: 'A', lyrics: lines.map((text, i) => ({ time: `0:${10 + i * 4}`, text })), translation: lines.map((t) => ({ text: `x ${t}` })) }
         const items = buildChallenge(data, { seed: 1, missed: [], timed: false })
         render(<ChallengeResult data={data} language="Portuguese" items={items} results={items.map(() => 'first')} seed={1}
-            record={{ level: { level: 1, share: 0.5, mastered: 1, onTheWay: 1, toGo: 2 }, isBest: true, earned: [], newlyMastered: [] }}
+            record={{ level: { level: 1, share: 0.5, mastered: 1, onTheWay: 1, toGo: 2 }, isBest: true, earned: [], newlyMastered: [], song: { before: 'ouvi', after: 'percebi' } }}
             progress={{ plays: [], words: {}, weeks: [] }} onStreakToggle={() => {}} onAgain={() => {}} onShowLyrics={() => {}} />)
-        const bar = screen.getByTestId('level-fill')
-        expect(bar.style.width).toBe('')
-        expect(bar.className).toContain('origin-left')
-        await waitFor(() => expect(bar.style.transform).toBe('scaleX(0.5)'), { timeout: 2000 })
-        expect(bar.style.width).toBe('')
+        expect(screen.queryByTestId('level-fill')).toBeNull()
+        expect(screen.getByText('Nível desta música: Percebi')).toBeInTheDocument()
+        expect(screen.getByText('Percebeste esta música.')).toBeInTheDocument()
     })
 })

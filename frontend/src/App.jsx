@@ -5,6 +5,8 @@ import Home from './components/home/Home'
 import SpotifyConnect, { persistSpotifyConnection, readSpotifyConnectionId } from './components/SpotifyConnect'
 import DetectSheet from './components/detect/DetectSheet'
 import SavedList from './components/home/SavedList'
+import Notebook from './components/home/Notebook'
+import { loadProgress, songKey, songLevelOf } from './lib/progress'
 import Waiting from './components/Waiting'
 import Candidates from './components/Candidates'
 import ListenFailed from './components/ListenFailed'
@@ -459,6 +461,9 @@ function App() {
     }, [view, error, detectOpen])
 
     const weekly = weeklyChallenge()
+    // The challenge progress, read when the start screen shows: levels on the saved songs and the Caderno.
+    const homeProgress = view === 'input' ? loadProgress() : null
+    const savedLevels = homeProgress ? Object.fromEntries(recent.map((r) => [r.id, songLevelOf(homeProgress.plays, songKey(r))])) : {}
 
     const handleOpenRecent = (id) => {
         const entry = getAnalysis(id)
@@ -582,7 +587,8 @@ function App() {
                                 <p role="status" className="mx-auto w-full max-w-md text-center text-sm text-tongue">{spotifyStatus}</p>
                             )}
                             <Home onAnalyze={handleAnalyze} onFileChosen={prepareFile} initialMode={request?.mode && request.mode !== 'recent' && request.mode !== 'deep' ? request.mode : 'search'} />
-                            <SavedList items={recent} onOpen={handleOpenRecent} onRemove={handleRemoveRecent} />
+                            <SavedList items={recent} levels={savedLevels} onOpen={handleOpenRecent} onRemove={handleRemoveRecent} />
+                            <Notebook progress={homeProgress} />
                         </ViewFade>
                     )}
 

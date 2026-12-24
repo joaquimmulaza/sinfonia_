@@ -8,7 +8,7 @@ import { normalize } from './challenge'
 export const PROGRESS_KEY = 'sinfonia:desafio:v1'
 const MAX_PLAYS = 200
 
-export const emptyProgress = () => ({ words: {}, best: {}, plays: [], weeks: [], streakOn: true, badges: [] })
+export const emptyProgress = () => ({ words: {}, best: {}, plays: [], weeks: [], streakOn: true, badges: [], expressions: {} })
 
 export function loadProgress(storage = globalThis.localStorage) {
     try {
@@ -80,6 +80,28 @@ export const missedWords = (progress, limit = 20) => Object.values(progress.word
     .slice(0, limit)
     .map((e) => e.word)
 
+// The level of one song, from its plays: Ouvi (played), Percebi (6 of 8 or more), Domino
+// (all right again, on a later day than an earlier Percebi). Mastery of a song, not points.
+export const SONG_LEVELS = { ouvi: 'Ouvi', percebi: 'Percebi', domino: 'Domino' }
+const goodEnough = (x) => x.total > 0 && x.correct / x.total >= 0.75
+export function songLevelOf(plays = [], key) {
+    const mine = plays.filter((x) => x.song === key)
+    if (!mine.length) return null
+    const goodDays = new Set(mine.filter(goodEnough).map((x) => x.at))
+    const perfectDays = new Set(mine.filter((x) => x.total > 0 && x.correct === x.total).map((x) => x.at))
+    if ([...perfectDays].some((d) => [...goodDays].some((g) => g < d))) return 'domino'
+    if (goodDays.size) return 'percebi'
+    return 'ouvi'
+}
+
+// The Caderno: every expression understood in "Perceber", with the line it came from. The ones
+// missed stay marked "a rever" until they are right on another day.
+export function notebookOf(progress, { language = null, review = false } = {}) {
+    return Object.values(progress?.expressions || {})
+        .filter((e) => (!language || e.lang === language) && (!review || e.toReview))
+        .sort((a, b) => (b.toReview - a.toReview) || (b.last || '').localeCompare(a.last || ''))
+}
+
 export const songKey = (data) => [data?.title, data?.artist].map((v) => (v || '').toLowerCase().trim()).join('|')
 
 export const BADGES = {
@@ -110,9 +132,26 @@ export function recordPlay(progress, { data, items, results, language, source = 
         p.words[key] = entry
         if (!wasMastered && isMastered(entry)) newlyMastered.push(entry.word)
     })
+    p.expressions = { ...(p.expressions || {}) }
+    items.forEach((item, i) => {
+        if (item.type !== 'meaning') return
+        const k = normalize(item.phrase)
+        if (!k) return
+        const right = results[i] !== 'missed'
+        const prev = p.expressions[k]
+        if (!prev && !right) return // only what was met: a miss before any hit just comes back in a replay
+        const line = data?.lyrics?.[item.lineIndex]?.text || ''
+        const entry = { phrase: item.phrase, meaning: item.answer, line, title: data?.title || '', artist: data?.artist || '', lang: language || '', days: [], misses: 0, ...(prev || {}) }
+        if (right && !entry.days.includes(today)) entry.days = [...entry.days, today].slice(-5)
+        if (!right) entry.misses = (entry.misses || 0) + 1
+        entry.toReview = !right || (entry.misses > 0 && entry.days.length < 2)
+        entry.last = today
+        p.expressions[k] = entry
+    })
     const correct = results.filter((r) => r !== 'missed').length
     const onTime = results.filter((r) => r === 'now').length
     const key = songKey(data)
+    const songBefore = songLevelOf(p.plays, key)
     const prevBest = p.best[key]
     const isBest = !prevBest || correct > prevBest.correct || (correct === prevBest.correct && onTime > prevBest.onTime)
     if (isBest) p.best[key] = { correct, total: results.length, onTime, at: today }
@@ -121,6 +160,7 @@ export function recordPlay(progress, { data, items, results, language, source = 
     if (!p.weeks.includes(week)) p.weeks = [...p.weeks, week].slice(-60)
 
     const after = levelOf(p.words)
+    const songAfter = songLevelOf(p.plays, key)
     const songs = new Set(p.plays.map((x) => x.song)).size
     const earned = []
     const earn = (id, cond) => { if (cond && !p.badges.includes(id)) earned.push(id) }
@@ -132,7 +172,7 @@ export function recordPlay(progress, { data, items, results, language, source = 
     earn('friend', source === 'friend')
     earn('weekly', source === 'weekly')
     p.badges = [...p.badges, ...earned]
-    return { progress: p, isBest, prevBest: prevBest || null, newlyMastered, earned, levelUp: after.level > before.level, level: after }
+    return { progress: p, isBest, prevBest: prevBest || null, newlyMastered, earned, levelUp: after.level > before.level, level: after, song: { before: songBefore, after: songAfter } }
 }
 
 // The month so far, for a summary to share, like a small Wrapped.

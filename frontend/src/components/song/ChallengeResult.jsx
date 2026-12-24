@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { CHALLENGE_PARAM, encodeChallenge, gridText, summarize, together, wordContext } from '@/lib/challenge'
-import { BADGES, monthSummary, streakOf } from '@/lib/progress'
+import { BADGES, SONG_LEVELS, monthSummary, notebookOf, streakOf } from '@/lib/progress'
+import LevelMark from './LevelMark'
 import { encontroCard, monthCard, renderResultCard, resultCard } from '@/lib/challengeCard'
 import { cardFileName } from '@/lib/shareCard'
 import { canOpenShareMenu, copyText } from '@/lib/shareText'
@@ -46,7 +47,9 @@ export default function ChallengeResult({ data, language, items, results, record
     const month = useMemo(() => monthSummary(progress), [progress])
     const streak = progress.streakOn !== false ? streakOf(progress.weeks) : null
     const { level } = record
-    const levelShare = Math.min(1, Math.max(0.04, level.share))
+    const songLevel = record.song?.after || null
+    const songRose = Boolean(songLevel && record.song?.before !== songLevel && songLevel !== 'ouvi')
+    const notebookCount = useMemo(() => notebookOf(progress).length, [progress])
 
     const link = data?.trackId
         ? `${window.location.origin}/?${CHALLENGE_PARAM}=${encodeChallenge({ trackId: data.trackId, language, seed, correct: summary.correct, total: summary.total, onTime: summary.onTime, title: data.title, artist: data.artist, results })}`
@@ -174,9 +177,9 @@ export default function ChallengeResult({ data, language, items, results, record
                 </button>
             </div>
 
-            {(record.earned.length > 0 || record.levelUp || record.newlyMastered.length > 0) && (
+            {(record.earned.length > 0 || songRose || record.newlyMastered.length > 0) && (
                 <section aria-label="Novidades" className="flex flex-col gap-2 rounded-voice bg-under p-4 text-background">
-                    {record.levelUp && <p className="font-semibold">Subiste ao nível {level.level}.</p>}
+                    {songRose && <p className="font-semibold">{songLevel === 'domino' ? 'Dominas esta música.' : 'Percebeste esta música.'}</p>}
                     {record.newlyMastered.length > 0 && <p>Dominaste: <span className="font-semibold">{record.newlyMastered.join(', ')}</span>. Acertaste em dois dias diferentes, por isso fica.</p>}
                     {record.earned.map((b) => <p key={b} className="font-semibold">Conquista: {BADGES[b]}</p>)}
                 </section>
@@ -208,15 +211,17 @@ export default function ChallengeResult({ data, language, items, results, record
             </section>
 
             <section aria-label="O teu progresso" className="flex flex-col gap-3 rounded-voice bg-card p-4">
-                <div className="flex items-baseline justify-between">
-                    <h3 className="font-semibold">Nível {level.level}</h3>
-                    <span className="text-sm text-muted-foreground tabular-nums">{level.mastered} dominadas · {level.onTheWay} a caminho</span>
+                <div className="flex items-center gap-3">
+                    <LevelMark level={songLevel} size={36} />
+                    <div className="min-w-0">
+                        <h3 className="font-semibold">Nível desta música: {SONG_LEVELS[songLevel] || SONG_LEVELS.ouvi}</h3>
+                        <p className="text-sm text-muted-foreground">
+                            {songLevel === 'domino' ? 'Tudo certo, outra vez, noutro dia.' : songLevel === 'percebi' ? 'Para Domino: tudo certo outra vez, noutro dia.' : 'Para Percebi: 6 de 8 ou mais.'}
+                        </p>
+                    </div>
                 </div>
-                <div className="h-2 overflow-hidden rounded-full bg-background/60" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(level.share * 100)} aria-label="Progresso até ao próximo nível">
-                    <motion.div data-testid="level-fill" className="h-2 origin-left bg-under" initial={{ scaleX: reduce ? levelShare : 0 }} animate={{ scaleX: levelShare }} transition={{ duration: reduce ? 0 : 0.6, ease: EASE }} />
-                </div>
-                <p className="text-sm text-muted-foreground">
-                    Faltam {level.toGo} para o nível {level.level + 1}. Uma palavra certa conta meia; certa noutro dia, fica dominada.
+                <p className="text-sm tabular-nums">
+                    {level.mastered} {level.mastered === 1 ? 'palavra dominada' : 'palavras dominadas'} · {level.onTheWay} a caminho · {notebookCount} {notebookCount === 1 ? 'expressão' : 'expressões'} no caderno
                 </p>
                 <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
                     <p className="text-sm">

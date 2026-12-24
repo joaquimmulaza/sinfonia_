@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { emptyProgress, levelOf, loadProgress, missedWords, monthSummary, recordPlay, saveProgress, streakOf, weekIndex } from './progress'
+import { emptyProgress, levelOf, loadProgress, missedWords, monthSummary, notebookOf, recordPlay, saveProgress, songLevelOf, streakOf, weekIndex } from './progress'
 
 const DATA = { title: 'Song', artist: 'Artist' }
 const items = [
@@ -55,5 +55,37 @@ describe('progress', () => {
         const broken = { getItem: () => { throw new Error('no') }, setItem: () => { throw new Error('no') } }
         expect(loadProgress(broken)).toEqual(emptyProgress())
         expect(() => saveProgress(emptyProgress(), broken)).not.toThrow()
+    })
+})
+
+describe('song levels and the Caderno', () => {
+    const DATA2 = { title: 'Song', artist: 'Artist', lyrics: [{ text: 'Hov did that' }] }
+    const items4 = [
+        { type: 'listen', answer: 'beef' }, { type: 'listen', answer: 'foul' }, { type: 'listen', answer: 'city' },
+        { type: 'meaning', phrase: 'Hov', answer: 'Jay-Z', lineIndex: 0 },
+    ]
+
+    it('goes Ouvi, Percebi, then Domino only with a perfect run on another day', () => {
+        let out = recordPlay(emptyProgress(), { data: DATA2, items: items4, results: ['first', 'missed', 'missed', 'first'], now: day('2026-12-14') })
+        expect(out.song).toEqual({ before: null, after: 'ouvi' })
+        out = recordPlay(out.progress, { data: DATA2, items: items4, results: ['first', 'first', 'first', 'first'], now: day('2026-12-14') })
+        expect(out.song.after).toBe('percebi') // perfect, but the same day as the only good run
+        out = recordPlay(out.progress, { data: DATA2, items: items4, results: ['first', 'second', 'first', 'missed'], now: day('2026-12-15') })
+        expect(out.song.after).toBe('percebi') // good again, but not all right
+        out = recordPlay(out.progress, { data: DATA2, items: items4, results: ['first', 'second', 'first', 'now'], now: day('2026-12-16') })
+        expect(out.song).toEqual({ before: 'percebi', after: 'domino' }) // all right, on a later day
+        expect(songLevelOf(out.progress.plays, 'nope|')).toBeNull()
+    })
+
+    it('keeps understood expressions with their line, and marks a missed one to review', () => {
+        let out = recordPlay(emptyProgress(), { data: DATA2, items: items4, results: ['first', 'first', 'first', 'missed'], language: 'English', now: day('2026-12-14') })
+        expect(notebookOf(out.progress)).toEqual([]) // never met right: nothing to keep yet
+        out = recordPlay(out.progress, { data: DATA2, items: items4, results: ['first', 'first', 'first', 'first'], language: 'English', now: day('2026-12-15') })
+        expect(notebookOf(out.progress)).toMatchObject([{ phrase: 'Hov', meaning: 'Jay-Z', line: 'Hov did that', lang: 'English', toReview: false }])
+        out = recordPlay(out.progress, { data: DATA2, items: items4, results: ['first', 'first', 'first', 'missed'], language: 'English', now: day('2026-12-16') })
+        expect(notebookOf(out.progress, { review: true })).toHaveLength(1)
+        out = recordPlay(out.progress, { data: DATA2, items: items4, results: ['first', 'first', 'first', 'first'], language: 'English', now: day('2026-12-17') })
+        expect(notebookOf(out.progress, { review: true })).toHaveLength(0) // right on a second day
+        expect(notebookOf(out.progress, { language: 'Spanish' })).toEqual([])
     })
 })
