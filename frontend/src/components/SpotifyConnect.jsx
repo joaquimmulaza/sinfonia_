@@ -39,8 +39,9 @@ function urlBase64ToUint8Array(base64String) {
     return arr
 }
 
-export default function SpotifyConnect({ language, onOpenTrack, onStatusMessage }) {
-    const [configured, setConfigured] = useState(false)
+// On the home screen (onlyConnected) it shows the song playing on Spotify; the detection sheet offers the connection.
+export default function SpotifyConnect({ language, onOpenTrack, onStatusMessage, onDisconnected, onlyConnected = false, unavailable = null }) {
+    const [configured, setConfigured] = useState(null) // null while asking the server
     const [pushReady, setPushReady] = useState(false)
     const [vapidKey, setVapidKey] = useState(null)
     const [connectionId, setConnectionId] = useState(() => loadStored()?.connectionId || null)
@@ -108,6 +109,7 @@ export default function SpotifyConnect({ language, onOpenTrack, onStatusMessage 
         setPushEnabled(false)
         setBusy(false)
         onStatusMessage?.('Spotify desligado.')
+        onDisconnected?.()
     }
 
     const enablePush = async () => {
@@ -179,7 +181,8 @@ export default function SpotifyConnect({ language, onOpenTrack, onStatusMessage 
         }
     }
 
-    if (!configured) return null
+    if (configured === false) return unavailable
+    if (!configured || (onlyConnected && !connectionId)) return null
 
     if (!connectionId) {
         return (

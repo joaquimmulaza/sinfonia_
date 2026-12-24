@@ -299,3 +299,8 @@ def test_health_endpoint_route(monkeypatch):
     monkeypatch.delenv("LYRICA_API_URL", raising=False)
     body = client.get("/api/health").json()
     assert body["lyrica_configured"] is False
+
+def test_a_song_that_says_sorry_is_not_a_placeholder():
+    verse = "Hello from the other side\nI must have called a thousand times\nTo tell you I'm sorry for everything that I've done\n"
+    assert not lyrics_resolver.is_placeholder_text(verse * 3)
+    assert lyrics_resolver.is_placeholder_text("Sorry, we have no lyrics for this song yet. Please come back later.")

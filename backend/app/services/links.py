@@ -1,6 +1,7 @@
-"""Turn a Spotify or YouTube link into a search query, using the services' public oEmbed endpoints.
+"""Turn a Spotify, YouTube or Apple Music link into a search query, using the services' public endpoints
+(oEmbed for Spotify and YouTube, the iTunes lookup for Apple Music; none needs a key or a paid account).
 
-Only the track or video id is taken from the user's link; the oEmbed request URL is always
+Only the track or video id (and Apple's two-letter store) is taken from the user's link; the request URL is always
 rebuilt from a fixed host, so a crafted link can't make the server call anywhere else.
 """
 import html
@@ -18,9 +19,13 @@ TIMEOUT_SECONDS = 8.0
 
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
 SPOTIFY_HOSTS = {"open.spotify.com"}
+APPLE_HOSTS = {"music.apple.com"}
+APPLE_LOOKUP_URL = "https://itunes.apple.com/lookup"
 
 _YOUTUBE_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _SPOTIFY_ID = re.compile(r"^[A-Za-z0-9]{22}$")
+_APPLE_ID = re.compile(r"^[0-9]{5,15}$")
+_APPLE_STORE = re.compile(r"^[a-z]{2}$")
 
 # Bracketed parts of a video title that describe the upload, not the song.
 _NOISE = re.compile(
@@ -48,7 +53,7 @@ MAX_PAGE_BYTES = 512 * 1024
 
 
 class InvalidLinkError(ValueError):
-    """The text is not a Spotify track link or a YouTube video link."""
+    """The text is not a Spotify or Apple Music track link or a YouTube video link."""
 
 
 class LinkLookupError(Exception):
@@ -57,13 +62,16 @@ class LinkLookupError(Exception):
 
 @dataclass(frozen=True)
 class ParsedLink:
-    provider: str  # "youtube" or "spotify"
+    provider: str  # "youtube", "spotify" or "apple"
     item_id: str
+    store: str = "us"  # Apple Music only: the catalogue differs by country
 
     @property
     def canonical_url(self) -> str:
         if self.provider == "youtube":
             return f"https://www.youtube.com/watch?v={self.item_id}"
+        if self.provider == "apple":
+            return f"https://music.apple.com/{self.store}/song/{self.item_id}"
         return f"https://open.spotify.com/track/{self.item_id}"
 
     @property
@@ -100,8 +108,18 @@ def parse_link(url: str) -> ParsedLink:
         if len(parts) >= 2 and parts[0] == "track" and _SPOTIFY_ID.match(parts[1]):
             return ParsedLink("spotify", parts[1])
         raise InvalidLinkError("Only Spotify track links are supported")
+    elif host in APPLE_HOSTS:
+        # /pt/album/<name>/<album id>?i=<track id> or /pt/song/<name>/<track id>
+        store = parts.pop(0).lower() if parts and _APPLE_STORE.match(parts[0].lower()) else "us"
+        if parts[:1] == ["song"] and len(parts) >= 2:
+            candidate = parts[-1]
+        else:
+            candidate = (parse_qs(parsed.query).get("i") or [""])[0]
+        if _APPLE_ID.match(candidate):
+            return ParsedLink("apple", candidate, store)
+        raise InvalidLinkError("Only Apple Music track links are supported")
     else:
-        raise InvalidLinkError("Not a Spotify or YouTube link")
+        raise InvalidLinkError("Not a Spotify, YouTube or Apple Music link")
 
     if _YOUTUBE_ID.match(candidate):
         return ParsedLink("youtube", candidate)
@@ -182,8 +200,8 @@ def lrclib_search_queries(link: ParsedLink, title: str, author: str) -> list[str
 
 def build_query(link: ParsedLink, title: str, author: str) -> str:
     title = clean_title(title)
-    # A YouTube title with a dash already names the artist; a Spotify title never does.
-    if link.provider == "spotify" or " - " not in title:
+    # A YouTube title with a dash already names the artist; a Spotify or Apple title never does.
+    if link.provider != "youtube" or " - " not in title:
         author = clean_author(author) if link.provider == "youtube" else (author or "").strip()
         if author and author.lower() not in title.lower():
             return f"{author} {title.replace(' - ', ' ')}".strip()
@@ -208,7 +226,9 @@ def make_client() -> httpx.AsyncClient:
 
 
 async def fetch_title(link: ParsedLink) -> tuple[str, str]:
-    """Return (title, author) from the provider's oEmbed endpoint."""
+    """Return (title, author) from the provider's public endpoint."""
+    if link.provider == "apple":
+        return await fetch_apple_track(link)
     params = {"url": link.canonical_url}
     if link.provider == "youtube":
         params["format"] = "json"
@@ -227,6 +247,23 @@ async def fetch_title(link: ParsedLink) -> tuple[str, str]:
         # Spotify's oEmbed has no artist, and a title alone ("Hello") finds other people's songs.
         return title, await fetch_spotify_artist(link)
     return title, str(data.get("author_name") or "").strip()
+
+
+async def fetch_apple_track(link: ParsedLink) -> tuple[str, str]:
+    """Title and artist from the public iTunes lookup, which needs no key."""
+    params = {"id": link.item_id, "country": link.store, "entity": "song"}
+    try:
+        async with make_client() as client:
+            response = await client.get(APPLE_LOOKUP_URL, params=params)
+            response.raise_for_status()
+            results = response.json().get("results") or []
+    except (httpx.HTTPError, ValueError, AttributeError) as exc:
+        logger.warning("iTunes lookup failed: %s", exc)
+        raise LinkLookupError("Could not read the link") from exc
+    track = next((item for item in results if isinstance(item, dict) and item.get("trackName")), None)
+    if not track:
+        raise LinkLookupError("The link has no title")
+    return str(track["trackName"]).strip(), str(track.get("artistName") or "").strip()
 
 
 async def fetch_spotify_artist(link: ParsedLink) -> str:

@@ -173,3 +173,49 @@ async def test_spotify_track_page_redirect_elsewhere_is_not_followed(monkeypatch
 
     monkeypatch.setattr(links, "make_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
     assert await links.fetch_title(links.ParsedLink("spotify", SP_ID)) == ("Hello", "")
+
+
+@pytest.mark.parametrize("url,store", [
+    ("https://music.apple.com/pt/album/hello/1544494115?i=1544494392", "pt"),
+    ("https://music.apple.com/us/album/hello/1544494115?i=1544494392&uo=4", "us"),
+    ("https://music.apple.com/ao/song/hello/1544494392", "ao"),
+    ("https://music.apple.com/song/1544494392", "us"),
+])
+def test_parse_apple_music_links(url, store):
+    assert links.parse_link(url) == links.ParsedLink("apple", "1544494392", store)
+
+
+@pytest.mark.parametrize("url", [
+    "https://music.apple.com/pt/album/25/1544494115",
+    "https://music.apple.com/pt/playlist/top/pl.abc",
+    "https://music.apple.com/pt/song/hello/../../lookup",
+    "https://music.apple.com/",
+])
+def test_apple_music_links_that_are_not_a_track(url):
+    with pytest.raises(links.InvalidLinkError):
+        links.parse_link(url)
+
+
+def mock_apple(monkeypatch, body, seen=None):
+    def handler(request):
+        if seen is not None:
+            seen.append(request.url)
+        return httpx.Response(200, json=body)
+    monkeypatch.setattr(links, "make_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+
+
+@pytest.mark.asyncio
+async def test_fetch_title_reads_apple_track_from_the_itunes_lookup(monkeypatch):
+    seen = []
+    mock_apple(monkeypatch, {"results": [{"trackName": "Hello", "artistName": "Adele"}]}, seen)
+    link = links.ParsedLink("apple", "1544494392", "pt")
+    assert await links.fetch_title(link) == ("Hello", "Adele")
+    assert seen[0].host == "itunes.apple.com" and seen[0].params["country"] == "pt"
+    assert links.lrclib_search_queries(link, "Hello", "Adele") == ["Adele Hello"]
+
+
+@pytest.mark.asyncio
+async def test_apple_track_missing_from_the_store(monkeypatch):
+    mock_apple(monkeypatch, {"results": []})
+    with pytest.raises(links.LinkLookupError):
+        await links.fetch_title(links.ParsedLink("apple", "1544494392", "pt"))
