@@ -3,6 +3,7 @@ import { cardOf, historyOf, shortDate } from '@/lib/challengeHistory'
 import { renderResultCard } from '@/lib/challengeCard'
 import { cardFileName } from '@/lib/shareCard'
 import { CaretDown, DownloadIcon } from '../icons'
+import { songKey } from '@/lib/progress'
 
 const FORMATS = [
     ['story', 'Story', '9:16'],
@@ -23,13 +24,18 @@ function save(blob, name) {
 
 // The Histórico: the challenges played on this phone, each with its card ready to download again.
 // Closed until opened, next to the Caderno, so it never crowds the start screen.
-export default function ChallengeHistory({ progress }) {
+export default function ChallengeHistory({ progress, inline = false, song = null }) {
     const total = progress?.plays?.length || 0
     const [shown, setShown] = useState(PAGE)
-    const entries = useMemo(() => historyOf(progress, { limit: shown }), [progress, shown])
+    const entries = useMemo(() => {
+        const all = historyOf(progress, { limit: song ? 500 : shown })
+        return song ? all.filter((e) => songKey(e) === song).slice(0, shown) : all
+    }, [progress, shown, song])
+    const Wrap = inline ? 'div' : 'details'
+    const soft = inline ? 'bg-card' : 'bg-background/60'
     const [busy, setBusy] = useState('')
     const [status, setStatus] = useState('')
-    if (!entries.length) return null
+    if (!entries.length) return inline ? <p className="text-sm text-muted-foreground">Os desafios que fizeres ficam aqui, com a imagem para descarregar outra vez.</p> : null
 
     const download = async (entry, format) => {
         const key = `${entry.id}-${format}`
@@ -47,8 +53,8 @@ export default function ChallengeHistory({ progress }) {
     }
 
     return (
-        <details className="group mx-auto w-full max-w-md rounded-voice bg-card">
-            <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+        <Wrap className={inline ? 'flex w-full flex-col' : 'group mx-auto w-full max-w-md rounded-voice bg-card'}>
+            {!inline && <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
                 <span>
                     <span className="block font-semibold">Os teus desafios</span>
                     <span className="block text-sm text-muted-foreground">
@@ -56,10 +62,10 @@ export default function ChallengeHistory({ progress }) {
                     </span>
                 </span>
                 <CaretDown size={18} aria-hidden="true" className="shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-180" />
-            </summary>
-            <ul className="flex flex-col gap-2 px-4 pb-4">
+            </summary>}
+            <ul className={`flex flex-col gap-2 ${inline ? '' : 'px-4 pb-4'}`}>
                 {entries.map((e) => (
-                    <li key={e.id} className="flex flex-col gap-2 rounded-voice bg-background/60 p-3">
+                    <li key={e.id} className={`flex flex-col gap-2 rounded-voice ${soft} p-3`}>
                         <div className="flex items-baseline justify-between gap-3">
                             <span className="min-w-0">
                                 <span className="block truncate font-medium" dir="auto">{e.title || 'Música'}</span>
@@ -95,6 +101,6 @@ export default function ChallengeHistory({ progress }) {
                 </button>
             )}
             <p role="status" aria-live="polite" className="px-4 pb-3 text-sm text-muted-foreground">{status}</p>
-        </details>
+        </Wrap>
     )
 }

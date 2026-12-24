@@ -85,11 +85,12 @@ describe('Home', () => {
         const onAnalyze = vi.fn();
         render(<Home onAnalyze={onAnalyze} />);
 
-        const button = screen.getByRole('button', { name: /ver o significado/i });
-        expect(button).toBeDisabled();
+        // Empty, the field offers a file and listening around you; the send button comes with the text.
+        expect(screen.queryByRole('button', { name: /ver o significado/i })).toBeNull();
+        expect(screen.getByRole('button', { name: /escolher um ficheiro/i })).toBeInTheDocument();
 
         await user.type(screen.getByLabelText(/nome da música/i), 'queen bohemian');
-        await user.click(button);
+        await user.click(screen.getByRole('button', { name: /ver o significado/i }));
 
         expect(onAnalyze).toHaveBeenCalledWith({ mode: 'search', query: 'queen bohemian', language: expect.objectContaining({ id: 'pt', name: 'Portuguese' }) });
     });
@@ -98,9 +99,7 @@ describe('Home', () => {
         const user = userEvent.setup();
         const onAnalyze = vi.fn();
         render(<Home onAnalyze={onAnalyze} />);
-
-        await user.click(screen.getByRole('tab', { name: /link/i }));
-        const input = screen.getByLabelText(/link do spotify/i);
+        const input = screen.getByLabelText(/nome da música ou link/i);
         await user.type(input, 'https://example.com/song');
         expect(screen.getByRole('button', { name: /ver o significado/i })).toBeDisabled();
         expect(screen.getByText(/cola um link/i)).toBeInTheDocument();
@@ -130,25 +129,22 @@ describe('Home', () => {
         fireEvent.change(document.getElementById('file-upload'), { target: { files: [file] } });
 
         expect(screen.getByRole('alert')).toHaveTextContent(/não é de áudio/i);
-        expect(screen.getByRole('button', { name: /ver o significado/i })).toBeDisabled();
+        expect(screen.queryByRole('button', { name: /ver o significado/i })).toBeNull();
     });
 
-    it('opens the file picker from the keyboard and moves between tabs with arrows', async () => {
+    it('opens the file picker from the keyboard, and recognises a link in the same field', async () => {
         const user = userEvent.setup();
         render(<Home onAnalyze={vi.fn()} />);
 
-        screen.getByRole('tab', { name: /pesquisar/i }).focus();
-        await user.keyboard('{ArrowRight}');
-        expect(screen.getByRole('tab', { name: /link/i })).toHaveAttribute('aria-selected', 'true');
-        await user.keyboard('{ArrowLeft}{ArrowLeft}');
-        expect(screen.getByRole('tab', { name: /ficheiro/i })).toHaveAttribute('aria-selected', 'true');
-
         const input = document.getElementById('file-upload');
         const clickSpy = vi.spyOn(input, 'click');
-        await new Promise((resolve) => requestAnimationFrame(resolve)); // let the tab focus move first
         screen.getByRole('button', { name: /escolher um ficheiro/i }).focus();
         await user.keyboard('{Enter}');
         expect(clickSpy).toHaveBeenCalled();
+
+        await user.type(screen.getByLabelText(/nome da música ou link/i), 'https://youtu.be/fJ9rUzIMcZQ');
+        expect(screen.getByText(/link do youtube reconhecido/i)).toBeInTheDocument();
+        await waitFor(() => expect(screen.queryByRole('button', { name: /escolher um ficheiro/i })).toBeNull());
     });
 });
 
@@ -181,9 +177,7 @@ describe('App flows', () => {
         const user = userEvent.setup();
         api.resolveLink.mockResolvedValue(CANDIDATES);
         render(<App />);
-
-        await user.click(screen.getByRole('tab', { name: /link/i }));
-        await user.type(screen.getByLabelText(/link do spotify/i), 'https://open.spotify.com/track/7tFiyTwD0nx5a1eklYtX2J');
+        await user.type(screen.getByLabelText(/nome da música ou link/i), 'https://open.spotify.com/track/7tFiyTwD0nx5a1eklYtX2J');
         await user.click(screen.getByRole('button', { name: /ver o significado/i }));
 
         expect(await screen.findByRole('button', { name: /bohemian rhapsody/i })).toBeInTheDocument();
@@ -193,8 +187,7 @@ describe('App flows', () => {
     const HEARD = { ...RESULT, source: 'gemini_video', title: 'Real Shit', artist: 'ZeneG' };
     const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } };
     const pasteLink = async (user, url) => {
-        await user.click(screen.getByRole('tab', { name: /link/i }));
-        await user.type(screen.getByLabelText(/link do spotify/i), url);
+        await user.type(screen.getByLabelText(/nome da música ou link/i), url);
         await user.click(screen.getByRole('button', { name: /ver o significado/i }));
     };
 
@@ -260,7 +253,8 @@ describe('App flows', () => {
         expect(alert).toHaveTextContent(/não conseguimos ouvir este vídeo/i);
         expect(alert).toHaveTextContent(/só conseguimos ouvir vídeos públicos com até 10 minutos\. este vídeo é privado ou não listado/i);
         await user.click(screen.getByRole('button', { name: /carregar o ficheiro/i }));
-        expect(screen.getByRole('tab', { name: /ficheiro/i })).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByText(/escolhe ou arrasta o ficheiro/i)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /escolher um ficheiro/i })).toHaveFocus();
     });
 
     it('gemini busy: «Tentar outra vez» comes first and listens again', async () => {
@@ -366,8 +360,6 @@ describe('App flows', () => {
         api.identifySong.mockResolvedValue({ ...CANDIDATES, identified_title: 'Bohemian Rhapsody', identified_artist: 'Queen' });
         mockLyricsFlow(RESULT);
         render(<App />);
-
-        await user.click(screen.getByRole('tab', { name: /ficheiro/i }));
         const file = new File(['dummy content'], 'bohemian.mp3', { type: 'audio/mpeg' });
         fireEvent.change(document.getElementById('file-upload'), { target: { files: [file] } });
         await user.click(screen.getByRole('button', { name: /ver o significado/i }));
@@ -388,8 +380,6 @@ describe('App flows', () => {
         audioClip.makeClip.mockResolvedValue(clip);
         api.identifySong.mockResolvedValue(CANDIDATES);
         render(<App />);
-
-        await user.click(screen.getByRole('tab', { name: /ficheiro/i }));
         const file = new File(['dummy content'], 'bohemian.mp3', { type: 'audio/mpeg' });
         fireEvent.change(document.getElementById('file-upload'), { target: { files: [file] } });
 
@@ -409,8 +399,6 @@ describe('App flows', () => {
         audioClip.makeClip.mockResolvedValue(new Blob(['wav']));
         api.identifySong.mockResolvedValue({ query: '', candidates: [], recognized: false });
         render(<App />);
-
-        await user.click(screen.getByRole('tab', { name: /ficheiro/i }));
         const file = new File(['dummy content'], 'ruido.mp3', { type: 'audio/mpeg' });
         fireEvent.change(document.getElementById('file-upload'), { target: { files: [file] } });
         await user.click(screen.getByRole('button', { name: /ver o significado/i }));
@@ -420,7 +408,6 @@ describe('App flows', () => {
         expect(screen.getByRole('button', { name: /ouvir a música toda/i })).toBeInTheDocument();
 
         await user.click(screen.getByRole('button', { name: /pesquisar pelo nome/i }));
-        expect(screen.getByRole('tab', { name: /pesquisar/i })).toHaveAttribute('aria-selected', 'true');
         expect(screen.getByLabelText(/nome da música/i)).toBeInTheDocument();
     });
 
@@ -430,8 +417,6 @@ describe('App flows', () => {
         api.identifySong.mockResolvedValue({ query: '', candidates: [] });
         api.analyzeMusic.mockResolvedValue({ ...RESULT, source: 'gemini_audio', title: null, artist: null });
         render(<App />);
-
-        await user.click(screen.getByRole('tab', { name: /ficheiro/i }));
         const file = new File(['dummy content'], 'minha musica.mp3', { type: 'audio/mpeg' });
         fireEvent.change(document.getElementById('file-upload'), { target: { files: [file] } });
         await user.click(screen.getByRole('button', { name: /ver o significado/i }));
@@ -858,8 +843,7 @@ describe('Playing the song from YouTube', () => {
         mockLyricsFlow(RESULT);
         api.resolveLink.mockResolvedValue({ ...CANDIDATES, video_id: 'LINKED00001' });
         render(<App />);
-        await user.click(screen.getByRole('tab', { name: /link/i }));
-        await user.type(screen.getByLabelText(/link do spotify/i), 'https://youtu.be/LINKED00001');
+        await user.type(screen.getByLabelText(/nome da música ou link/i), 'https://youtu.be/LINKED00001');
         await user.click(screen.getByRole('button', { name: /ver o significado/i }));
         await user.click(await screen.findByRole('button', { name: /bohemian rhapsody/i }));
 
@@ -1103,7 +1087,9 @@ describe('Language challenge', () => {
         await user.click(await screen.findByRole('button', { name: /bohemian rhapsody/i }));
         await screen.findByText('tradução 1');
 
-        await user.click(screen.getByRole('tab', { name: 'Desafio' }));
+        await user.click(screen.getByRole('tab', { name: 'Percebido' }));
+        expect(screen.getByText('Como é o desafio')).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: /fazer o desafio · 8 perguntas/i }));
         expect(screen.getByText(/5 palavras para ler e 3 expressões para perceber/)).toBeInTheDocument();
         await user.click(screen.getByRole('button', { name: /começar o desafio/i }));
         await answerAll(user);
@@ -1134,5 +1120,42 @@ describe('Language challenge', () => {
         window.history.replaceState(null, '', '/?desafio=broken');
         render(<App />);
         expect(await screen.findByText(/link de desafio não está completo/i)).toBeInTheDocument();
+    });
+});
+
+describe('Proposal B: saved songs, the song menu and the Caderno', () => {
+    const save = async () => {
+        const { saveAnalysis } = await import('./lib/history');
+        saveAnalysis({ title: 'Bohemian Rhapsody', artist: 'Queen', language: 'Portuguese', data: { ...RESULT, videoId: null } });
+    };
+
+    it('opens a saved song on the lyrics, and «Apagar do telemóvel» can be undone for 5 seconds', async () => {
+        const user = userEvent.setup();
+        await save();
+        render(<App />);
+
+        await user.click(screen.getByRole('button', { name: /bohemian rhapsody/i }));
+        expect(await screen.findByRole('tab', { name: 'Letra' })).toHaveAttribute('aria-selected', 'true');
+
+        await user.click(screen.getByRole('button', { name: /mais opções da música/i }));
+        await user.click(within(screen.getByRole('dialog', { name: /opções da música/i })).getByRole('button', { name: /apagar do telemóvel/i }));
+
+        expect(await screen.findByText(/saiu da lista/i)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /bohemian rhapsody/i })).toBeNull();
+        await user.click(screen.getByRole('button', { name: 'Desfazer' }));
+        expect(await screen.findByRole('button', { name: /bohemian rhapsody/i })).toBeInTheDocument();
+    });
+
+    it('«Percebido» explains the challenge before it starts, and a saved song with no challenge says so', async () => {
+        const user = userEvent.setup();
+        await save();
+        render(<App />);
+        expect(screen.getByText(/Ainda sem desafio · Queen/)).toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: /bohemian rhapsody/i }));
+        await user.click(await screen.findByRole('tab', { name: 'Percebido' }));
+        expect(screen.getByText('Ainda sem nível')).toBeInTheDocument();
+        expect(screen.getByText(/Domino: 8 de 8 depois de 24 horas/)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /fazer o desafio · 8 perguntas/i })).toBeInTheDocument();
     });
 });

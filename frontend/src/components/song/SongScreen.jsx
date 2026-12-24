@@ -6,13 +6,16 @@ import { groupByLine } from '@/lib/expressions'
 import { useSyncClock } from '@/lib/useSyncClock'
 import { createPlaybackClock, shiftClock, useClockValue } from '@/lib/playbackClock'
 import { useMediaQuery } from '@/lib/useMediaQuery'
-import { CaretLeft, ExternalIcon, Restart, SyncIcon } from '../icons'
+import { CaretLeft, DotsThree, ExternalIcon, Restart, SyncIcon } from '../icons'
 import MeaningCard, { PartStatus } from './MeaningCard'
 import LyricsList from './LyricsList'
 import KaraokeView from './KaraokeView'
 import VerseSheet from './VerseSheet'
 import ShareSheet from './ShareSheet'
 import ChallengeView from './ChallengeView'
+import PercebidoView from './PercebidoView'
+import SongMenu from './SongMenu'
+import { loadProgress, notebookOf, songKey } from '@/lib/progress'
 import { useYouTube, YouTubeFrame, useFileAudio, PlayButton, SeekBar, NudgeButtons, ShiftChip, ClockTime, NUDGE_STEP, nudgeClass } from './Player'
 import { hasSyncedTimestamps, isDatabaseLyricsSource, sourceAttributionLine, sourceBadgeLabel } from '@/lib/lyricsMeta'
 
@@ -28,9 +31,9 @@ const TABS = [
     { id: 'lyrics', label: 'Letra' },
     { id: 'karaoke', label: 'Karaoke' },
     { id: 'side', label: 'Lado a lado' },
-    { id: 'challenge', label: 'Desafio' },
+    { id: 'challenge', label: 'Percebido' },
 ]
-// "Lado a lado" and "Desafio" compare two languages, so a song in the user's own language keeps the other two.
+// "Lado a lado" and "Percebido" compare two languages, so a song in the user's own language keeps the other two.
 const SAME_TABS = TABS.filter((t) => t.id === 'lyrics' || t.id === 'karaoke')
 const readTab = () => {
     try { return localStorage.getItem(LAYOUT_KEY) === 'side' ? 'side' : 'lyrics' } catch { return 'lyrics' }
@@ -53,11 +56,16 @@ function readingAnchor(box, lines) {
 // computer), so it never covers a line, and nothing opens behind it or on top of the video.
 // Phone and computer are one tree arranged by CSS, so the video survives a rotation or a resize.
 // The position lives in a clock outside React: this screen renders when the line changes.
-export default function SongScreen({ data, audioFile, language, onBack }) {
+export default function SongScreen({ data, audioFile, language, onBack, initialTab = null, onDelete = null }) {
     const desktop = useMediaQuery(DESKTOP_QUERY)
     const reduce = useReducedMotion()
     const sameLanguage = Boolean(data?.same_language)
-    const [tabState, setTabState] = useState(() => (data?.challenge ? 'challenge' : readTab()))
+    const [tabState, setTabState] = useState(() => (data?.challenge ? 'challenge' : initialTab || readTab()))
+    // The challenge is a session started from «Percebido», or straight away from a friend's link or the song of the week.
+    const [challengeOn, setChallengeOn] = useState(() => Boolean(data?.challenge))
+    const [menuOpen, setMenuOpen] = useState(false)
+    // A yellow dot on «Percebido» only when this song has expressions to review.
+    const [toReview] = useState(() => notebookOf(loadProgress(), { review: true }).some((e) => songKey(e) === songKey(data)))
     const tabList = sameLanguage ? SAME_TABS : TABS
     const tab = tabList.some((t) => t.id === tabState) ? tabState : 'lyrics'
     const [openExpression, setOpenExpression] = useState(null)
@@ -337,6 +345,12 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
                     </span>
                 ) : null}
             </div>
+            {onDelete && (
+                <button type="button" onClick={() => setMenuOpen(true)} aria-label="Mais opções da música" aria-haspopup="dialog"
+                    className="grid h-11 w-11 shrink-0 place-items-center rounded-full pressable hover:bg-card">
+                    <DotsThree size={22} />
+                </button>
+            )}
         </div>
     )
 
@@ -353,6 +367,10 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
                         onClick={() => setTab(t.id)}
                         className={`relative z-[1] min-h-[44px] whitespace-nowrap rounded-full px-1 text-[13px] font-medium sm:text-sm transition-colors duration-200 disabled:opacity-40 ${tab === t.id ? 'text-background' : 'text-muted-foreground hover:text-foreground'}`}>
                         {t.label}
+                        {t.id === 'challenge' && toReview && tab !== 'challenge' && (
+                            <span aria-hidden="true" className="absolute right-2 top-2 h-[7px] w-[7px] rounded-full bg-under" />
+                        )}
+                        {t.id === 'challenge' && toReview && <span className="sr-only"> (há expressões a rever)</span>}
                     </button>
                 )
             })}
@@ -367,8 +385,12 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
             <AnimatePresence initial={false}>
                 {tab === 'challenge' ? (
                     <ViewFade key="challenge" className={`${panelCls} pb-20`}>
-                        <ChallengeView data={data} language={language} timed={challengeTimed} clock={lyricClock} playing={playing}
-                            controls={challengeControls} challenge={data.challenge} onShowLyrics={() => setTab('lyrics')} />
+                        {challengeOn ? (
+                            <ChallengeView data={data} language={language} timed={challengeTimed} clock={lyricClock} playing={playing}
+                                controls={challengeControls} challenge={data.challenge} onShowLyrics={() => setTab('lyrics')} />
+                        ) : (
+                            <PercebidoView data={data} onStart={() => setChallengeOn(true)} />
+                        )}
                     </ViewFade>
                 ) : tab === 'karaoke' && synced ? (
                     <ViewFade key="karaoke" className={panelCls}>
@@ -450,6 +472,12 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
             )}
             <AnimatePresence>
                 {shareIndex !== null && <ShareSheet key="share" data={data} index={shareIndex} expressionsByLine={expressionsByLine} desktop={desktop} onClose={closeShare} />}
+            </AnimatePresence>
+            <AnimatePresence>
+                {menuOpen && onDelete && (
+                    <SongMenu key="menu" title={data.title} subtitle={data.artist} onClose={() => setMenuOpen(false)}
+                        onDelete={() => { setMenuOpen(false); onDelete() }} />
+                )}
             </AnimatePresence>
         </div>
     )

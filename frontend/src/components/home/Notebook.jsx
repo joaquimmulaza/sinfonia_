@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { buildReview, newSeedFor, notebookOf, reviewExpression, saveProgress } from '@/lib/progress'
 import { languages } from '@/lib/songInput'
 import { CaretDown } from '../icons'
@@ -7,12 +7,18 @@ const languageLabel = (name) => languages.find((l) => l.name === name)?.label ||
 
 // The Caderno: the expressions understood in the challenges, with the line they came from.
 // One quiet place on the start screen, closed until opened, so it never crowds the music.
-export default function Notebook({ progress: initial }) {
+export default function Notebook({ progress: initial, inline = false, startReview: autoReview = false }) {
     const [progress, setProgress] = useState(initial)
     const all = useMemo(() => notebookOf(progress), [progress])
     const [filter, setFilter] = useState('all')
     const [review, setReview] = useState(null) // { items, i, picked, right }
-    if (!all.length) return null
+    const Wrap = inline ? 'div' : 'details'
+    const soft = inline ? 'bg-card' : 'bg-background/60'
+    useEffect(() => {
+        if (autoReview && all.length >= 3) setReview({ items: buildReview(initial, { seed: newSeedFor() }), i: 0, picked: null, right: 0 })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [])
+    if (!all.length) return inline ? <p className="text-sm text-muted-foreground">As expressões que percebes nos desafios ficam aqui, com o verso de onde vieram.</p> : null
     const startReview = () => setReview({ items: buildReview(progress, { seed: newSeedFor() }), i: 0, picked: null, right: 0 })
     const answer = (option) => {
         if (!review || review.picked) return
@@ -30,8 +36,8 @@ export default function Notebook({ progress: initial }) {
     const chips = [['all', 'Todas'], ...langs.map((l) => [l, languageLabel(l)]), ...(toReview ? [['review', 'A rever']] : [])]
     const langCount = langs.length
     return (
-        <details className="group mx-auto w-full max-w-md rounded-voice bg-card">
-            <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+        <Wrap className={inline ? 'flex w-full flex-col' : 'group mx-auto w-full max-w-md rounded-voice bg-card'}>
+            {!inline && <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
                 <span>
                     <span className="block font-semibold">O teu caderno</span>
                     <span className="block text-sm text-muted-foreground">
@@ -39,8 +45,8 @@ export default function Notebook({ progress: initial }) {
                     </span>
                 </span>
                 <CaretDown size={18} aria-hidden="true" className="shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-180" />
-            </summary>
-            <div className="flex flex-col gap-3 px-4 pb-4">
+            </summary>}
+            <div className={`flex flex-col gap-3 ${inline ? '' : 'px-4 pb-4'}`}>
                 {all.length >= 3 && !review && (
                     <button type="button" onClick={startReview}
                         className="flex min-h-[48px] items-center justify-center rounded-full bg-primary font-semibold text-primary-foreground pressable">
@@ -50,7 +56,7 @@ export default function Notebook({ progress: initial }) {
                 {review && !review.done && review.items[review.i] && (() => {
                     const item = review.items[review.i]
                     return (
-                        <section aria-label="Revisão rápida" className="flex flex-col gap-2 rounded-voice bg-background/60 p-3">
+                        <section aria-label="Revisão rápida" className={`flex flex-col gap-2 rounded-voice ${soft} p-3`}>
                             <p className="text-xs text-muted-foreground">{review.i + 1} de {review.items.length} · o que quer dizer?</p>
                             <p className="text-lg font-semibold underline decoration-under decoration-dotted decoration-2 underline-offset-4" dir="auto">{item.phrase}</p>
                             {item.line && <p className="text-sm text-muted-foreground" dir="auto">«{item.line}»</p>}
@@ -78,7 +84,7 @@ export default function Notebook({ progress: initial }) {
                     )
                 })()}
                 {review?.done && (
-                    <div className="flex items-center justify-between gap-3 rounded-voice bg-background/60 p-3">
+                    <div className={`flex items-center justify-between gap-3 rounded-voice ${soft} p-3`}>
                         <p className="font-semibold">Percebeste {review.right} de {review.items.length}.</p>
                         <button type="button" onClick={() => setReview(null)} className="min-h-[44px] rounded-full px-3 text-sm text-muted-foreground shadow-[inset_0_0_0_1.5px_hsl(var(--border))]">Fechar</button>
                     </div>
@@ -86,14 +92,14 @@ export default function Notebook({ progress: initial }) {
                 <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar o caderno">
                     {chips.map(([id, label]) => (
                         <button key={id} type="button" onClick={() => setFilter(id)} aria-pressed={filter === id}
-                            className={`min-h-[44px] rounded-full px-3 text-sm ${filter === id ? 'bg-foreground font-medium text-background' : 'bg-background/60 text-muted-foreground'}`}>
+                            className={`min-h-[44px] rounded-full px-3 text-sm ${filter === id ? 'bg-foreground font-medium text-background' : `${soft} text-muted-foreground`}`}>
                             {label}
                         </button>
                     ))}
                 </div>
                 <ul className="flex flex-col gap-2">
                     {shown.map((e) => (
-                        <li key={`${e.phrase}-${e.title}`} className="flex flex-col gap-0.5 rounded-voice bg-background/60 px-3 py-2.5">
+                        <li key={`${e.phrase}-${e.title}`} className={`flex flex-col gap-0.5 rounded-voice ${soft} px-3 py-2.5`}>
                             <span className="font-semibold underline decoration-under decoration-dotted decoration-2 underline-offset-4" dir="auto">{e.phrase}</span>
                             <span className="font-serif text-[17px] leading-snug text-tongue" dir="auto">{e.meaning}</span>
                             {e.line && <span className="text-sm leading-snug text-muted-foreground" dir="auto">«{e.line}»</span>}
@@ -105,6 +111,6 @@ export default function Notebook({ progress: initial }) {
                     ))}
                 </ul>
             </div>
-        </details>
+        </Wrap>
     )
 }

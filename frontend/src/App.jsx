@@ -5,9 +5,11 @@ import Home from './components/home/Home'
 import SpotifyConnect, { persistSpotifyConnection, readSpotifyConnectionId } from './components/SpotifyConnect'
 import DetectSheet from './components/detect/DetectSheet'
 import SavedList from './components/home/SavedList'
-import Notebook from './components/home/Notebook'
-import ChallengeHistory from './components/home/ChallengeHistory'
-import { loadProgress, songKey, songLevelOf } from './lib/progress'
+import ContinueCard from './components/home/ContinueCard'
+import Caderno from './components/home/Caderno'
+import UndoToast from './components/home/UndoToast'
+import { loadProgress, notebookOf, songKey, songLevelOf } from './lib/progress'
+import { continueFor } from './lib/continueCard'
 import { GO_HOME_EVENT, clearReply, pendingReply } from './lib/encontroReply'
 import Waiting from './components/Waiting'
 import Candidates from './components/Candidates'
@@ -18,7 +20,7 @@ import { makeClip } from './lib/audioClip'
 import { saveAnalysis, listAnalyses, getAnalysis, removeAnalysis } from './lib/history'
 import { setReloadGuard } from './lib/registerServiceWorker'
 import { useOnlineStatus } from './lib/useOnlineStatus'
-import { KaraokeIcon, Warning, WifiSlash } from './components/icons'
+import { CaretRight, WifiSlash } from './components/icons'
 import { Wordmark } from './components/brand/Encontro'
 import { CHALLENGE_PARAM, decodeChallenge } from './lib/challenge'
 import { weeklyChallenge } from './lib/weekly'
@@ -108,6 +110,12 @@ function App() {
     const [error, setError] = useState(null)
     const [recent, setRecent] = useState(() => listAnalyses())
     const [answerTick, setAnswerTick] = useState(0)
+    // The Caderno is a screen of its own; review opens it on the review straight away.
+    const [caderno, setCaderno] = useState(null)
+    // A song taken off the list waits here for 5 seconds, so «Desfazer» can put it back.
+    const [undo, setUndo] = useState(null)
+    // Where a song screen opens: the lyrics from the saved list, «Percebido» for the Domino nudge.
+    const [openTab, setOpenTab] = useState(null)
     const [spotifyStatus, setSpotifyStatus] = useState(null)
     const [spotifyKey, setSpotifyKey] = useState(0)
     const [spotifyConnected, setSpotifyConnected] = useState(() => Boolean(readSpotifyConnectionId()))
@@ -468,10 +476,13 @@ function App() {
     const homeProgress = view === 'input' ? loadProgress() : null
     const answering = view === 'input' && answerTick >= 0 ? pendingReply() : null
     const savedLevels = homeProgress ? Object.fromEntries(recent.map((r) => [r.id, songLevelOf(homeProgress.plays, songKey(r))])) : {}
+    const expressionCount = homeProgress ? notebookOf(homeProgress).length : 0
+    const continueItem = homeProgress ? continueFor({ answering, progress: homeProgress, recent, weekly }) : null
 
-    const handleOpenRecent = (id) => {
+    const handleOpenRecent = (id, tab = 'lyrics') => {
         const entry = getAnalysis(id)
         if (!entry) return
+        setOpenTab(tab)
         const pick = ++pickRef.current
         setRequest({ mode: 'recent', language: entry.language, file: null })
         setData({ ...entry.data, title: entry.title, artist: entry.artist })
@@ -480,9 +491,30 @@ function App() {
         if (isDatabaseLyricsSource(entry.data?.source) && entry.data?.videoId === undefined) loadVideo(entry.title, entry.artist, undefined, pick)
     }
 
-    const handleRemoveRecent = (id) => {
-        removeAnalysis(id)
+    // «Apagar do telemóvel» in the song's menu: back to the start screen, with «Desfazer» for 5 seconds.
+    const openEntryId = view === 'results' && data
+        ? recent.find((r) => (r.title || '').toLowerCase() === (data.title || '').toLowerCase() && (r.artist || '').toLowerCase() === (data.artist || '').toLowerCase())?.id || null
+        : null
+    const handleDeleteOpen = () => {
+        const entry = openEntryId && getAnalysis(openEntryId)
+        if (!entry) return
+        removeAnalysis(entry.id)
         setRecent(listAnalyses())
+        setUndo({ entry })
+        handleReset()
+    }
+    const handleUndo = () => {
+        if (!undo) return
+        const { title, artist, language, data: saved } = undo.entry
+        saveAnalysis({ title, artist, language, data: saved })
+        setRecent(listAnalyses())
+        setUndo(null)
+    }
+
+    const handleContinue = (item) => {
+        if (item.kind === 'review') setCaderno({ review: true })
+        else if (item.kind === 'domino') handleOpenRecent(item.id, 'challenge')
+        else if (item.kind === 'weekly') openChallenge(item.weekly, 'weekly')
     }
 
     // From "Não reconhecemos esta música": back to the form, on the search tab.
@@ -506,6 +538,8 @@ function App() {
 
     const handleReset = () => {
         pickRef.current += 1
+        setOpenTab(null)
+        setCaderno(null)
         setListening(null)
         setView('input')
         setData(null)
@@ -529,7 +563,8 @@ function App() {
     const song = view === 'results' && data ? (
         <ViewFade key={`song-${visit}`} id="root-results" className="flex min-h-[100dvh] w-full flex-col bg-background text-foreground">
             <Suspense fallback={<Waiting messages={loadingMessages} />}>
-                <SongScreen data={data} audioFile={request?.file || null} language={request?.language?.name || request?.language || 'Portuguese'} onBack={handleReset} />
+                <SongScreen data={data} audioFile={request?.file || null} language={request?.language?.name || request?.language || 'Portuguese'} onBack={handleReset}
+                    initialTab={openTab} onDelete={openEntryId ? handleDeleteOpen : null} />
             </Suspense>
         </ViewFade>
     ) : null
@@ -552,64 +587,54 @@ function App() {
 
             <main className="relative flex flex-1 flex-col px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
                 <AnimatePresence mode="popLayout" initial={false}>
-                    {view === 'input' && (
-                        <ViewFade key={visit} className="flex flex-col gap-2">
-                            {error && (
-                                <div role="alert" className="mx-auto mt-4 flex w-full max-w-md items-start gap-3 rounded-reply bg-card p-4">
-                                    <Warning className="mt-0.5 shrink-0 text-under" />
-                                    <div>
-                                        <p className="font-semibold">Não conseguimos analisar a música</p>
-                                        <p className="text-sm leading-relaxed text-muted-foreground">{error}</p>
-                                    </div>
-                                </div>
-                            )}
-                            {answering && (
-                                <div className="mx-auto mt-3 flex w-full max-w-md items-center gap-3 rounded-voice bg-card px-4 py-3">
-                                    <p className="flex-1 text-sm">Escolhe uma música na tua língua para responder a «{answering.title}». Depois do desafio, envia-a ao teu amigo.</p>
-                                    <button type="button" onClick={() => { clearReply(); setAnswerTick((n) => n + 1) }}
-                                        className="min-h-[44px] shrink-0 rounded-full px-3 text-sm text-muted-foreground shadow-[inset_0_0_0_1.5px_hsl(var(--border))]">Agora não</button>
-                                </div>
-                            )}
-                            {weekly && (
-                                <button type="button" onClick={() => openChallenge(weekly, 'weekly')}
-                                    className="mx-auto mt-3 flex w-full max-w-md items-center gap-3 rounded-voice bg-under px-4 py-3 text-left text-background pressable">
-                                    <span className="flex-1">
-                                        <span className="block text-sm font-medium">Desafio da semana</span>
-                                        <span className="block truncate text-lg font-semibold">{weekly.title} · {weekly.artist}</span>
-                                    </span>
-                                    <span className="text-sm font-semibold">Jogar</span>
-                                </button>
-                            )}
-                            <button type="button" onClick={() => setDetectOpen(true)} aria-haspopup="dialog"
-                                className="mx-auto mt-3 flex min-h-[64px] w-full max-w-md items-center gap-3 rounded-voice bg-card px-4 py-3 text-left pressable">
-                                <KaraokeIcon className="shrink-0 text-tongue" />
-                                <span className="min-w-0 flex-1">
-                                    <span className="block font-semibold">Detetar o que estás a ouvir</span>
-                                    <span className="block text-sm text-muted-foreground">Grátis no computador e no iPhone, sem Spotify Premium</span>
-                                </span>
-                            </button>
-                            <SpotifyConnect
-                                onlyConnected
-                                onDisconnected={() => setSpotifyConnected(false)}
-                                key={spotifyKey}
-                                language={request?.language || languages[1]}
-                                onStatusMessage={setSpotifyStatus}
-                                onOpenTrack={(track) => {
-                                    const lang = request?.language || languages[1]
-                                    if (track.searchQuery) {
-                                        handleAnalyze({ mode: 'search', query: track.searchQuery, language: lang })
-                                        return
-                                    }
-                                    handlePick(track, { language: lang })
-                                }}
-                            />
-                            {spotifyStatus && (
-                                <p role="status" className="mx-auto w-full max-w-md text-center text-sm text-tongue">{spotifyStatus}</p>
-                            )}
-                            <Home onAnalyze={handleAnalyze} onFileChosen={prepareFile} initialMode={request?.mode && request.mode !== 'recent' && request.mode !== 'deep' ? request.mode : 'search'} />
-                            <SavedList items={recent} levels={savedLevels} onOpen={handleOpenRecent} onRemove={handleRemoveRecent} />
-                            <Notebook progress={homeProgress} />
-                            <ChallengeHistory progress={homeProgress} />
+                    {view === 'input' && caderno && (
+                        <ViewFade key={`caderno-${visit}`} className="flex flex-col">
+                            <Caderno progress={homeProgress} review={caderno.review} onBack={() => setCaderno(null)} />
+                        </ViewFade>
+                    )}
+                    {view === 'input' && !caderno && (
+                        <ViewFade key={visit} className="mx-auto flex w-full max-w-md flex-col gap-5 pt-3 lg:grid lg:max-w-5xl lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start lg:gap-x-12 lg:pt-10">
+                            <div className="flex flex-col gap-5">
+                                <h1 className="text-[28px] font-semibold leading-tight lg:text-[44px]">O que diz esta música, <span className="font-serif font-normal italic">de verdade?</span></h1>
+                                <Home onAnalyze={handleAnalyze} onFileChosen={prepareFile} onDetect={() => setDetectOpen(true)} offline={!online}
+                                    error={error} onRetry={error ? () => setError(null) : null}
+                                    initialMode={request?.mode === 'file' ? 'file' : 'search'} />
+                                <ContinueCard item={continueItem} onOpen={handleContinue}
+                                    onDismissAnswer={() => { clearReply(); setAnswerTick((n) => n + 1) }} />
+                                <SpotifyConnect
+                                    onlyConnected
+                                    onDisconnected={() => setSpotifyConnected(false)}
+                                    key={spotifyKey}
+                                    language={request?.language || languages[1]}
+                                    onStatusMessage={setSpotifyStatus}
+                                    onOpenTrack={(track) => {
+                                        const lang = request?.language || languages[1]
+                                        if (track.searchQuery) {
+                                            handleAnalyze({ mode: 'search', query: track.searchQuery, language: lang })
+                                            return
+                                        }
+                                        handlePick(track, { language: lang })
+                                    }}
+                                />
+                                {spotifyStatus && (
+                                    <p role="status" className="text-center text-sm text-tongue">{spotifyStatus}</p>
+                                )}
+                            </div>
+                            <div className="flex flex-col gap-3">
+                                <SavedList items={recent} levels={savedLevels} onOpen={(id) => handleOpenRecent(id)} />
+                                {(expressionCount > 0 || homeProgress?.plays?.length > 0) && (
+                                    <button type="button" onClick={() => setCaderno({ review: false })}
+                                        className="flex min-h-[52px] w-full items-center gap-3 rounded-voice px-1 text-left pressable">
+                                        <span className="min-w-0 flex-1">
+                                            <span className="block font-semibold">O teu caderno de expressões</span>
+                                            <span className="block text-sm text-muted-foreground">
+                                                {expressionCount} {expressionCount === 1 ? 'expressão' : 'expressões'} e os teus desafios
+                                            </span>
+                                        </span>
+                                        <CaretRight size={18} className="shrink-0 text-muted-foreground" />
+                                    </button>
+                                )}
+                            </div>
                         </ViewFade>
                     )}
 
@@ -653,6 +678,9 @@ function App() {
     return (
         <div className="relative min-h-[100dvh] bg-background">
             <AnimatePresence mode="popLayout" initial={false}>{song || shell}</AnimatePresence>
+            <AnimatePresence>
+                {undo && view === 'input' && <UndoToast key={undo.entry.id} title={undo.entry.title} onUndo={handleUndo} onDone={() => setUndo(null)} />}
+            </AnimatePresence>
             {detectOpen && view === 'input' && (
                 <DetectSheet language={request?.language || languages[1]} spotifyConnected={spotifyConnected} onClose={closeDetect} />
             )}
