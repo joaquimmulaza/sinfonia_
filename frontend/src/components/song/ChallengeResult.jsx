@@ -136,10 +136,10 @@ export default function ChallengeResult({ data, language, items, results, record
     const missed = results.filter((r) => r === 'missed').length
 
     return (
-        <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 pt-1 pb-4">
-            <section aria-label="Resultado" className="flex flex-col items-center gap-2 text-center">
+        <div className="mx-auto flex h-full min-h-0 w-full max-w-2xl flex-1 flex-col">
+            <section aria-label="Resultado" className="flex shrink-0 flex-col items-center gap-1.5 text-center">
                 <motion.p initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: DURATION.reveal, ease: EASE_OUT }}
-                    className="text-6xl font-semibold tabular-nums leading-none">
+                    className="text-5xl font-semibold tabular-nums leading-none">
                     {summary.correct} <span className="text-3xl text-muted-foreground">de {summary.total}</span>
                 </motion.p>
                 <p className="text-muted-foreground">
@@ -177,12 +177,12 @@ export default function ChallengeResult({ data, language, items, results, record
                 )}
             </section>
 
-            <section aria-label="Palavras deste desafio" className="flex flex-col gap-1.5">
+            <section aria-label="Palavras deste desafio" className="mt-3 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pb-1">
                 <h3 className="text-sm text-muted-foreground">Palavras deste desafio</h3>
                 {listenItems.map(({ it, r }) => {
                     const context = wordContext(data, it)
                     return (
-                        <div key={`${it.lineIndex}-${it.wordIndex}`} className="flex flex-col gap-0.5 rounded-voice bg-card px-4 py-2.5">
+                        <div key={`${it.lineIndex}-${it.wordIndex}`} className="flex flex-col gap-0.5 rounded-voice bg-card px-3 py-2">
                             <div className="flex items-baseline justify-between gap-3">
                                 <span className="font-semibold" dir="auto">{it.answer}</span>
                                 <span className={`shrink-0 text-sm ${r === 'missed' ? 'text-muted-foreground' : 'text-under'}`}>{r === 'missed' ? 'volta no próximo' : r === 'now' ? 'na hora' : 'certa'}</span>
@@ -194,7 +194,7 @@ export default function ChallengeResult({ data, language, items, results, record
                     )
                 })}
                 {meaningItems.map(({ it, r }) => (
-                    <div key={it.phrase} className="flex flex-col gap-0.5 rounded-voice bg-card px-4 py-2.5">
+                    <div key={it.phrase} className="flex flex-col gap-0.5 rounded-voice bg-card px-3 py-2">
                         <span className="font-semibold text-under" dir="auto">{it.phrase}</span>
                         <span className="font-serif text-[17px] leading-snug text-tongue" dir="auto">{it.answer}</span>
                         {r === 'missed' && <span className="text-sm text-muted-foreground">Falhada desta vez</span>}
@@ -202,6 +202,7 @@ export default function ChallengeResult({ data, language, items, results, record
                 ))}
             </section>
 
+            <div className="flex shrink-0 flex-col gap-2 bg-background pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
             <button type="button" onClick={shareResult}
                 className="flex min-h-[52px] items-center justify-center gap-2 rounded-full bg-primary font-semibold text-primary-foreground pressable">
                 <ShareIcon size={20} /> {copied === 'result' ? 'Mensagem copiada!' : 'Partilhar'}
@@ -211,7 +212,7 @@ export default function ChallengeResult({ data, language, items, results, record
                 <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-center rounded-voice px-4 font-semibold">
                     Mais
                 </summary>
-                <div className="flex flex-col gap-2 px-3 pb-3">
+                <div className="flex max-h-[36dvh] flex-col gap-2 overflow-y-auto px-3 pb-3">
                     <button type="button" onClick={onAgain}
                         className="flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-background font-semibold hover:bg-accent">
                         <Restart size={18} /> {replayLabel(missed)}
@@ -247,6 +248,7 @@ export default function ChallengeResult({ data, language, items, results, record
                 className="min-h-[48px] rounded-full font-medium text-muted-foreground hover:text-foreground">
                 Voltar à letra
             </button>
+            </div>
         </div>
     )
 }

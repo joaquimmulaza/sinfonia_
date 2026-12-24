@@ -104,15 +104,17 @@ describe('ChallengeResult sharing', () => {
 
     it('copies the entire friend invite, not just the bare URL', async () => {
         const user = userEvent.setup()
+        Object.defineProperty(navigator, 'share', { configurable: true, value: undefined })
         renderResult()
         await user.click(screen.getByText('Mais'))
         await user.click(screen.getByRole('button', { name: /desafiar um amigo/i }))
         await waitFor(() => expect(screen.getByRole('button', { name: 'Mensagem copiada!' })).toBeInTheDocument())
+        expect(screen.getByRole('status')).toHaveTextContent('Mensagem copiada!')
         const copied = await navigator.clipboard.readText()
         expect(copied).toMatch(/Desafio-te a perceber a letra/)
-        expect(copied).toMatch(/Aceita o desafio: /)
-        expect(copied).toMatch(/\/d\//)
-        expect(navigator.share).not.toHaveBeenCalled()
+        expect(copied.split('\n')).toHaveLength(2)
+        expect(copied.split('\n').at(-1)).toMatch(/^Aceita o desafio: https?:\/\/.+\/d\/.+/)
+        expect(copied.trim()).not.toMatch(/^https?:\/\//)
     })
 
     it('still copies when the clipboard API rejects', async () => {

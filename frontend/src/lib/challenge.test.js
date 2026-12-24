@@ -128,7 +128,10 @@ describe('challenge links', () => {
         const code = encodeChallenge({ trackId: 42, language: 'Portuguese', seed: 9, correct: 6, total: 8, onTime: 1, title: 'T', artist: 'A' })
         expect(challengeUrl('https://sinfonia.test', code)).toBe(`https://sinfonia.test/d/${code}`)
         expect(challengeCodeFromLocation({ pathname: `/d/${code}`, search: '' })).toBe(code)
+        expect(challengeCodeFromLocation({ pathname: `/d/${code}/`, search: '?utm=1' })).toBe(code)
         expect(challengeCodeFromLocation({ pathname: '/', search: `?desafio=${code}` })).toBe(code)
+        expect(challengeCodeFromLocation({ pathname: '/', search: `?x=1&desafio=${code}` })).toBe(code)
+        expect(challengeCodeFromLocation({ pathname: '/d/', search: '' })).toBeNull()
     })
 })
 

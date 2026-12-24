@@ -263,6 +263,7 @@ export default function SongScreen({ data, audioFile, language, onBack, initialT
     ) : null
 
     const challengePlay = tab === 'challenge' && challengeOn && challengeStage === 'play'
+    const challengeResult = tab === 'challenge' && challengeOn && challengeStage === 'result'
     const excerptLabel = excerptAt == null ? '' : `${Math.floor(excerptAt / 60)}:${String(Math.floor(excerptAt % 60)).padStart(2, '0')}`
 
     let player = null
@@ -403,7 +404,11 @@ export default function SongScreen({ data, audioFile, language, onBack, initialT
             {/* Each kind of tab has its own scroll, so the two that cross over don't move each other. */}
             <AnimatePresence initial={false}>
                 {tab === 'challenge' ? (
-                    <ViewFade key="challenge" className={`${panelCls} pb-20`}>
+                    <ViewFade key="challenge" className={challengePlay
+                        ? 'absolute inset-0 flex min-h-0 flex-col overflow-hidden px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]'
+                        : challengeResult
+                            ? 'absolute inset-0 flex min-h-0 flex-col overflow-hidden px-3'
+                            : `${panelCls} pb-20`}>
                         {challengeOn ? (
                             <ChallengeView data={data} language={language} timed={challengeTimed} clock={lyricClock} playing={playing}
                                 controls={challengeControls} challenge={data.challenge} onShowLyrics={() => { setChallengeOn(false); setChallengeStage('intro'); setTab('lyrics') }}
@@ -475,7 +480,7 @@ export default function SongScreen({ data, audioFile, language, onBack, initialT
     )
 
     return (
-        <div className={`flex h-[100dvh] w-full flex-col ${challengePlay ? '' : 'lg:mx-auto lg:grid lg:max-w-6xl lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[minmax(0,1fr)] lg:gap-6 lg:px-4'}`}>
+        <div className={`flex h-[100dvh] min-h-[100dvh] w-full flex-col ${challengePlay ? '' : 'lg:mx-auto lg:grid lg:max-w-6xl lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[minmax(0,1fr)] lg:gap-6 lg:px-4'}`}>
             <div className={`flex min-h-0 flex-1 flex-col ${challengePlay ? 'order-2' : ''}`}>
                 {!challengePlay && header}
                 {!challengePlay && tabs}
@@ -483,7 +488,8 @@ export default function SongScreen({ data, audioFile, language, onBack, initialT
             </div>
             {(player || desktop) && (
                 <div aria-label="Leitor" role={desktop && !challengePlay ? 'complementary' : 'region'}
-                    className={`shrink-0 bg-background px-3 ${challengePlay ? 'order-1 header-safe pb-2' : 'border-t border-border pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 lg:flex lg:min-h-0 lg:flex-col lg:gap-4 lg:overflow-y-auto lg:border-0 lg:px-0 lg:pb-6 lg:pt-[4.5rem]'}`}>
+                    hidden={challengeResult && !desktop}
+                    className={`shrink-0 bg-background px-3 ${challengeResult && !desktop ? 'hidden' : ''} ${challengePlay ? 'order-1 header-safe pb-2' : 'border-t border-border pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 lg:flex lg:min-h-0 lg:flex-col lg:gap-4 lg:overflow-y-auto lg:border-0 lg:px-0 lg:pb-6 lg:pt-[4.5rem]'}`}>
                     {challengePlay && (
                         <button type="button" onClick={onBack} aria-label="Voltar ao início"
                             className="mb-2 grid h-11 w-11 place-items-center pressable rounded-full hover:bg-card">

@@ -1125,6 +1125,47 @@ describe('Language challenge', () => {
         expect(window.location.pathname).toBe(`/d/${code}`);
     });
 
+    it('finishes a friend challenge from /d/{code} and shows the Encontro grid', async () => {
+        const user = userEvent.setup();
+        const { encodeChallenge } = await import('./lib/challenge');
+        mockLyricsFlow(SONG);
+        const theirs = ['now', 'first', 'missed', 'second', 'first', 'missed', 'first', 'now'];
+        const code = encodeChallenge({ trackId: 42, language: 'Portuguese', seed: 5, correct: 6, total: 8, onTime: 2, title: 'Sum 2 Prove', artist: 'Lil Baby', results: theirs });
+        window.history.replaceState(null, '', `/d/${code}`);
+        render(<App />);
+        expect(await screen.findByText(/Um amigo desafiou-te: fez 6 de 8/)).toBeInTheDocument();
+        for (let q = 1; q <= 8; q++) {
+            await screen.findByText(new RegExp(`· ${q} de 8`), {}, { timeout: 3000 });
+            const choices = () => screen.getAllByRole('button').filter((b) => b.hasAttribute('aria-keyshortcuts') && /^\d$/.test(b.getAttribute('aria-keyshortcuts')) && !b.disabled);
+            await user.click(choices()[0]);
+            if (screen.queryByText(/Ainda não/)) await user.click(choices()[0]);
+        }
+        expect(await screen.findByRole('region', { name: 'Resultado' }, { timeout: 3000 })).toBeInTheDocument();
+        expect(screen.getByText(/Perceberam juntos \d+ de 8/)).toBeInTheDocument();
+        expect(screen.getByRole('img', { name: /Perceberam juntos/ })).toBeInTheDocument();
+        expect(screen.queryByText(/Bateste|Revanche/)).toBeNull();
+    }, 20000);
+
+    it('finishes a friend challenge from the old ?desafio= link and shows the Encontro grid', async () => {
+        const user = userEvent.setup();
+        const { encodeChallenge } = await import('./lib/challenge');
+        mockLyricsFlow(SONG);
+        const theirs = ['now', 'first', 'missed', 'second', 'first', 'missed', 'first', 'now'];
+        const code = encodeChallenge({ trackId: 42, language: 'Portuguese', seed: 5, correct: 6, total: 8, onTime: 2, title: 'Sum 2 Prove', artist: 'Lil Baby', results: theirs });
+        window.history.replaceState(null, '', `/?desafio=${code}`);
+        render(<App />);
+        expect(await screen.findByText(/Um amigo desafiou-te: fez 6 de 8/)).toBeInTheDocument();
+        for (let q = 1; q <= 8; q++) {
+            await screen.findByText(new RegExp(`· ${q} de 8`), {}, { timeout: 3000 });
+            const choices = () => screen.getAllByRole('button').filter((b) => b.hasAttribute('aria-keyshortcuts') && /^\d$/.test(b.getAttribute('aria-keyshortcuts')) && !b.disabled);
+            await user.click(choices()[0]);
+            if (screen.queryByText(/Ainda não/)) await user.click(choices()[0]);
+        }
+        expect(await screen.findByRole('region', { name: 'Resultado' }, { timeout: 3000 })).toBeInTheDocument();
+        expect(screen.getByText(/Perceberam juntos \d+ de 8/)).toBeInTheDocument();
+        expect(screen.getByRole('img', { name: /Perceberam juntos/ })).toBeInTheDocument();
+    }, 20000);
+
     it('says so when a challenge link is broken', async () => {
         window.history.replaceState(null, '', '/?desafio=broken');
         render(<App />);

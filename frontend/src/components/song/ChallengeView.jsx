@@ -242,9 +242,9 @@ export default function ChallengeView({ data, language, timed, clock, playing, c
 
     return (
         <div ref={rootRef} tabIndex={-1} onKeyDown={onKeyDown}
-            className="mx-auto flex w-full max-w-2xl flex-col gap-3 pt-1 outline-none">
+            className="mx-auto flex h-full min-h-0 w-full max-w-2xl flex-1 flex-col outline-none">
             {banners}
-            <div className="flex gap-1.5" aria-hidden="true">
+            <div className="flex gap-1.5 pt-1" aria-hidden="true">
                 {items.map((_, i) => {
                     const r = results[i]
                     const cls = r === 'now' || r === 'first' ? 'bg-under' : r === 'second' ? 'bg-tongue' : r === 'missed' ? 'bg-border shadow-[inset_0_0_0_1.5px_hsl(var(--muted-foreground))]' : i === index ? 'bg-foreground' : 'bg-border'
@@ -260,6 +260,7 @@ export default function ChallengeView({ data, language, timed, clock, playing, c
                 </span>
             </p>
 
+            <div className="flex min-h-0 flex-1 flex-col justify-center overflow-y-auto py-3">
             <AnimatePresence mode="wait">
                 <motion.div key={index} initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, transition: { duration: DURATION.exit, ease: EASE_OUT } }} transition={{ duration: DURATION.enter, ease: EASE_OUT }} className="flex flex-col gap-3">
@@ -288,11 +289,13 @@ export default function ChallengeView({ data, language, timed, clock, playing, c
                     )}
                 </motion.div>
             </AnimatePresence>
+            </div>
 
+            <div className="flex shrink-0 flex-col gap-2">
             {canReplay && (
                 <div className="grid grid-cols-2 gap-2">
                     <button type="button" onClick={() => replayLine(false)} aria-keyshortcuts="R"
-                        className="flex min-h-[44px] items-center justify-center gap-2 whitespace-nowrap rounded-full px-2 text-sm font-medium shadow-[inset_0_0_0_1.5px_hsl(var(--border))] pressable hover:bg-card">
+                        className="flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2 text-sm font-medium shadow-[inset_0_0_0_1.5px_hsl(var(--border))] pressable hover:bg-card">
                         <Restart size={16} /> Ouvir outra vez
                     </button>
                     <button type="button" onClick={() => replayLine(true)} aria-keyshortcuts="L"
@@ -302,7 +305,7 @@ export default function ChallengeView({ data, language, timed, clock, playing, c
                 </div>
             )}
 
-            <p role="status" aria-live="polite" className="min-h-[1.5rem] text-[15px] text-muted-foreground">
+            <p role="status" aria-live="polite" className="min-h-[1.25rem] text-[15px] text-muted-foreground">
                 {feedback?.kind === 'right' && (feedback.result === 'now'
                     ? <><span className="mr-2 rounded-full bg-under px-2.5 py-0.5 text-sm font-semibold text-background">Na hora</span>Certo antes de ser cantada.</>
                     : feedback.result === 'second' ? 'Certo à segunda.' : 'Certo.')}
@@ -334,6 +337,7 @@ export default function ChallengeView({ data, language, timed, clock, playing, c
                         </button>
                     )
                 })}
+            </div>
             </div>
         </div>
     )
