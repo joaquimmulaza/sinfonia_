@@ -132,7 +132,7 @@ export default function ChallengeView({ data, language, timed, clock, playing, c
     }, [replay, clock, controls])
 
     const finish = (allResults) => {
-        const out = recordPlay(progress, { data, items, results: allResults, language, source: challenge?.source || null })
+        const out = recordPlay(progress, { data, items, results: allResults, language, source: challenge?.source || null, theirs: challenge?.source === 'friend' ? challenge?.toBeat?.results : null })
         saveProgress(out.progress)
         // The daily streak (PR #45) is gone: only the weekly one, with a week of grace, stays.
         try { globalThis.localStorage?.removeItem('sinfonia:desafio:diario') } catch { /* blocked */ }

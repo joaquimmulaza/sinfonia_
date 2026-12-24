@@ -6,6 +6,7 @@ import SpotifyConnect, { persistSpotifyConnection, readSpotifyConnectionId } fro
 import DetectSheet from './components/detect/DetectSheet'
 import SavedList from './components/home/SavedList'
 import Notebook from './components/home/Notebook'
+import ChallengeHistory from './components/home/ChallengeHistory'
 import { loadProgress, songKey, songLevelOf } from './lib/progress'
 import { GO_HOME_EVENT, clearReply, pendingReply } from './lib/encontroReply'
 import Waiting from './components/Waiting'
@@ -608,6 +609,7 @@ function App() {
                             <Home onAnalyze={handleAnalyze} onFileChosen={prepareFile} initialMode={request?.mode && request.mode !== 'recent' && request.mode !== 'deep' ? request.mode : 'search'} />
                             <SavedList items={recent} levels={savedLevels} onOpen={handleOpenRecent} onRemove={handleRemoveRecent} />
                             <Notebook progress={homeProgress} />
+                            <ChallengeHistory progress={homeProgress} />
                         </ViewFade>
                     )}
 

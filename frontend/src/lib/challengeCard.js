@@ -24,17 +24,25 @@ function drawShape(ctx, x, y, size, look) {
 }
 
 // card: { kicker, big, small, grid (results), lines: [text], title, artist }
-export function drawResultCard(ctx, card, progress = 1) {
-    const { width, height } = FORMATS.story
+// Story (9:16) and Feed (4:5) share the drawing; the Feed is shorter, so it starts higher and the mark is smaller.
+const LAYOUT = {
+    story: { top: 700, footer: 1600, mark: 720 },
+    feed: { top: 470, footer: 1250, mark: 400 },
+}
+
+export function drawResultCard(ctx, card, progress = 1, format = 'story') {
+    const { width, height } = FORMATS[format] || FORMATS.story
+    const layout = LAYOUT[format] || LAYOUT.story
     const x = 96
     ctx.save()
     ctx.fillStyle = COLORS.night
     ctx.fillRect(0, 0, width, height)
-    drawMark(ctx, width - 720 + 170, -120, 720, Math.min(1, progress / 0.85))
+    const m = layout.mark / 720
+    drawMark(ctx, width - layout.mark + 170 * m, -120 * m, layout.mark, Math.min(1, progress / 0.85))
     ctx.globalAlpha = Math.max(0, Math.min(1, (progress - 0.45) / 0.55))
     ctx.textAlign = 'left'
 
-    let y = 700
+    let y = layout.top
     ctx.fillStyle = COLORS.mist
     ctx.font = `400 44px ${SANS}`
     ctx.fillText(clip(ctx, card.kicker || '', width - x * 2), x, y)
@@ -88,7 +96,7 @@ export function drawResultCard(ctx, card, progress = 1) {
     }
 
     // Footer: the song, the brand and where to find it.
-    const fy = 1600
+    const fy = layout.footer
     ctx.fillStyle = COLORS.white
     ctx.font = `600 34px ${SANS}`
     ctx.fillText(clip(ctx, card.title || '', width / 2 - x), x, fy - 44)
@@ -108,15 +116,15 @@ export function drawResultCard(ctx, card, progress = 1) {
     ctx.restore()
 }
 
-export async function renderResultCard(card) {
+export async function renderResultCard(card, format = 'story') {
     await loadCardFonts()
-    const { width, height } = FORMATS.story
+    const { width, height } = FORMATS[format] || FORMATS.story
     const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
     const ctx = canvas.getContext?.('2d')
     if (!ctx) throw new Error('no canvas')
-    drawResultCard(ctx, card, 1)
+    drawResultCard(ctx, card, 1, format)
     return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png'))
 }
 

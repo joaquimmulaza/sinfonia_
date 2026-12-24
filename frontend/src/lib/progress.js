@@ -3,7 +3,7 @@
 // a word only counts as mastered after it was right on two different days (spaced retrieval),
 // the streak counts weeks and forgives one empty week, and it can be switched off.
 
-import { normalize, seededRandom } from './challenge'
+import { gridCode, normalize, seededRandom } from './challenge'
 
 export const PROGRESS_KEY = 'sinfonia:desafio:v1'
 const MAX_PLAYS = 200
@@ -147,7 +147,7 @@ export const BADGES = {
 }
 
 // One finished challenge into the progress. Returns the new progress and what changed, for the result screen.
-export function recordPlay(progress, { data, items, results, language, source = null, now = Date.now() }) {
+export function recordPlay(progress, { data, items, results, language, source = null, theirs = null, now = Date.now() }) {
     const p = { ...emptyProgress(), ...progress, words: { ...progress.words }, best: { ...progress.best } }
     const today = dayId(now)
     const before = levelOf(p.words)
@@ -187,7 +187,11 @@ export function recordPlay(progress, { data, items, results, language, source = 
     const prevBest = p.best[key]
     const isBest = !prevBest || correct > prevBest.correct || (correct === prevBest.correct && onTime > prevBest.onTime)
     if (isBest) p.best[key] = { correct, total: results.length, onTime, at: today }
-    p.plays = [{ at: today, song: key, title: data?.title || '', artist: data?.artist || '', correct, total: results.length, onTime, language: language || '' }, ...(p.plays || [])].slice(0, MAX_PLAYS)
+    // The grid (and the friend's, in an Encontro) is kept so the card can be made again later, in the Histórico.
+    const play = { at: today, song: key, title: data?.title || '', artist: data?.artist || '', correct, total: results.length, onTime, language: language || '', grid: gridCode(results) }
+    if (data?.trackId) play.trackId = data.trackId
+    if (theirs?.length) play.theirs = gridCode(theirs)
+    p.plays = [play, ...(p.plays || [])].slice(0, MAX_PLAYS)
     const week = weekIndex(now)
     if (!p.weeks.includes(week)) p.weeks = [...p.weeks, week].slice(-60)
 
