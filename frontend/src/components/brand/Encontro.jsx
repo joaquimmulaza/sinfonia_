@@ -1,5 +1,4 @@
 import React, { useId } from 'react'
-import { motion, useReducedMotion } from 'framer-motion'
 
 // The Encontro mark: two equal shapes, one per language. Where they overlap, understanding appears.
 // Paths are drawn on a 512 grid; the viewBox crops to the shapes.
@@ -36,27 +35,20 @@ const RADII_A = (k) => `${100 * k}px ${100 * k}px ${100 * k}px 0`
 const RADII_B = (k) => `${100 * k}px 0 ${100 * k}px ${100 * k}px`
 
 export function EncontroThinking({ size = 120 }) {
-    const reduce = useReducedMotion()
     const k = size / 312
-    const w = 216 * k
-    const h = 250 * k
     const a = { left: 10 * k, top: 10 * k }
     const b = { left: 86 * k, top: 52 * k }
     const d = 26 * k
-    const loop = reduce ? undefined : { duration: 2.2, ease: [0.77, 0, 0.175, 1], repeat: Infinity, repeatType: 'mirror' }
-    const box = { position: 'absolute', width: w, height: h }
+    const box = { position: 'absolute', width: 216 * k, height: 250 * k }
+    const drift = (dx, dy) => ({ '--dx': `${dx}px`, '--dy': `${dy}px` })
 
     return (
         <div aria-hidden="true" style={{ position: 'relative', width: size, height: size }} data-testid="encontro-thinking">
-            <motion.div style={{ ...box, ...a, borderRadius: RADII_A(k), background: BRAND.voice }}
-                animate={reduce ? undefined : { x: [0, -d], y: [0, d * 0.3] }} transition={loop} />
-            <motion.div style={{ ...box, ...b, borderRadius: RADII_B(k), background: BRAND.tongue }}
-                animate={reduce ? undefined : { x: [0, d], y: [0, -d * 0.3] }} transition={loop} />
-            <motion.div style={{ ...box, ...a, borderRadius: RADII_A(k), overflow: 'hidden' }}
-                animate={reduce ? undefined : { x: [0, -d], y: [0, d * 0.3] }} transition={loop}>
-                <motion.div style={{ ...box, left: b.left - a.left, top: b.top - a.top, borderRadius: RADII_B(k), background: BRAND.under }}
-                    animate={reduce ? undefined : { x: [0, 2 * d], y: [0, -d * 0.6] }} transition={loop} />
-            </motion.div>
+            <div className="encontro-drift" style={{ ...box, ...a, ...drift(-d, d * 0.3), borderRadius: RADII_A(k), background: BRAND.voice }} />
+            <div className="encontro-drift" style={{ ...box, ...b, ...drift(d, -d * 0.3), borderRadius: RADII_B(k), background: BRAND.tongue }} />
+            <div className="encontro-drift" style={{ ...box, ...a, ...drift(-d, d * 0.3), borderRadius: RADII_A(k), overflow: 'hidden' }}>
+                <div className="encontro-drift" style={{ ...box, left: b.left - a.left, top: b.top - a.top, ...drift(2 * d, -d * 0.6), borderRadius: RADII_B(k), background: BRAND.under }} />
+            </div>
         </div>
     )
 }

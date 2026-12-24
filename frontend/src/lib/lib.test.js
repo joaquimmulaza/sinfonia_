@@ -102,6 +102,44 @@ describe('registerServiceWorker', () => {
         const register = vi.fn().mockResolvedValue({});
         expect(registerServiceWorker({ isProd: true, nav: { serviceWorker: { register } } })).toBe(true);
         window.dispatchEvent(new Event('load'));
-        expect(register).toHaveBeenCalledWith('/sw.js');
+        expect(register).toHaveBeenCalledWith('/sw.js', { updateViaCache: 'none' });
+    });
+
+    // A page with a service worker in charge, and what happens around it.
+    async function page({ controller = {} } = {}) {
+        vi.resetModules();
+        const lib = await import('./registerServiceWorker');
+        const workers = Object.assign(new EventTarget(), { controller });
+        const update = vi.fn().mockResolvedValue();
+        workers.register = vi.fn().mockResolvedValue({ update });
+        const reload = vi.fn();
+        lib.registerServiceWorker({ isProd: true, nav: { serviceWorker: workers }, onReload: reload });
+        window.dispatchEvent(new Event('load'));
+        await Promise.resolve();
+        return { ...lib, update, reload, takeOver: () => workers.dispatchEvent(new Event('controllerchange')) };
+    }
+
+    it('asks for a new version each time the app comes back', async () => {
+        const { update } = await page();
+        document.dispatchEvent(new Event('visibilitychange'));
+        expect(update).toHaveBeenCalledTimes(1);
+    });
+    it('reloads for a new version only when nothing would be lost', async () => {
+        const { reload, takeOver, setReloadGuard } = await page();
+        let free = false;
+        setReloadGuard(() => free);
+        takeOver();
+        expect(reload).not.toHaveBeenCalled();
+        free = true;
+        document.dispatchEvent(new Event('visibilitychange'));
+        expect(reload).toHaveBeenCalledTimes(1);
+    });
+    it('does not reload on the first visit', async () => {
+        const { reload, takeOver, setReloadGuard } = await page({ controller: null });
+        setReloadGuard(() => true);
+        takeOver();
+        expect(reload).not.toHaveBeenCalled();
+        takeOver();
+        expect(reload).toHaveBeenCalledTimes(1);
     });
 });

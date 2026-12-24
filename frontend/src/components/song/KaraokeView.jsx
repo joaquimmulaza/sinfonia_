@@ -1,45 +1,20 @@
-import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import React, { memo, useEffect, useMemo, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import { useClockValue } from '@/lib/playbackClock'
-import { LINES_AHEAD, countdownAt, karaokeParts, lineProgress, lineTiming, tokenFill } from '@/lib/karaoke'
+import { LINES_AHEAD, countdownAt, karaokeParts, lineTiming } from '@/lib/karaoke'
 import { ExpressionText, ExpressionNote } from './Expression'
+import { SweepTokens, useSweep } from './Sweep'
 
-const EASE = [0.23, 1, 0.32, 1]
 const HINT_MS = 6000
 
-// The line being sung. The yellow moves through it without stopping: the fill of each word is a CSS
-// variable written straight to the page on every frame, so React renders once per line.
+// The line being sung. The yellow moves through it without stopping, and React renders once per line.
 function SungLine({ line, timing, clock, started, expressions, openPhrase, onOpen }) {
-    const reduce = useReducedMotion()
-    const ref = useRef(null)
     const { parts, total } = useMemo(() => karaokeParts(line.text, expressions), [line.text, expressions])
-
-    useLayoutEffect(() => {
-        const tokens = parts.flatMap((p) => p.tokens).filter((t) => !t.space)
-        const words = ref.current.querySelectorAll('.karaoke-word')
-        const painted = []
-        const paint = () => {
-            const sung = started ? lineProgress(clock.peek(), timing) * total : 0
-            tokens.forEach((token, i) => {
-                let fill = tokenFill(token, sung)
-                if (reduce) fill = Math.ceil(fill)
-                if (fill === painted[i]) return
-                painted[i] = fill
-                words[i]?.style.setProperty('--fill', fill.toFixed(4))
-            })
-        }
-        const stop = clock.subscribe(paint)
-        paint()
-        return stop
-    }, [parts, total, timing, clock, started, reduce])
-
+    const ref = useSweep({ parts, total, timing, clock, started })
     return (
         <p ref={ref} dir="auto" className="text-[1.75rem] font-semibold leading-tight tracking-[-0.01em] sm:text-4xl">
             <ExpressionText text={line.text} expressions={expressions} openPhrase={openPhrase} onOpen={onOpen}
-                buttonClassName="-my-1.5 py-1.5"
-                renderPart={(_, i) => parts[i]?.tokens.map((token, k) => (
-                    token.space ? token.text : <span key={k} className="karaoke-word">{token.text}</span>
-                ))} />
+                buttonClassName="-my-1.5 py-1.5" renderPart={(_, i) => <SweepTokens tokens={parts[i]?.tokens} />} />
         </p>
     )
 }
@@ -59,18 +34,23 @@ function Countdown({ clock, span, on }) {
 }
 
 // The wow moment: one line at a time, large, turning yellow as it is sung, with the translation in
-// italic under it. The lines are one strip: when a new one starts, the one that was sung moves up
-// to the top, the next takes its place and another comes in below.
+// italic under it. When a new line starts, the one that was sung moves up to the top, the next takes
+// its place and another comes in below. Each place is a new element with a CSS animation (.verse-*),
+// so changing verse measures nothing and keeps moving even if the page is busy.
 function KaraokeView({ data, activeLineIndex, clock, lineTimings, expressionsByLine, openExpression, playing, hasSound,
     canStart = true, onStart, onOpenExpression, onCloseExpression, onLineTap }) {
     const { lyrics = [], translation = [] } = data
-    const reduce = useReducedMotion()
     const started = activeLineIndex >= 0
     const index = Math.max(0, activeLineIndex)
     const current = lyrics[index]
     const start = lineTimings[index] ?? 0
     const nextStart = lineTimings[index + 1]
     const timing = useMemo(() => lineTiming(current, start, nextStart), [current, start, nextStart])
+
+    // How the stage got to this line: 1 for the next one, 0 when it opened here, else a jump.
+    const [move, setMove] = useState({ index, step: 0 })
+    if (move.index !== index) setMove({ index, step: index - move.index })
+    const enter = (name) => (move.step === 0 ? '' : move.step === 1 ? name : 'verse-jump')
 
     // How to fix the timing, said once when the singing starts and then out of the way.
     const [hint, setHint] = useState(true)
@@ -116,26 +96,31 @@ function KaraokeView({ data, activeLineIndex, clock, lineTimings, expressionsByL
     for (let i = Math.max(0, started ? index - 1 : index); i <= Math.min(lyrics.length - 1, index + LINES_AHEAD); i++) strip.push(i)
 
     return (
-        <section aria-label="Modo karaoke" className="relative flex min-h-full flex-col items-center justify-center gap-4 px-2 py-6 text-center">
-            {index === 0 && (
-                <div className="min-h-[1.5rem]">
-                    {!started && <Countdown clock={clock} on={playing} span={{ next: lineTimings[0] }} />}
-                </div>
-            )}
-            <AnimatePresence mode="popLayout" initial={false}>
-                {strip.map((i) => (
-                    <motion.div key={i} layout={reduce ? false : 'position'}
-                        initial={{ opacity: 0, y: reduce ? 0 : 16 }}
-                        animate={{ opacity: i < index ? 0.65 : i > index + 1 ? 0.35 : 1, y: 0 }}
-                        exit={{ opacity: 0, y: reduce ? 0 : -16 }}
-                        transition={{ duration: 0.35, ease: EASE }}
+        <section aria-label="Modo karaoke" className="relative flex min-h-full flex-col gap-4 overflow-x-clip px-2 py-6 text-center">
+            <div className="flex flex-1 flex-col items-center justify-center gap-4">
+                {index === 0 && (
+                    <div className="min-h-[1.5rem]">
+                        {!started && <Countdown clock={clock} on={playing} span={{ next: lineTimings[0] }} />}
+                    </div>
+                )}
+                {strip.map((i) => {
+                    const place = i < index ? 'sung' : i === index ? 'now' : 'next'
+                    return (
                         // The second line ahead only shows where the stage is tall enough for it.
-                        className={`w-full ${i > index + 1 ? 'hidden [@media(min-height:740px)]:block' : ''}`}>
-                        {content(i)}
-                    </motion.div>
-                ))}
-            </AnimatePresence>
-            <div className="flex min-h-[48px] items-center justify-center">
+                        <div key={`${i}-${i - index}`}
+                            className={`relative w-full ${i > index + 1 ? 'hidden [@media(min-height:740px)]:block' : ''}`}>
+                            {place === 'sung' && move.step === 1 && lyrics[i - 1] && (
+                                <p aria-hidden="true" dir="auto" className="verse-gone absolute inset-x-0 bottom-[calc(100%+1rem)] text-base text-muted-foreground">{lyrics[i - 1].text}</p>
+                            )}
+                            <div className={i < index ? 'opacity-65' : i > index + 1 ? 'opacity-35' : ''}>
+                                <div className={enter(`verse-${place}`)}>{content(i)}</div>
+                            </div>
+                        </div>
+                    )
+                })}
+            </div>
+            {/* Held at the foot of what is on screen, so verses of other heights never move it. */}
+            <div className="pointer-events-none sticky bottom-6 grid min-h-[48px] w-full shrink-0 place-items-center [&>*]:pointer-events-auto [&>*]:[grid-area:1/1]">
                 {!started && !playing && hasSound && (
                     <button type="button" onClick={onStart} disabled={!canStart}
                         className="pressable min-h-[48px] rounded-full bg-primary px-6 font-semibold text-primary-foreground disabled:opacity-50">
@@ -151,7 +136,7 @@ function KaraokeView({ data, activeLineIndex, clock, lineTimings, expressionsByL
                 <AnimatePresence>
                     {started && hint && (
                         <motion.p key="hint" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}
-                            className="text-sm text-muted-foreground">
+                            className="rounded-2xl bg-background px-3 py-1 text-sm shadow-[0_-8px_12px_4px_hsl(var(--background))] text-muted-foreground">
                             Fora de tempo? Toca na próxima linha quando ela começar.
                         </motion.p>
                     )}
