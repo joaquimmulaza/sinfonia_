@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { emptyProgress, levelOf, loadProgress, missedWords, monthSummary, notebookOf, recordPlay, saveProgress, songLevelOf, streakOf, weekIndex } from './progress'
+import { emptyProgress, levelOf, loadProgress, missedWords, monthSummary, notebookOf, recordPlay, saveProgress, songLevelOf, streakOf, summaryOf, weekIndex } from './progress'
 
 const DATA = { title: 'Song', artist: 'Artist' }
 const items = [
@@ -87,5 +87,20 @@ describe('song levels and the Caderno', () => {
         out = recordPlay(out.progress, { data: DATA2, items: items4, results: ['first', 'first', 'first', 'first'], language: 'English', now: day('2026-12-17') })
         expect(notebookOf(out.progress, { review: true })).toHaveLength(0) // right on a second day
         expect(notebookOf(out.progress, { language: 'Spanish' })).toEqual([])
+    })
+})
+
+describe('Percebeste summary', () => {
+    it('counts expressions, languages, the expression of the month and the song played most', () => {
+        const D = (t) => ({ title: t, artist: 'A', lyrics: [{ text: 'linha' }] })
+        const it2 = [{ type: 'listen', answer: 'beef' }, { type: 'meaning', phrase: 'Hov', answer: 'Jay-Z', lineIndex: 0 }]
+        let out = recordPlay(emptyProgress(), { data: D('X'), items: it2, results: ['first', 'first'], language: 'English', now: day('2026-12-14') })
+        out = recordPlay(out.progress, { data: D('X'), items: it2, results: ['first', 'first'], language: 'English', now: day('2026-12-15') })
+        out = recordPlay(out.progress, { data: D('Y'), items: [{ type: 'listen', answer: 'mar' }], results: ['first'], language: 'Portuguese', now: day('2026-12-16') })
+        const m = summaryOf(out.progress, { period: 'month', now: day('2026-12-20') })
+        expect(m).toMatchObject({ month: '2026-12', songs: 2, languages: 2, expressions: 1, expression: { phrase: 'Hov', meaning: 'Jay-Z' } })
+        expect(m.top.title).toBe('X')
+        expect(summaryOf(out.progress, { period: 'year', now: day('2026-12-20') })).toMatchObject({ year: '2026', plays: 3 })
+        expect(summaryOf(out.progress, { period: 'month', now: day('2027-01-02') }).plays).toBe(0)
     })
 })

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { CHALLENGE_PARAM, encodeChallenge, gridText, summarize, together, wordContext } from '@/lib/challenge'
-import { BADGES, SONG_LEVELS, monthSummary, notebookOf, streakOf } from '@/lib/progress'
+import { BADGES, SONG_LEVELS, monthSummary, notebookOf, streakOf, yearSummary } from '@/lib/progress'
 import LevelMark from './LevelMark'
 import { GO_HOME_EVENT, clearReply, pendingReply, startReply } from '@/lib/encontroReply'
 import { encontroCard, monthCard, renderResultCard, resultCard } from '@/lib/challengeCard'
@@ -46,6 +46,9 @@ export default function ChallengeResult({ data, language, items, results, record
     const [file, setFile] = useState(null)
     const [monthFile, setMonthFile] = useState(null)
     const month = useMemo(() => monthSummary(progress), [progress])
+    // In December, the year in verses too.
+    const year = useMemo(() => (month.month.endsWith('-12') ? yearSummary(progress) : null), [progress, month.month])
+    const [yearFile, setYearFile] = useState(null)
     const streak = progress.streakOn !== false ? streakOf(progress.weeks) : null
     const { level } = record
     const songLevel = record.song?.after || null
@@ -72,6 +75,11 @@ export default function ChallengeResult({ data, language, items, results, record
         renderResultCard(monthCard(month))
             .then((b) => { if (!cancelled) setMonthFile(new File([b], `sinfonia-${month.month}.png`, { type: 'image/png' })) })
             .catch(() => {})
+        if (year?.plays) {
+            renderResultCard(monthCard(year))
+                .then((b) => { if (!cancelled) setYearFile(new File([b], `sinfonia-${year.year}.png`, { type: 'image/png' })) })
+                .catch(() => {})
+        }
         return () => { cancelled = true }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
@@ -124,10 +132,19 @@ export default function ChallengeResult({ data, language, items, results, record
         window.dispatchEvent(new Event(GO_HOME_EVENT))
     }
     const shareMonth = () => share(
-        { files: monthFile ? [monthFile] : undefined, text: `O meu mês no Sinfonia: ${month.mastered} palavras dominadas em ${month.songs} músicas.` },
+        { files: monthFile ? [monthFile] : undefined, text: month.expressions ? `Este mês percebi ${month.expressions} expressões em ${month.songs} músicas no Sinfonia.` : `O meu mês no Sinfonia: ${month.mastered} palavras dominadas em ${month.songs} músicas.` },
         async () => {
             if (!monthFile) throw new Error('A imagem do mês ainda não está pronta.')
             download(monthFile)
+            setStatus('Imagem guardada.')
+        },
+    )
+
+    const shareYear = () => share(
+        { files: yearFile ? [yearFile] : undefined, text: `O meu ${year?.year} em versos no Sinfonia: ${year?.expressions || year?.mastered} ${year?.expressions ? 'expressões percebidas' : 'palavras dominadas'} em ${year?.songs} músicas.` },
+        async () => {
+            if (!yearFile) throw new Error('A imagem do ano ainda não está pronta.')
+            download(yearFile)
             setStatus('Imagem guardada.')
         },
     )
@@ -263,7 +280,13 @@ export default function ChallengeResult({ data, language, items, results, record
                 {month.plays > 0 && (
                     <button type="button" onClick={shareMonth}
                         className="flex min-h-[48px] items-center justify-center gap-2 rounded-full text-sm font-medium text-tongue">
-                        <DownloadIcon size={18} /> Partilhar o resumo do mês ({month.mastered} dominadas em {month.songs} {month.songs === 1 ? 'música' : 'músicas'})
+                        <DownloadIcon size={18} /> Partilhar o resumo do mês ({month.expressions ? `${month.expressions} expressões` : `${month.mastered} dominadas`} em {month.songs} {month.songs === 1 ? 'música' : 'músicas'})
+                    </button>
+                )}
+                {year?.plays > 0 && (
+                    <button type="button" onClick={shareYear}
+                        className="flex min-h-[48px] items-center justify-center gap-2 rounded-full text-sm font-medium text-tongue">
+                        <DownloadIcon size={18} /> Partilhar o meu {year.year} em versos
                     </button>
                 )}
             </section>

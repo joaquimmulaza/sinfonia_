@@ -150,16 +150,22 @@ export const encontroCard = ({ data, mine, theirs, together }) => ({
     artist: data?.artist || '',
 })
 
-// The card content for the month so far.
-export const monthCard = (m) => ({
-    kicker: `O meu ${monthName(m.month)} no Sinfonia`,
-    big: String(m.mastered),
-    small: m.mastered === 1 ? 'palavra dominada' : 'palavras dominadas',
-    grid: [],
-    lines: [
-        `${m.songs} ${m.songs === 1 ? 'música' : 'músicas'} · ${m.rate} % de respostas certas`,
-        ...(m.words.length ? [m.words.join(' · ')] : []),
-    ],
-    title: m.top?.title || '',
-    artist: m.top?.artist || '',
-})
+// The «Percebeste» card for the month (or the year, in December): what was understood, not points.
+export const monthCard = (m) => {
+    const isYear = m.period === 'year'
+    const byExpressions = m.expressions > 0
+    const big = byExpressions ? m.expressions : m.mastered
+    const what = byExpressions ? (big === 1 ? 'expressão percebida' : 'expressões percebidas') : (big === 1 ? 'palavra dominada' : 'palavras dominadas')
+    return {
+        kicker: isYear ? `O meu ${m.year} em versos · Sinfonia` : `Percebi em ${monthName(m.month)} · Sinfonia`,
+        big: String(big),
+        small: what,
+        grid: [],
+        lines: [
+            `${m.songs} ${m.songs === 1 ? 'música' : 'músicas'}${m.languages > 1 ? ` · ${m.languages} línguas` : ''}`,
+            ...(m.expression ? [`«${m.expression.phrase}»: ${m.expression.meaning}`] : m.words?.length ? [m.words.join(' · ')] : []),
+        ],
+        title: m.top?.title || '',
+        artist: m.top?.artist || '',
+    }
+}

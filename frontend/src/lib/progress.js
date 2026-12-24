@@ -207,13 +207,28 @@ export function recordPlay(progress, { data, items, results, language, source = 
     return { progress: p, isBest, prevBest: prevBest || null, newlyMastered, earned, levelUp: after.level > before.level, level: after, song: { before: songBefore, after: songAfter } }
 }
 
-// The month so far, for a summary to share, like a small Wrapped.
-export function monthSummary(progress, now = Date.now()) {
-    const month = dayId(now).slice(0, 7)
-    const plays = (progress.plays || []).filter((x) => x.at.startsWith(month))
-    const songs = [...new Map(plays.map((x) => [x.song, x])).values()]
-    const mastered = Object.values(progress.words || {}).filter((e) => isMastered(e) && e.days[1]?.startsWith(month))
+// «Percebeste»: a month or a year, for a summary to share, like a small Wrapped. What was understood
+// (expressions, words), in how many songs and languages, the expression of the period and the song
+// played most. Only what this phone saw.
+export function summaryOf(progress, { period = 'month', now = Date.now() } = {}) {
+    const prefix = period === 'year' ? dayId(now).slice(0, 4) : dayId(now).slice(0, 7)
+    const plays = (progress.plays || []).filter((x) => x.at.startsWith(prefix))
+    const counts = new Map()
+    for (const x of plays) counts.set(x.song, { ...x, n: (counts.get(x.song)?.n || 0) + 1 })
+    const top = [...counts.values()].sort((a, b) => b.n - a.n)[0] || null
+    const mastered = Object.values(progress.words || {}).filter((e) => isMastered(e) && e.days[1]?.startsWith(prefix))
+    const expressions = Object.values(progress.expressions || {}).filter((e) => e.days?.some((d) => d.startsWith(prefix)))
+    const expression = [...expressions].sort((a, b) => (b.days.length - a.days.length) || (b.last || '').localeCompare(a.last || ''))[0] || null
+    const languages = [...new Set(plays.map((x) => x.language).filter(Boolean))]
     const right = plays.reduce((n, x) => n + x.correct, 0)
     const asked = plays.reduce((n, x) => n + x.total, 0)
-    return { month, plays: plays.length, songs: songs.length, mastered: mastered.length, words: mastered.slice(-6).map((e) => e.word), rate: asked ? Math.round((right / asked) * 100) : 0, top: songs[0] || null }
+    return {
+        period, [period]: prefix, plays: plays.length, songs: counts.size, mastered: mastered.length,
+        words: mastered.slice(-6).map((e) => e.word), expressions: expressions.length,
+        expression: expression ? { phrase: expression.phrase, meaning: expression.meaning } : null,
+        languages: languages.length, rate: asked ? Math.round((right / asked) * 100) : 0, top,
+    }
 }
+
+export const monthSummary = (progress, now = Date.now()) => summaryOf(progress, { period: 'month', now })
+export const yearSummary = (progress, now = Date.now()) => summaryOf(progress, { period: 'year', now })
