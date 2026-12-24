@@ -109,15 +109,15 @@ export default function Home({ onAnalyze, onFileChosen, initialMode = 'search' }
 
             {mode === 'link' && (
                 <div className="flex flex-col gap-2">
-                    <label htmlFor="song-link" className="sr-only">Link do Spotify ou do YouTube</label>
+                    <label htmlFor="song-link" className="sr-only">Link do Spotify, do YouTube ou do Apple Music</label>
                     <div className={`flex min-h-[56px] items-center gap-3 rounded-voice bg-card px-4 text-muted-foreground focus-within:ring-2 focus-within:ring-ring ${kind ? 'shadow-[inset_0_0_0_1.5px_hsl(var(--tongue))]' : ''}`}>
                         {kind ? <LinkIcon className="text-foreground" /> : <SearchIcon />}
                         <input id="song-link" type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)}
-                            placeholder="Cola o link do Spotify ou do YouTube" maxLength={500} autoComplete="off"
+                            placeholder="Link do Spotify, YouTube ou Apple Music" maxLength={500} autoComplete="off"
                             className="min-w-0 flex-1 bg-transparent py-3.5 text-base text-foreground placeholder:text-muted-foreground focus:outline-none" />
                     </div>
                     <p aria-live="polite" className={`ml-2 min-h-[20px] text-sm ${kind ? 'text-tongue' : 'text-destructive'}`}>
-                        {kind ? `Link do ${kind} reconhecido` : url ? 'Cola um link de uma música do Spotify ou de um vídeo do YouTube.' : ''}
+                        {kind ? `Link do ${kind} reconhecido` : url ? 'Cola um link de uma música do Spotify ou do Apple Music, ou de um vídeo do YouTube.' : ''}
                     </p>
                 </div>
             )}

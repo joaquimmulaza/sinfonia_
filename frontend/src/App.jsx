@@ -1,6 +1,7 @@
-import React, { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import Home from './components/home/Home'
-import SpotifyConnect, { persistSpotifyConnection } from './components/SpotifyConnect'
+import SpotifyConnect, { persistSpotifyConnection, readSpotifyConnectionId } from './components/SpotifyConnect'
+import DetectSheet from './components/detect/DetectSheet'
 import SavedList from './components/home/SavedList'
 import Waiting from './components/Waiting'
 import Candidates from './components/Candidates'
@@ -10,12 +11,13 @@ import { analyzeMusic, analyzeVideo, getLyrics, getMeaning, getTranslation, getV
 import { makeClip } from './lib/audioClip'
 import { saveAnalysis, listAnalyses, getAnalysis, removeAnalysis } from './lib/history'
 import { useOnlineStatus } from './lib/useOnlineStatus'
-import { Warning, WifiSlash } from './components/icons'
+import { KaraokeIcon, Warning, WifiSlash } from './components/icons'
 import { Wordmark } from './components/brand/Encontro'
 import { CHALLENGE_PARAM, decodeChallenge } from './lib/challenge'
 import { weeklyChallenge } from './lib/weekly'
 import { isDatabaseLyricsSource, songDataFromLyricsResponse } from './lib/lyricsMeta'
-import { languages } from './lib/songInput'
+import { languages, linkKind } from './lib/songInput'
+import { songFromText, songParam } from './lib/sharedSong'
 
 // The song screen is only needed after an analysis finishes, so load it on demand, but start
 // fetching it as soon as an analysis starts, so it is ready when the answer arrives.
@@ -32,10 +34,11 @@ const LYRICS_MESSAGES = ['A procurar a letra']
 // No "A traduzir" step: until Gemini answers, the app can't know whether the song needs translating.
 const LISTEN_MESSAGES = ['A ouvir o vídeo e a escrever a letra', 'À procura do sentido']
 const LISTEN_NOTE = 'Esta música não está na base de letras. Pode levar até um minuto.'
-const SPOTIFY_NOTE = 'Não está na base de letras, e o Spotify não deixa ouvir a música inteira. Encontrámos esta no YouTube:'
+// Spotify and Apple Music links carry no audio the app can listen to.
+const serviceNote = (service) => `Não está na base de letras, e o ${service} não deixa ouvir a música inteira. Encontrámos esta no YouTube:`
 // After "Não é nenhuma destas": the database had songs, just not this one.
 const LISTEN_NOTE_MATCHES = 'Pode levar até um minuto.'
-const SPOTIFY_NOTE_MATCHES = 'O Spotify não deixa ouvir a música inteira. Encontrámos esta no YouTube:'
+const serviceNoteMatches = (service) => `O ${service} não deixa ouvir a música inteira. Encontrámos esta no YouTube:`
 
 // Why the app could not listen to a video, from the API's answer.
 const LISTEN_RULE = 'Só conseguimos ouvir vídeos públicos com até 10 minutos.'
@@ -68,7 +71,7 @@ const ERROR_TEXT = [
     [/lyrics service is not responding/i, 'O serviço de letras não está a responder. Tenta outra vez daqui a pouco.'],
     [/took too long/i, 'A análise demorou demasiado. Tenta outra vez.'],
     [/unsupported language/i, 'Esse idioma não está disponível.'],
-    [/spotify track link or a youtube video link/i, 'Cola um link de uma música do Spotify ou de um vídeo do YouTube.'],
+    [/spotify track link or a youtube video link/i, 'Cola um link de uma música do Spotify ou do Apple Music, ou de um vídeo do YouTube.'],
     [/could not read the song from that link/i, 'Não consegui ler a música desse link.'],
     [/instrumental/i, 'Esta música é instrumental, por isso não tem letra.'],
     [/no lyrics found|song not found/i, 'Não encontrei a letra desta música.'],
@@ -94,6 +97,9 @@ function App() {
     const [recent, setRecent] = useState(() => listAnalyses())
     const [spotifyStatus, setSpotifyStatus] = useState(null)
     const [spotifyKey, setSpotifyKey] = useState(0)
+    const [spotifyConnected, setSpotifyConnected] = useState(() => Boolean(readSpotifyConnectionId()))
+    const [detectOpen, setDetectOpen] = useState(false)
+    const closeDetect = useCallback(() => setDetectOpen(false), [])
     const online = useOnlineStatus()
     // Each pick gets a number, so answers that arrive after the user moved on are ignored.
     const pickRef = useRef(0)
@@ -165,7 +171,7 @@ function App() {
                 setLoadingMessages(FINDING_MESSAGES)
                 found = await resolveLink(payload.url)
                 // Nothing in the lyrics database: there is nothing to choose, so listen right away.
-                if (!found.candidates?.length) return listenToLink(found, payload.language)
+                if (!found.candidates?.length) return listenToLink(found, payload)
             } else {
                 setLoadingMessages(IDENTIFY_MESSAGES)
                 let clip
@@ -186,11 +192,11 @@ function App() {
 
     // Gemini listens to a public YouTube video: the one pasted, or for a Spotify link the same song
     // found on YouTube. What it writes down is kept on the server for the next person.
-    const listenToVideo = async ({ videoId, language, video = null, fromMatches = false }) => {
+    const listenToVideo = async ({ videoId, language, video = null, service = 'Spotify', fromMatches = false }) => {
         const pick = ++pickRef.current
         setListening({
             note: video
-                ? (fromMatches ? SPOTIFY_NOTE_MATCHES : SPOTIFY_NOTE)
+                ? (fromMatches ? serviceNoteMatches(service) : serviceNote(service))
                 : (fromMatches ? LISTEN_NOTE_MATCHES : LISTEN_NOTE),
             video,
             onNotThis: video ? () => handleSearchByName() : null,
@@ -212,15 +218,15 @@ function App() {
             setListening(null)
             setListenError({
                 text: match ? match[1] : passing ? passing[1] || message : toPortuguese(message) || 'Tenta outra vez daqui a pouco.',
-                retry: passing ? () => listenToVideo({ videoId, language, video, fromMatches }) : null,
+                retry: passing ? () => listenToVideo({ videoId, language, video, service, fromMatches }) : null,
             })
             setView('listen-failed')
         }
     }
 
-    const listenToLink = async (found, language, fromMatches = false) => {
+    const listenToLink = async (found, { url, language }, fromMatches = false) => {
         if (found.video_id) return listenToVideo({ videoId: found.video_id, language, fromMatches })
-        // A Spotify link: find the same song on YouTube first (the artist's own channel first).
+        // A Spotify or Apple Music link: find the same song on YouTube first (the artist's own channel first).
         const pick = ++pickRef.current
         setLoadingMessages(['A procurar a música no YouTube'])
         setView('loading')
@@ -228,7 +234,7 @@ function App() {
         try {
             video = await getVideo(found.link_title, found.link_artist)
         } catch (err) {
-            console.warn('No YouTube video for this Spotify link', err)
+            console.warn('No YouTube video for this link', err)
         }
         if (pick !== pickRef.current) return
         if (!video?.video_id) {
@@ -241,6 +247,7 @@ function App() {
             videoId: video.video_id,
             language,
             video: { id: video.video_id, title: video.title || found.link_title, channel: video.channel || '' },
+            service: linkKind(url) || undefined,
             fromMatches,
         })
     }
@@ -348,6 +355,20 @@ function App() {
 
     const languageFromName = (name) => languages.find((l) => l.name === name) || languages.find((l) => l.id === name) || languages[1]
 
+    const openSearch = (query, language) => {
+        preloadSongScreen()
+        setRequest({ mode: 'search', language, file: null })
+        setView('loading')
+        setLoadingMessages(FINDING_MESSAGES)
+        searchSongs(query)
+            .then((found) => {
+                if (found.candidates?.length === 1) return handlePick(found.candidates[0], { language })
+                setCandidates(found)
+                setView('candidates')
+            })
+            .catch((err) => fail(err, 'Não foi possível encontrar a música. Tenta outra vez.'))
+    }
+
     const openFromQuery = () => {
         let params
         try { params = new URLSearchParams(window.location.search) } catch { return false }
@@ -362,6 +383,7 @@ function App() {
             persistSpotifyConnection(spotifyConnected, request?.language || languages[1])
             setSpotifyStatus('Spotify ligado — vamos mostrar o que estás a ouvir.')
             setSpotifyKey((k) => k + 1)
+            setSpotifyConnected(true)
             return true
         }
         if (spotifyError) {
@@ -370,37 +392,32 @@ function App() {
             return true
         }
 
-        const songId = params.get('song')
-        const lang = params.get('lang')
-        const tSec = params.get('t')
-        if (songId) {
-            const id = parseInt(songId, 10)
-            if (id > 0) {
-                cleanUrl()
-                const language = languageFromName(lang ? decodeURIComponent(lang) : 'Portuguese')
-                setRequest({ mode: 'deep', language, file: null })
-                handlePick({ id, title: '', artist: '' }, { language })
-                return true
-            }
+        const language = languageFromName(params.get('lang') || 'Portuguese')
+        const song = songParam(params.get('song'))
+        if (song?.trackId) {
+            cleanUrl()
+            setRequest({ mode: 'deep', language, file: null })
+            handlePick({ id: song.trackId, title: '', artist: '' }, { language })
+            return true
+        }
+        if (song?.videoUrl) {
+            cleanUrl()
+            handleAnalyze({ mode: 'link', url: song.videoUrl, language })
+            return true
         }
 
-        const q = params.get('q')
-        if (q) {
-            const query = decodeURIComponent(q)
-            const language = languageFromName(lang ? decodeURIComponent(lang) : 'Portuguese')
+        // The extension and the iPhone shortcut send ?q=; Android's share menu sends the other three.
+        const sent = ['q', 'url', 'text', 'title'].map((name) => params.get(name))
+        const shared = songFromText(...sent)
+        if (shared) {
             cleanUrl()
-            setRequest({ mode: 'search', language, file: null })
-            setView('loading')
-            setLoadingMessages(FINDING_MESSAGES)
-            searchSongs(query)
-                .then((found) => {
-                    if (found.candidates?.length === 1) {
-                        return handlePick(found.candidates[0], { language })
-                    }
-                    setCandidates(found)
-                    setView('candidates')
-                })
-                .catch((err) => fail(err, 'Não foi possível encontrar a música. Tenta outra vez.'))
+            if (shared.mode === 'link') handleAnalyze({ ...shared, language })
+            else openSearch(shared.query, language)
+            return true
+        }
+        if (sent.some(Boolean)) {
+            cleanUrl()
+            setError('Não encontrei uma música no que partilhaste. Experimenta partilhar do YouTube, do Spotify ou do Apple Music.')
             return true
         }
 
@@ -514,7 +531,17 @@ function App() {
                                 <span className="text-sm font-semibold">Jogar</span>
                             </button>
                         )}
+                        <button type="button" onClick={() => setDetectOpen(true)} aria-haspopup="dialog"
+                            className="mx-auto mt-3 flex min-h-[64px] w-full max-w-md items-center gap-3 rounded-voice bg-card px-4 py-3 text-left transition-transform duration-150 ease-out active:scale-[0.97]">
+                            <KaraokeIcon className="shrink-0 text-tongue" />
+                            <span className="min-w-0 flex-1">
+                                <span className="block font-semibold">Detetar o que estás a ouvir</span>
+                                <span className="block text-sm text-muted-foreground">Grátis no computador e no iPhone, sem Spotify Premium</span>
+                            </span>
+                        </button>
                         <SpotifyConnect
+                            onlyConnected
+                            onDisconnected={() => setSpotifyConnected(false)}
                             key={spotifyKey}
                             language={request?.language || languages[1]}
                             onStatusMessage={setSpotifyStatus}
@@ -555,7 +582,7 @@ function App() {
                             onFallback={request?.mode === 'file'
                                 ? () => runFullAnalysis(request.file, request.language)
                                 : request?.mode === 'link' && candidates.candidates?.length
-                                    ? () => listenToLink(candidates, request.language, true)
+                                    ? () => listenToLink(candidates, request, true)
                                     : null}
                             onSearchByName={handleSearchByName}
                             fromLink={request?.mode === 'link'}
@@ -566,6 +593,9 @@ function App() {
                     </div>
                 )}
             </main>
+            {detectOpen && view === 'input' && (
+                <DetectSheet language={request?.language || languages[1]} spotifyConnected={spotifyConnected} onClose={closeDetect} />
+            )}
         </div>
     )
 }
