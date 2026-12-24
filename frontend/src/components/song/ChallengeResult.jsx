@@ -44,6 +44,7 @@ export default function ChallengeResult({ data, language, items, results, record
     const month = useMemo(() => monthSummary(progress), [progress])
     const streak = progress.streakOn !== false ? streakOf(progress.weeks) : null
     const { level } = record
+    const levelShare = Math.min(1, Math.max(0.04, level.share))
 
     const link = data?.trackId
         ? `${window.location.origin}/?${CHALLENGE_PARAM}=${encodeChallenge({ trackId: data.trackId, language, seed, correct: summary.correct, total: summary.total, onTime: summary.onTime, title: data.title, artist: data.artist })}`
@@ -128,12 +129,12 @@ export default function ChallengeResult({ data, language, items, results, record
 
             <div className="flex flex-col gap-2">
                 <button type="button" onClick={shareResult}
-                    className="flex min-h-[52px] items-center justify-center gap-2 rounded-full bg-primary font-semibold text-primary-foreground transition-transform duration-150 ease-out active:scale-[0.97]">
+                    className="flex min-h-[52px] items-center justify-center gap-2 rounded-full bg-primary font-semibold text-primary-foreground pressable">
                     <ShareIcon size={20} /> Partilhar resultado
                 </button>
                 {link && (
                     <button type="button" onClick={challengeFriend}
-                        className="flex min-h-[48px] items-center justify-center gap-2 rounded-full font-semibold shadow-[inset_0_0_0_1.5px_hsl(var(--border))] transition-transform duration-150 ease-out active:scale-[0.97]">
+                        className="flex min-h-[48px] items-center justify-center gap-2 rounded-full font-semibold shadow-[inset_0_0_0_1.5px_hsl(var(--border))] pressable">
                         <LinkIcon size={20} /> {toBeat ? 'Responder com o teu resultado' : 'Desafiar um amigo'}
                     </button>
                 )}
@@ -170,8 +171,8 @@ export default function ChallengeResult({ data, language, items, results, record
                     <h3 className="font-semibold">Nível {level.level}</h3>
                     <span className="text-sm text-muted-foreground tabular-nums">{level.mastered} dominadas · {level.onTheWay} a caminho</span>
                 </div>
-                <div className="h-2 rounded-full bg-background/60" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(level.share * 100)} aria-label="Progresso até ao próximo nível">
-                    <motion.div className="h-2 rounded-full bg-under" initial={{ width: 0 }} animate={{ width: `${Math.max(4, level.share * 100)}%` }} transition={{ duration: reduce ? 0 : 0.6, ease: EASE }} />
+                <div className="h-2 overflow-hidden rounded-full bg-background/60" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(level.share * 100)} aria-label="Progresso até ao próximo nível">
+                    <motion.div data-testid="level-fill" className="h-2 origin-left bg-under" initial={{ scaleX: reduce ? levelShare : 0 }} animate={{ scaleX: levelShare }} transition={{ duration: reduce ? 0 : 0.6, ease: EASE }} />
                 </div>
                 <p className="text-sm text-muted-foreground">
                     Faltam {level.toGo} para o nível {level.level + 1}. Uma palavra certa conta meia; certa noutro dia, fica dominada.

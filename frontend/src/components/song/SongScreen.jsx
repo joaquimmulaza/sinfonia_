@@ -4,7 +4,7 @@ import ViewFade from '../ViewFade'
 import { parseTime, activeIndexAt } from '@/lib/time'
 import { groupByLine } from '@/lib/expressions'
 import { useSyncClock } from '@/lib/useSyncClock'
-import { createPlaybackClock, inSteps, shiftClock, useClockValue } from '@/lib/playbackClock'
+import { createPlaybackClock, shiftClock, useClockValue } from '@/lib/playbackClock'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { CaretLeft, ExternalIcon, Restart, SyncIcon } from '../icons'
 import MeaningCard, { PartStatus } from './MeaningCard'
@@ -46,12 +46,6 @@ function readingAnchor(box, lines) {
     if (!lines[0] || lines[0].getBoundingClientRect().top >= top) return null
     const index = lines.findIndex((el) => el && el.getBoundingClientRect().bottom > top)
     return index < 0 ? null : { index, offset: lines[index].getBoundingClientRect().top - top }
-}
-
-// The challenge follows the song in fifths of a second; only it renders that often.
-const challengePosition = inSteps(0.2)
-function TimedChallenge({ clock, ...props }) {
-    return <ChallengeView {...props} currentTime={useClockValue(clock, challengePosition)} />
 }
 
 // The song: lyrics with translation, karaoke and side by side, with the player always in view.
@@ -372,11 +366,11 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
             <AnimatePresence initial={false}>
                 {tab === 'challenge' ? (
                     <ViewFade key="challenge" className={`${panelCls} pb-20`}>
-                        <TimedChallenge data={data} language={language} timed={challengeTimed} clock={lyricClock} playing={playing}
+                        <ChallengeView data={data} language={language} timed={challengeTimed} clock={lyricClock} playing={playing}
                             controls={challengeControls} challenge={data.challenge} onShowLyrics={() => setTab('lyrics')} />
                     </ViewFade>
                 ) : tab === 'karaoke' && synced ? (
-                    <ViewFade key="karaoke" layoutScroll className={panelCls}>
+                    <ViewFade key="karaoke" className={panelCls}>
                         <KaraokeView data={data} activeLineIndex={activeLineIndex} clock={lyricClock} lineTimings={lineTimings}
                             expressionsByLine={expressionsByLine} openExpression={openExpression} playing={playing}
                             hasSound={hasVideo || hasAudio} canStart={hasAudio || yt.ready} onStart={toggle}

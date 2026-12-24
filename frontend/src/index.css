@@ -60,27 +60,57 @@
   .lyrics-stacked { animation: lyrics-stacked 150ms var(--ease-out); }
   .lyrics-side { animation: lyrics-side 150ms var(--ease-out); }
 
-  /* A sung word: --fill goes from 0 to 1 and the yellow crosses the letters with a soft edge. */
-  .karaoke-word {
-    --edge: 12%;
-    --to: right;
-    --at: calc(var(--fill, 0) * (100% + var(--edge)));
-    color: transparent;
-    background-image: linear-gradient(to var(--to), hsl(var(--under)) calc(var(--at) - var(--edge)), hsl(var(--foreground)) var(--at));
-    -webkit-background-clip: text;
-    background-clip: text;
+  /* A sung word: the white word, and over it the same word in yellow inside a window. The window
+     slides in from the side and the yellow word slides the other way by as much, so the letters stay
+     still while the yellow crosses them. Only transforms change: the letters are painted once. */
+  .karaoke-word { position: relative; white-space: nowrap; }
+  .karaoke-sweep {
+    /* A little larger than the word, so accents and slanted letters are not cut. */
+    position: absolute; inset: -0.3em -0.08em;
+    overflow: hidden; pointer-events: none; user-select: none;
   }
+  .karaoke-lit { display: flex; align-items: center; height: 100%; padding: 0 0.08em; color: hsl(var(--under)); }
+  .karaoke-lit::before { content: attr(data-text); white-space: pre; }
+  @media (prefers-reduced-motion: no-preference) {
+    .karaoke-sweep, .karaoke-lit { will-change: transform; }
+  }
+
+  /* A verse taking its new place in the karaoke. Each one starts near where it was, at the size it
+     had, and only transform and opacity move, so nothing is measured. */
+  .verse-now { animation: verse-now 380ms var(--ease-out); }
+  .verse-sung { animation: verse-sung 380ms var(--ease-out); }
+  .verse-next { animation: verse-next 380ms var(--ease-out); }
+  .verse-gone { animation: verse-gone 250ms var(--ease-out) both; }
+  .verse-jump { animation: verse-jump 250ms var(--ease-out); }
+
+  /* The slider itself is invisible, but its thumb is where the drawn one is. */
+  .seek-input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; touch-action: none; -webkit-appearance: none; appearance: none; }
+  .seek-input:disabled { cursor: default; }
+  .seek-input::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 44px; }
+  .seek-input::-moz-range-thumb { width: 28px; height: 44px; border: 0; }
+  .seek-thumb { position: absolute; inset: 0 14px; pointer-events: none; }
+  .seek-thumb::before { content: ''; position: absolute; left: -8px; top: calc(50% - 8px); width: 16px; height: 16px; border-radius: 50%; background: hsl(var(--primary)); }
+  .seek-input:focus-visible ~ .seek-thumb::before { outline: 2px solid hsl(var(--ring)); outline-offset: 3px; }
+
+  /* The two Encontro shapes while the app works. In CSS, so they keep moving when scripts are busy. */
+  .encontro-drift { animation: encontro-drift 2.2s var(--ease-in-out) infinite alternate; }
 }
 
 @keyframes lyrics-stacked { from { opacity: 0; transform: translateY(4px); } }
 @keyframes lyrics-side { from { opacity: 0; transform: translateY(4px); } }
 
-/* Apart from the rule above, so a browser without :dir() only loses the direction. */
-.karaoke-word:dir(rtl) { --to: left; }
-@media (forced-colors: active) { .karaoke-word { color: CanvasText; background: none; } }
+@keyframes verse-now { from { opacity: 0.6; transform: translate3d(0, 4.5rem, 0) scale(0.64); } }
+@keyframes verse-sung { from { opacity: 1; transform: translate3d(0, 3.5rem, 0) scale(1.2); } }
+@keyframes verse-next { from { opacity: 0; transform: translate3d(0, 2rem, 0); } }
+@keyframes verse-gone { from { opacity: 0.65; transform: translate3d(0, calc(100% + 1rem), 0); } to { opacity: 0; transform: none; } }
+@keyframes verse-jump { from { opacity: 0; } }
+@keyframes encontro-drift { to { transform: translate3d(var(--dx), var(--dy), 0); } }
+
+@media (forced-colors: active) { .karaoke-lit { color: Highlight; } }
 
 @media (prefers-reduced-motion: reduce) {
   .pressable:active:not(:disabled) { transform: none; }
+  .encontro-drift { animation: none; }
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
 

@@ -8,13 +8,24 @@ export const PAUSE_SECONDS = 4
 export const COUNT_SECONDS = 3
 export const LINES_AHEAD = 2
 
-// A line cut into expressions and words. Each word knows which characters of the line it holds
+// Scripts written without spaces: a "word" there can be the whole line, so it is cut where it may wrap.
+const NO_SPACES = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff]/
+let segmenter
+const cutWord = (word) => {
+    if (!NO_SPACES.test(word)) return word.match(/[^-–—]+[-–—]*|[-–—]+/g) || [word]
+    if (!globalThis.Intl?.Segmenter) return [word]
+    segmenter ||= new Intl.Segmenter(undefined, { granularity: 'word' })
+    return Array.from(segmenter.segment(word), (s) => s.segment)
+}
+
+// A line cut into expressions and the pieces that never break across two rows: words, or parts of one
+// around a hyphen. Each word knows which characters of the line it holds
 // (spaces apart), so one progress for the line fills every word, inside an expression or not.
 export function karaokeParts(text = '', expressions = []) {
     let total = 0
     const parts = splitByExpressions(text, expressions).map((part) => ({
         ...part,
-        tokens: part.text.split(/(\s+)/).filter(Boolean).map((token) => {
+        tokens: part.text.split(/(\s+)/).filter(Boolean).flatMap((t) => (/^\s+$/.test(t) ? [t] : cutWord(t))).map((token) => {
             if (/^\s+$/.test(token)) return { text: token, space: true }
             const from = total
             total += lengthOf(token)

@@ -12,6 +12,7 @@ import InstallButton from './components/InstallButton'
 import { analyzeMusic, analyzeVideo, getLyrics, getMeaning, getTranslation, getVideo, identifySong, resolveLink, searchSongs, warmUp } from './services/api'
 import { makeClip } from './lib/audioClip'
 import { saveAnalysis, listAnalyses, getAnalysis, removeAnalysis } from './lib/history'
+import { setReloadGuard } from './lib/registerServiceWorker'
 import { useOnlineStatus } from './lib/useOnlineStatus'
 import { KaraokeIcon, Warning, WifiSlash } from './components/icons'
 import { Wordmark } from './components/brand/Encontro'
@@ -444,6 +445,19 @@ function App() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
 
+    // Fetched early even with nothing chosen: after a deploy the old file may be gone from the server.
+    useEffect(() => {
+        const timer = setTimeout(preloadSongScreen, 2000)
+        return () => clearTimeout(timer)
+    }, [])
+
+    // A new version may reload the page only from an untouched home screen.
+    useEffect(() => {
+        const untouched = view === 'input' && !error && !detectOpen
+        setReloadGuard(() => untouched && !clipRef.current && ![...document.querySelectorAll('main input')].some((el) => el.value))
+        return () => setReloadGuard(() => false)
+    }, [view, error, detectOpen])
+
     const weekly = weeklyChallenge()
 
     const handleOpenRecent = (id) => {
@@ -533,7 +547,7 @@ function App() {
                             )}
                             {weekly && (
                                 <button type="button" onClick={() => openChallenge(weekly, 'weekly')}
-                                    className="mx-auto mt-3 flex w-full max-w-md items-center gap-3 rounded-voice bg-under px-4 py-3 text-left text-background transition-transform duration-150 ease-out active:scale-[0.97]">
+                                    className="mx-auto mt-3 flex w-full max-w-md items-center gap-3 rounded-voice bg-under px-4 py-3 text-left text-background pressable">
                                     <span className="flex-1">
                                         <span className="block text-sm font-medium">Desafio da semana</span>
                                         <span className="block truncate text-lg font-semibold">{weekly.title} · {weekly.artist}</span>
@@ -542,7 +556,7 @@ function App() {
                                 </button>
                             )}
                             <button type="button" onClick={() => setDetectOpen(true)} aria-haspopup="dialog"
-                                className="mx-auto mt-3 flex min-h-[64px] w-full max-w-md items-center gap-3 rounded-voice bg-card px-4 py-3 text-left transition-transform duration-150 ease-out active:scale-[0.97]">
+                                className="mx-auto mt-3 flex min-h-[64px] w-full max-w-md items-center gap-3 rounded-voice bg-card px-4 py-3 text-left pressable">
                                 <KaraokeIcon className="shrink-0 text-tongue" />
                                 <span className="min-w-0 flex-1">
                                     <span className="block font-semibold">Detetar o que estás a ouvir</span>

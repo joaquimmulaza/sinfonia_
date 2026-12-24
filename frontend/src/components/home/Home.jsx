@@ -132,7 +132,9 @@ export default function Home({ onAnalyze, onFileChosen, initialMode = 'search' }
                         onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
                         onDragLeave={(e) => { e.preventDefault(); setDragging(false) }}
                         onDrop={onDrop}
-                        className={`flex min-h-[112px] cursor-pointer items-center gap-4 rounded-voice bg-card px-4 py-4 transition-shadow duration-150 ease-out ${dragging || file ? 'shadow-[inset_0_0_0_1.5px_hsl(var(--tongue))]' : ''}`}>
+                        className="relative flex min-h-[112px] cursor-pointer items-center gap-4 rounded-voice bg-card px-4 py-4">
+                        <span aria-hidden="true" data-testid="drop-outline"
+                            className={`pointer-events-none absolute inset-0 rounded-[inherit] border-[1.5px] border-tongue transition-opacity duration-150 ease-out ${dragging || file ? 'opacity-100' : 'opacity-0'}`} />
                         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-background text-muted-foreground">
                             {file ? <MusicNote /> : <UploadIcon />}
                         </span>

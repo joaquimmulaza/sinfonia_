@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { loadYouTubeApi } from '@/lib/youtube'
-import { inSteps, useClockValue } from '@/lib/playbackClock'
+import { createPollReader, useClockValue } from '@/lib/playbackClock'
 import { formatShift } from '@/lib/karaoke'
 import { PlayIcon, PauseIcon } from '../icons'
 
@@ -49,11 +49,13 @@ export function useYouTube(videoId, { clock, onError }) {
                 },
             })
             playerRef.current = player
+            const read = createPollReader()
             timer = setInterval(() => {
                 const state = player.getPlayerState?.()
                 const running = state === YT.PlayerState.PLAYING
                 const now = player.getCurrentTime?.()
-                if (typeof now === 'number') clock.sample(now, running)
+                const reading = typeof now === 'number' ? read(now, running) : null
+                if (reading) clock.sample(reading.time, reading.running)
                 const length = player.getDuration?.()
                 if (typeof length === 'number' && length > 0) setDuration(length)
                 if (running) askedToPlay.current = 0
@@ -171,18 +173,51 @@ export function PlayButton({ playing, onToggle, disabled, playLabel = 'Tocar a m
 }
 
 export const SEEK_STEP = 0.2
-const seekPosition = inSteps(SEEK_STEP)
+// Parts of the bar the thumb moves in: finer than a pixel of a phone, so most frames write nothing.
+const BAR_PARTS = 2000
 
+// The bar follows the clock by writing to the page, not to React: it renders when the song's length
+// changes. What is seen is a line that scales and a thumb that slides; the real slider lies on top,
+// invisible, for the finger, the keyboard and screen readers.
 // While the thumb is held it follows the finger and nothing else; the song moves when it is let go.
 export function SeekBar({ clock, duration, onSeek, disabled, className = '' }) {
-    const time = useClockValue(clock, seekPosition)
-    const [scrub, setScrub] = useState(null)
+    const input = useRef(null)
+    const fill = useRef(null)
+    const thumb = useRef(null)
+    const label = useRef(null)
+    const show = useRef(() => {})
     const held = useRef(null) // { value } while a pointer is down
     const release = useRef(null)
     useEffect(() => () => release.current?.(), [])
 
     const max = Math.max(1, Math.round(duration))
-    const shown = Math.min(Math.max(0, scrub ?? time), max)
+
+    useLayoutEffect(() => {
+        const painted = {}
+        const paint = (time) => {
+            const at = Math.min(Math.max(0, time), max)
+            const part = Math.round((at / max) * BAR_PARTS)
+            if (part !== painted.part) {
+                painted.part = part
+                fill.current.style.transform = `scaleX(${part / BAR_PARTS})`
+                thumb.current.style.transform = `translate3d(${(part / BAR_PARTS) * 100}%, 0, 0)`
+            }
+            const text = formatClock(at)
+            if (text !== painted.text) {
+                painted.text = text
+                label.current.textContent = text
+                input.current.setAttribute('aria-valuetext', `${text} de ${formatClock(duration)}`)
+                // Once a second is enough to keep the invisible thumb under the drawn one, and moving it
+                // costs a layout. A held slider already has the finger's value.
+                if (!held.current) input.current.value = String(Math.round(at * 10) / 10)
+            }
+        }
+        show.current = paint
+        const follow = () => { if (!held.current) paint(clock.peek()) }
+        const stop = clock.subscribe(follow)
+        paint(held.current?.value ?? clock.peek())
+        return stop
+    }, [clock, max, duration])
 
     const hold = () => {
         release.current?.()
@@ -197,7 +232,7 @@ export function SeekBar({ clock, duration, onSeek, disabled, className = '' }) {
         const drop = () => {
             stop()
             if (pointer.value !== null) onSeek(pointer.value)
-            setScrub(null)
+            show.current(clock.get())
         }
         events.forEach((name) => window.addEventListener(name, drop))
         release.current = stop
@@ -206,7 +241,7 @@ export function SeekBar({ clock, duration, onSeek, disabled, className = '' }) {
         const value = Number(e.target.value)
         if (!held.current) { onSeek(value); return }
         held.current.value = value
-        setScrub(value)
+        show.current(value)
     }
     // The fine step is for the finger; the arrow keys still move a whole second.
     const arrows = (e) => {
@@ -216,13 +251,20 @@ export function SeekBar({ clock, duration, onSeek, disabled, className = '' }) {
         onSeek(Math.min(max, Math.max(0, clock.get() + step)))
     }
 
+    const off = disabled || !duration
     return (
         <div className={`flex w-full min-w-0 items-center gap-2 text-xs tabular-nums text-muted-foreground ${className}`}>
-            <span className="w-9 text-right">{formatClock(shown)}</span>
-            <input type="range" min="0" max={max} step={SEEK_STEP} value={shown}
-                onChange={change} onPointerDown={hold} onKeyDown={arrows} disabled={disabled || !duration}
-                aria-label="Posição na música" aria-valuetext={`${formatClock(shown)} de ${formatClock(duration)}`}
-                className="h-11 min-w-0 flex-1 touch-none accent-[hsl(var(--primary))]" />
+            <span ref={label} className="w-9 text-right" />
+            <div className={`relative h-11 min-w-0 flex-1 ${off ? 'opacity-50' : ''}`}>
+                <input ref={input} type="range" min="0" max={max} step={SEEK_STEP} defaultValue="0"
+                    onChange={change} onPointerDown={hold} onKeyDown={arrows} disabled={off}
+                    aria-label="Posição na música" className="seek-input peer" />
+                <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-1/2 -mt-0.5 h-1 overflow-hidden rounded-full bg-accent">
+                    <span ref={fill} data-testid="seek-fill" className="block h-full origin-left bg-primary will-change-transform" />
+                </span>
+                {/* As wide as the way the thumb travels, so moving it by a percentage needs no measuring. */}
+                <span aria-hidden="true" ref={thumb} data-testid="seek-thumb" className="seek-thumb will-change-transform" />
+            </div>
             <span className="w-9">{formatClock(duration)}</span>
         </div>
     )

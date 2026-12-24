@@ -37,7 +37,7 @@ export default function Candidates({ result, onPick, onFallback, fallbackLabel, 
 
             {unrecognised && onSearchByName && (
                 <button type="button" onClick={onSearchByName}
-                    className="min-h-[52px] rounded-full bg-primary text-[17px] font-semibold text-primary-foreground transition-transform duration-150 ease-out active:scale-[0.97] motion-reduce:active:scale-100">
+                    className="min-h-[52px] rounded-full bg-primary text-[17px] font-semibold text-primary-foreground pressable">
                     Pesquisar pelo nome
                 </button>
             )}
@@ -47,7 +47,7 @@ export default function Candidates({ result, onPick, onFallback, fallbackLabel, 
                     {candidates.map((track) => (
                         <li key={track.id}>
                             <button type="button" onClick={() => onPick(track)}
-                                className="flex w-full items-center gap-3 rounded-voice border-[1.5px] border-transparent bg-card px-4 py-3 text-left transition-[transform,border-color] duration-150 ease-out hover:border-foreground/60 active:scale-[0.97] motion-reduce:active:scale-100">
+                                className="flex w-full items-center gap-3 rounded-voice border-[1.5px] border-transparent bg-card px-4 py-3 text-left pressable hover:border-foreground/60">
                                 <span className="min-w-0 flex-1">
                                     <span className="block truncate font-medium">{track.title}</span>
                                     <span className="block truncate text-sm text-muted-foreground">

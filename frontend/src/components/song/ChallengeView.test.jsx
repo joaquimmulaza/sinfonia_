@@ -1,6 +1,7 @@
 import { render, screen, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { createPlaybackClock } from '@/lib/playbackClock'
 import ChallengeView, { REPLAY_LEAD, SLOW_RATE } from './ChallengeView'
 
 const LINES = [
@@ -20,15 +21,17 @@ beforeEach(() => localStorage.clear())
 
 function setup() {
     const controls = { seekTo: vi.fn(), play: vi.fn(), pause: vi.fn(), setRate: vi.fn() }
+    const clock = createPlaybackClock()
+    const at = (time) => act(() => clock.set(time))
     const props = { data: DATA, language: 'Portuguese', timed: true, playing: true, controls, challenge: { seed: 4, source: null }, onShowLyrics: vi.fn() }
-    const view = render(<ChallengeView {...props} currentTime={0} />)
-    return { controls, props, view }
+    render(<ChallengeView {...props} clock={clock} />)
+    return { controls, at }
 }
 
 describe('Replaying the verse of a question', () => {
     it('goes back to just before the line, plays it and stops at its end, as often as needed', async () => {
         const user = userEvent.setup()
-        const { controls, props, view } = setup()
+        const { controls, at } = setup()
         await user.click(screen.getByRole('button', { name: /começar o desafio/i }))
         controls.seekTo.mockClear()
 
@@ -39,10 +42,10 @@ describe('Replaying the verse of a question', () => {
         expect(controls.setRate).toHaveBeenLastCalledWith(1)
         expect(controls.play).toHaveBeenCalled()
         expect(screen.getByText('A repetir o verso')).toBeInTheDocument()
-        view.rerender(<ChallengeView {...props} currentTime={to} />) // the player has jumped back
+        at(to) // the player has jumped back
 
         // At the end of the line (the next one starts 4 s later) it stops and waits.
-        view.rerender(<ChallengeView {...props} currentTime={start + 4.1} />)
+        at(start + 4.1)
         expect(controls.pause).toHaveBeenCalled()
         expect(screen.getByText('À tua espera')).toBeInTheDocument()
 
@@ -51,8 +54,8 @@ describe('Replaying the verse of a question', () => {
         expect(controls.setRate).toHaveBeenLastCalledWith(SLOW_RATE)
         expect(screen.getByText('A repetir devagar')).toBeInTheDocument()
         expect(controls.pause).toHaveBeenCalledTimes(1) // not stopped before the jump back lands
-        view.rerender(<ChallengeView {...props} currentTime={to} />)
-        view.rerender(<ChallengeView {...props} currentTime={start + 4.1} />)
+        at(to)
+        at(start + 4.1)
         expect(controls.setRate).toHaveBeenLastCalledWith(1)
 
         controls.seekTo.mockClear()
@@ -65,11 +68,11 @@ describe('Replaying the verse of a question', () => {
 
     it('gives no "na hora" after hearing the line again', async () => {
         const user = userEvent.setup()
-        const { controls, props, view } = setup()
+        const { controls, at } = setup()
         await user.click(screen.getByRole('button', { name: /começar o desafio/i }))
         await user.click(screen.getByRole('button', { name: /ouvir outra vez/i }))
         const [[to]] = controls.seekTo.mock.calls.slice(-1)
-        view.rerender(<ChallengeView {...props} currentTime={to + 0.2} />)
+        at(to + 0.2)
         // Try every option until the right one: it is "certo", never "na hora".
         for (const b of screen.getAllByRole('button').filter((x) => x.hasAttribute('aria-keyshortcuts') && /^\d$/.test(x.getAttribute('aria-keyshortcuts')))) {
             if (screen.queryByText(/Certo|Era/)) break

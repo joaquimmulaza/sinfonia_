@@ -56,7 +56,7 @@ export default function VerseSheet({ verse, variant, onClose, onSync, syncLabel,
             )}
             {onShare && (
                 <button type="button" onClick={() => onShare(verse.index)}
-                    className={`${onSync ? 'mt-2' : 'mt-4'} flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full font-semibold shadow-[inset_0_0_0_1.5px_hsl(var(--border))] transition-transform duration-150 ease-out hover:bg-background/40 active:scale-[0.97]`}>
+                    className={`${onSync ? 'mt-2' : 'mt-4'} flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full font-semibold shadow-[inset_0_0_0_1.5px_hsl(var(--border))] pressable hover:bg-background/40`}>
                     <ShareIcon size={20} /> Partilhar este verso
                 </button>
             )}
