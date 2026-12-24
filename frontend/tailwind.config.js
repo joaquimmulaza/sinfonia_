@@ -62,8 +62,14 @@ export default {
             animation: {
                 "accordion-down": "accordion-down 0.2s ease-out",
                 "accordion-up": "accordion-up 0.2s ease-out",
+                // The waiting line: a short fade and rise (reduced motion: index.css cuts it to nothing).
+                "line-in": "line-in 0.2s cubic-bezier(0.23, 1, 0.32, 1)",
             },
             keyframes: {
+                "line-in": {
+                    from: { opacity: "0", transform: "translateY(6px)" },
+                    to: { opacity: "1", transform: "translateY(0)" },
+                },
                 "accordion-down": {
                     from: { height: "0" },
                     to: { height: "var(--radix-accordion-content-height)" },
