@@ -48,8 +48,115 @@ export function lineWords(text = '') {
 }
 
 // A word worth asking for: four letters or more, no digits, not a sound like "ooh" or "yeah".
-const FILLERS = new Set(['yeah', 'ooh', 'oooh', 'uh', 'huh', 'woah', 'whoa', 'hey', 'baby', 'nah', 'yeh', 'gonna', 'wanna'])
-const isGoodWord = (w) => w.length >= 4 && !/\d/.test(w) && !FILLERS.has(normalize(w)) && !/^(.)\1+$/i.test(w)
+const FILLERS = new Set(['yeah', 'ooh', 'oooh', 'uh', 'huh', 'woah', 'whoa', 'hey', 'baby', 'nah', 'yeh', 'gonna', 'wanna', 'gotta', 'lemme', 'ima'])
+const STOPWORDS = new Set([
+    'that', 'this', 'with', 'from', 'they', 'them', 'have', 'been', 'were', 'what', 'when', 'then', 'than',
+    'just', 'like', 'your', 'will', 'would', 'could', 'should', 'there', 'their', 'about', 'into', 'over',
+    'after', 'before', 'because', 'while', 'where', 'which', 'whose', 'these', 'those', 'some', 'more',
+    'most', 'only', 'also', 'even', 'still', 'well', 'very', 'much', 'many', 'such', 'both', 'each',
+    'other', 'here', 'once', 'onto', 'upon', 'does', 'dont', 'cant', 'wont', 'aint', 'youre', 'theyre',
+])
+const OBSCURE_SLANG = new Set(['thot', 'thots', 'simp', 'simps', 'yeet', 'rizz', 'gyatt', 'skibidi', 'bussin', 'lmao', 'lmfao', 'omg', 'wtf'])
+const PARTICLES = new Set(['up', 'out', 'off', 'on', 'in', 'away', 'down', 'over', 'back', 'through', 'along', 'around', 'about', 'into'])
+
+export const isGoodWord = (w, minLength = 4) => {
+    const key = normalize(w)
+    return key.length >= minLength && !/\d/.test(w) && !FILLERS.has(key) && !/^(.)\1+$/i.test(key)
+}
+
+const nameKeys = (data) => {
+    const keys = new Set()
+    for (const chunk of [data?.title, data?.artist]) {
+        for (const token of String(chunk || '').split(/[^\p{L}\p{N}]+/u)) {
+            const key = normalize(token)
+            if (key.length >= 3) keys.add(key)
+        }
+    }
+    return keys
+}
+
+// Capitalised in the middle of a line, or a token from the title or artist: Larry, Hov, Nike.
+export const isProperName = (word, indexInLine, names) => {
+    const raw = String(word || '').trim()
+    const key = normalize(raw)
+    if (names?.has(key)) return true
+    const letters = raw.replace(/[^\p{L}]/gu, '')
+    return indexInLine > 0 && letters.length >= 3 && letters[0] === letters[0].toUpperCase() && letters[0] !== letters[0].toLowerCase()
+}
+
+const phrasalHeads = (words) => {
+    const heads = new Set()
+    for (let i = 0; i < words.length - 1; i++) {
+        const head = normalize(words[i].word)
+        if (PARTICLES.has(normalize(words[i + 1].word)) && !head.endsWith('ly')) heads.add(head)
+    }
+    return heads
+}
+
+const wordRank = (key, { expressionWords, phrasal, missedSet }) => {
+    if (expressionWords.has(key) || phrasal.has(key)) return 0
+    if (missedSet.has(key)) return 1
+    if (STOPWORDS.has(key) || OBSCURE_SLANG.has(key)) return 3
+    return 2
+}
+
+// Useful vocabulary first. If the lyric is short, relax the filter so the challenge still has questions.
+export function selectChallengeWords(data, { missed = [], timed = false, spans = null } = {}) {
+    const lyrics = data?.lyrics || []
+    const names = nameKeys(data)
+    const expressionWords = new Set((data?.expressions || []).flatMap((e) => normalize(e.phrase).split(' ').filter(Boolean)))
+    const missedSet = new Set((missed || []).map(normalize))
+    const remote = Array.isArray(data?.challenge_words) ? data.challenge_words : []
+    const remoteKeys = new Set(remote.map((item) => normalize(item.word || item)).filter(Boolean))
+
+    const collect = ({ minLength, allowNames, allowNoise }) => {
+        const out = []
+        lyrics.forEach((line, lineIndex) => {
+            if (timed && spans && (!spans[lineIndex] || spans[lineIndex].start < 8)) return
+            const words = lineWords(line.text)
+            const phrasal = phrasalHeads(words)
+            words.forEach((w, wordIndex) => {
+                if (!isGoodWord(w.word, minLength)) return
+                const key = normalize(w.word)
+                const name = isProperName(w.word, wordIndex, names)
+                const noise = STOPWORDS.has(key) || OBSCURE_SLANG.has(key)
+                if (name && !allowNames) return
+                if (noise && !allowNoise && !expressionWords.has(key)) return
+                out.push({
+                    lineIndex, wordIndex, answer: w.word, key,
+                    rank: wordRank(key, { expressionWords, phrasal, missedSet }),
+                    name,
+                })
+            })
+        })
+        return out
+    }
+
+    let candidates = collect({ minLength: 4, allowNames: false, allowNoise: false })
+    const unique = (list) => new Set(list.map((c) => c.key)).size
+    if (unique(candidates) < 8) candidates = collect({ minLength: 4, allowNames: false, allowNoise: true })
+    if (unique(candidates) < 8) candidates = collect({ minLength: 3, allowNames: false, allowNoise: true })
+    if (unique(candidates) < 4) candidates = collect({ minLength: 3, allowNames: true, allowNoise: true })
+
+    if (remoteKeys.size) {
+        const preferred = candidates.filter((c) => remoteKeys.has(c.key))
+        if (unique(preferred) >= 4) candidates = preferred
+    }
+    return candidates
+}
+
+// Short Portuguese gloss and the verse already loaded with the song. Missing pieces stay empty.
+export function wordContext(data, item) {
+    const line = data?.lyrics?.[item?.lineIndex]?.text || item?.verse || ''
+    const translation = data?.translation?.[item?.lineIndex]?.text || item?.translation || ''
+    const key = normalize(item?.answer || item?.phrase || '')
+    const expression = (data?.expressions || []).find((e) => {
+        if (item?.lineIndex != null && e.line_index !== item.lineIndex) return false
+        return normalize(e.phrase).split(' ').includes(key) || normalize(e.phrase) === key
+    })
+    const gloss = expression?.explanation ? shortExplanation(expression.explanation) : (item?.gloss || '')
+    return { verse: line, translation, gloss }
+}
 
 // When a line starts and when the next one does, so a question knows when its moment is over.
 function lineSpans(lyrics) {
@@ -69,18 +176,7 @@ export function pickListenItems(data, { seed = 1, count = TOTAL - MEANING_COUNT,
     const lyrics = data?.lyrics || []
     const rand = seededRandom(seed)
     const spans = lineSpans(lyrics)
-    const expressionWords = new Set((data?.expressions || []).flatMap((e) => normalize(e.phrase).split(' ')))
-    const missedSet = new Set(missed.map(normalize))
-    const candidates = []
-    lyrics.forEach((line, lineIndex) => {
-        if (timed && (!spans[lineIndex] || spans[lineIndex].start < 8)) return
-        lineWords(line.text).forEach((w, wordIndex) => {
-            if (!isGoodWord(w.word)) return
-            const key = normalize(w.word)
-            const rank = expressionWords.has(key) ? 0 : missedSet.has(key) ? 1 : 2
-            candidates.push({ lineIndex, wordIndex, answer: w.word, key, rank, r: rand() })
-        })
-    })
+    const candidates = selectChallengeWords(data, { missed, timed, spans }).map((c) => ({ ...c, r: rand() }))
     candidates.sort((a, b) => a.rank - b.rank || a.r - b.r)
     const usedLines = new Set()
     const usedWords = new Set()
@@ -102,6 +198,7 @@ export function pickListenItems(data, { seed = 1, count = TOTAL - MEANING_COUNT,
         const words = lineWords(lyrics[c.lineIndex].text)
         // When the word is sung, roughly: its place in the line times the line's length.
         const at = span ? span.start + ((span.end - span.start) * c.wordIndex) / Math.max(1, words.length) : null
+        const context = wordContext(data, { lineIndex: c.lineIndex, answer: c.answer })
         return {
             type: 'listen',
             lineIndex: c.lineIndex,
@@ -111,6 +208,9 @@ export function pickListenItems(data, { seed = 1, count = TOTAL - MEANING_COUNT,
             start: span?.start ?? null,
             end: span?.end ?? null,
             sungAt: at,
+            verse: context.verse,
+            translation: context.translation,
+            gloss: context.gloss,
         }
     })
 }

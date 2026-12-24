@@ -28,6 +28,7 @@ from app.models import (
 )
 from app import lyrics_resolver
 from app.services import cache_coordinator, links, lrclib, lyrics_store, redis_cache, youtube
+from app.services.challenge_words import attach_challenge_words
 from app.services.verify import heard_words, lyrics_match
 from app.services.gemini_service import (
     SUPPORTED_LANGUAGES,
@@ -191,14 +192,14 @@ async def analyze_endpoint(
     language = require_language(target_language)
     await enforce_gemini_rate_limit(request)
     if video_id is not None:
-        return await listen_to_video(video_id, language)
+        return attach_challenge_words(await listen_to_video(video_id, language))
     if file is None:
         raise HTTPException(status_code=422, detail="Send a music file or a YouTube video.")
     if upload_size(file) > MAX_FILE_SIZE:
         raise HTTPException(status_code=413, detail="File too large. Maximum size is 20MB.")
-    return await run_with_upload(
+    return attach_challenge_words(await run_with_upload(
         file, analyze_audio, language, failure_detail="Failed to analyze audio. Please try again."
-    )
+    ))
 
 
 @app.get("/api/search", response_model=CandidatesResponse)
@@ -518,7 +519,7 @@ async def meaning_endpoint(
     cached = await cache_coordinator.read_meaning(track_key, language)
     if cached:
         response.headers["Cache-Control"] = ANALYSIS_CACHE_HEADER
-        return cached
+        return attach_challenge_words(cached, lines, title, artist)
     meaning, expressions = await run_gemini(
         explain_meaning, lines, title, artist, language, failure_detail="Failed to analyze the lyrics. Please try again."
     )
@@ -529,7 +530,7 @@ async def meaning_endpoint(
         same_language=is_language(meaning.song_language, language),
     )
     await cache_coordinator.write_meaning(track_key, language, payload)
-    return payload
+    return attach_challenge_words(payload, lines, title, artist)
 
 
 @app.post("/api/lyrics/analyze", response_model=AnalysisResponse)
@@ -547,7 +548,7 @@ async def analyze_lyrics_endpoint(request: Request, body: LyricsAnalysisRequest)
     )
     cached = await cache_coordinator.read_full_analysis(track_key, language)
     if cached:
-        return cached.model_copy(
+        return attach_challenge_words(cached.model_copy(
             update={
                 "lyrics": lines,
                 "title": title,
@@ -555,7 +556,7 @@ async def analyze_lyrics_endpoint(request: Request, body: LyricsAnalysisRequest)
                 "synced": synced,
                 "source": resolved.source,
             }
-        )
+        ))
 
     deadline = time.monotonic() + get_analysis_budget_seconds()
     cached_translation = await cache_coordinator.read_translation(track_key, language)
@@ -623,7 +624,7 @@ async def analyze_lyrics_endpoint(request: Request, body: LyricsAnalysisRequest)
         same_language=tr_same or skip_translation,
     )
     await cache_coordinator.write_full_analysis(track_key, language, result)
-    return result.model_copy(update={"source": resolved.source})
+    return attach_challenge_words(result.model_copy(update={"source": resolved.source}))
 
 
 @app.get("/api/video", response_model=VideoResponse)

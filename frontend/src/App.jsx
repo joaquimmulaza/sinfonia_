@@ -272,7 +272,7 @@ function App() {
                 if (!prev) return prev
                 const next = part === 'translation'
                     ? { ...prev, translation: result.translation }
-                    : { ...prev, meaning: result.meaning, expressions: result.expressions || [] }
+                    : { ...prev, meaning: result.meaning, expressions: result.expressions || [], challenge_words: result.challenge_words || prev.challenge_words || [] }
                 // Either answer can say the song is already in the chosen language: then there is no translation.
                 if (result.same_language) {
                     next.same_language = true

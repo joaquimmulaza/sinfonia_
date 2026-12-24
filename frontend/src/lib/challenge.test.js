@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildChallenge, decodeChallenge, encodeChallenge, gridText, isRight, lineWords, normalize, pickListenItems, pickMeaningItems, resultFor, summarize } from './challenge'
+import { buildChallenge, decodeChallenge, encodeChallenge, gridText, isProperName, isRight, lineWords, normalize, pickListenItems, pickMeaningItems, resultFor, selectChallengeWords, summarize, wordContext } from './challenge'
 
 const LINES = [
     'Intro sounds here tonight', 'I want all of the beef, I am not vegan', 'Call me Baby Hov, I control the rock',
@@ -72,6 +72,31 @@ describe('challenge questions', () => {
         expect(meaning.find((q) => q.phrase === 'beef').answer).toBe('Conflito ou rivalidade.')
         expect(pickMeaningItems({ ...DATA, expressions: DATA.expressions.slice(0, 2) })).toEqual([])
         expect(buildChallenge({ ...DATA, expressions: [] }, { seed: 2 }).every((q) => q.type === 'listen')).toBe(true)
+    })
+
+    it('skips proper names and keeps useful words, with a fallback on short lyrics', () => {
+        const named = {
+            title: 'Night Drive', artist: 'Larry June',
+            lyrics: [
+                { time: '0:10', text: 'Call me Larry when the city sleeps' },
+                { time: '0:16', text: 'Started from the bottom with nothing' },
+                { time: '0:22', text: 'Never gonna give up on the promise' },
+                { time: '0:28', text: 'Diamonds dancing brightly on my wrist' },
+            ],
+        }
+        const picked = selectChallengeWords(named).map((c) => c.answer)
+        expect(picked.map((w) => w.toLowerCase())).not.toContain('larry')
+        expect(isProperName('Larry', 2, new Set())).toBe(true)
+        const items = pickListenItems(named, { seed: 2, count: 3, timed: false })
+        expect(items.every((q) => q.answer.toLowerCase() !== 'larry')).toBe(true)
+        const short = pickListenItems({ lyrics: [{ text: 'Stay gold now' }, { text: 'Hold fast' }] }, { seed: 1, count: 2, timed: false })
+        expect(short.length).toBeGreaterThan(0)
+    })
+
+    it('reads a short gloss or the verse translation already on the song', () => {
+        const item = { lineIndex: 1, answer: 'beef' }
+        expect(wordContext(DATA, item)).toMatchObject({ verse: LINES[1], translation: 'tradução 1', gloss: 'Conflito ou rivalidade.' })
+        expect(wordContext({ lyrics: DATA.lyrics, translation: [] }, item).gloss).toBe('')
     })
 
     it('marks "na hora" only for a first answer before the word is sung', () => {

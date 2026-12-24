@@ -46,6 +46,14 @@ class ExpressionNote(BaseModel):
     explanation: str
 
 
+class ChallengeWord(BaseModel):
+    """A lyric word worth asking in the language challenge."""
+    line_index: int
+    word_index: int
+    word: str
+    rank: int = 2
+
+
 # --- Schemas sent to Gemini as response_schema ---
 
 class TranscribedLine(BaseModel):
@@ -120,6 +128,7 @@ class AnalysisResponse(BaseModel):
     synced: bool = True
     # The song is already in the language the user asked for: no translation, slang explained instead.
     same_language: bool = False
+    challenge_words: List[ChallengeWord] = Field(default_factory=list)
 
 
 class LyricsResponse(BaseModel):
@@ -141,6 +150,7 @@ class MeaningResponse(BaseModel):
     meaning: Meaning
     expressions: List[ExpressionNote] = Field(default_factory=list)
     same_language: bool = False
+    challenge_words: List[ChallengeWord] = Field(default_factory=list)
 
 
 class TrackCandidate(BaseModel):

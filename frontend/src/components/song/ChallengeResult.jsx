@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
-import { CHALLENGE_PARAM, encodeChallenge, gridText, summarize } from '@/lib/challenge'
+import { CHALLENGE_PARAM, encodeChallenge, gridText, summarize, wordContext } from '@/lib/challenge'
+import { currentDailyStreak } from '@/lib/dailyStreak'
 import { BADGES, monthSummary, streakOf } from '@/lib/progress'
 import { monthCard, renderResultCard, resultCard } from '@/lib/challengeCard'
 import { cardFileName } from '@/lib/shareCard'
@@ -45,6 +46,7 @@ export default function ChallengeResult({ data, language, items, results, record
     const [monthFile, setMonthFile] = useState(null)
     const month = useMemo(() => monthSummary(progress), [progress])
     const streak = progress.streakOn !== false ? streakOf(progress.weeks) : null
+    const daily = currentDailyStreak()
     const { level } = record
     const levelShare = Math.min(1, Math.max(0.04, level.share))
 
@@ -145,6 +147,16 @@ export default function ChallengeResult({ data, language, items, results, record
                 <div className="mt-1 flex flex-wrap justify-center gap-1.5" role="img" aria-label={`Resultado por pergunta: ${summary.correct} certas de ${summary.total}`}>
                     {results.map((r, i) => <Shape key={i} result={r} i={i} reduce={reduce} />)}
                 </div>
+                <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
+                    Amarelo: certa à primeira. Azul: certa à segunda. Contorno: falhada.
+                    {' '}Na hora: certa à primeira, antes da palavra ser cantada.
+                </p>
+                {daily.alive && daily.streak > 0 && (
+                    <p className="text-sm text-under">
+                        {daily.streak} {daily.streak === 1 ? 'dia seguido' : 'dias seguidos'}
+                        <span className="text-muted-foreground"> · um desafio por dia chega</span>
+                    </p>
+                )}
             </section>
 
             <div className="flex flex-col gap-2">
@@ -157,6 +169,10 @@ export default function ChallengeResult({ data, language, items, results, record
                     <LinkIcon size={20} /> {copied === 'link' ? 'Link copiado!' : toBeat ? 'Responder com o teu resultado' : 'Desafiar um amigo'}
                 </button>
                 <p role="status" className="min-h-[1.25rem] text-center text-sm text-muted-foreground">{status}</p>
+                <button type="button" onClick={onAgain}
+                    className="flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-card font-semibold hover:bg-accent">
+                    <Restart size={18} /> Jogar de novo
+                </button>
             </div>
 
             {(record.earned.length > 0 || record.levelUp || record.newlyMastered.length > 0) && (
@@ -169,12 +185,20 @@ export default function ChallengeResult({ data, language, items, results, record
 
             <section aria-label="Palavras deste desafio" className="flex flex-col gap-1.5">
                 <h3 className="text-sm text-muted-foreground">Palavras deste desafio</h3>
-                {listenItems.map(({ it, r }) => (
-                    <div key={`${it.lineIndex}-${it.wordIndex}`} className="flex items-baseline justify-between gap-3 rounded-voice bg-card px-4 py-2.5">
-                        <span className="font-semibold" dir="auto">{it.answer}</span>
-                        <span className={`text-sm ${r === 'missed' ? 'text-muted-foreground' : 'text-under'}`}>{r === 'missed' ? 'volta no próximo' : r === 'now' ? 'na hora' : 'certa'}</span>
-                    </div>
-                ))}
+                {listenItems.map(({ it, r }) => {
+                    const context = wordContext(data, it)
+                    return (
+                        <div key={`${it.lineIndex}-${it.wordIndex}`} className="flex flex-col gap-0.5 rounded-voice bg-card px-4 py-2.5">
+                            <div className="flex items-baseline justify-between gap-3">
+                                <span className="font-semibold" dir="auto">{it.answer}</span>
+                                <span className={`shrink-0 text-sm ${r === 'missed' ? 'text-muted-foreground' : 'text-under'}`}>{r === 'missed' ? 'volta no próximo' : r === 'now' ? 'na hora' : 'certa'}</span>
+                            </div>
+                            {context.gloss && <span className="font-serif text-[15px] leading-snug text-tongue" dir="auto">{context.gloss}</span>}
+                            {!context.gloss && context.translation && <span className="font-serif text-[15px] italic leading-snug text-tongue" dir="auto">{context.translation}</span>}
+                            {context.verse && <span className="text-sm leading-snug text-muted-foreground" dir="auto">{context.verse}</span>}
+                        </div>
+                    )
+                })}
                 {meaningItems.map(({ it, r }) => (
                     <div key={it.phrase} className="flex flex-col gap-0.5 rounded-voice bg-card px-4 py-2.5">
                         <span className="font-semibold text-under" dir="auto">{it.phrase}</span>
