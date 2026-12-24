@@ -16,7 +16,7 @@ export default function SavedList({ items, onOpen, onRemove }) {
                 {items.map((item, i) => (
                     <li key={item.id} className="flex items-center gap-1">
                         <button type="button" onClick={() => onOpen(item.id)}
-                            className="flex min-h-[56px] min-w-0 flex-1 items-center gap-3 rounded-voice px-1 py-2 text-left transition-colors duration-150 hover:bg-card">
+                            className="flex min-h-[56px] min-w-0 flex-1 items-center gap-3 rounded-voice px-1 py-2 text-left pressable hover:bg-card">
                             <span aria-hidden="true" className={`h-10 w-10 shrink-0 rounded-voice ${SWATCHES[i % SWATCHES.length]}`} />
                             <span className="min-w-0">
                                 <span className="block truncate font-medium">{item.title}</span>
@@ -24,7 +24,7 @@ export default function SavedList({ items, onOpen, onRemove }) {
                             </span>
                         </button>
                         <button type="button" onClick={() => onRemove(item.id)} aria-label={`Apagar ${item.title}`}
-                            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-card hover:text-foreground">
+                            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted-foreground pressable hover:bg-card hover:text-foreground">
                             <Trash size={18} />
                         </button>
                     </li>
