@@ -130,8 +130,9 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
         const box = scroller.current
         const el = lineRefs.current[activeLineIndex]
         if (!box || !el || !box.scrollTo) return
-        box.scrollTo({ top: Math.max(0, topWithin(box, el) - box.clientHeight * 0.3), behavior: reduce ? 'auto' : 'smooth' })
-    }, [activeLineIndex, manual, tab, reduce])
+        // On a computer the wheel and the trackpad keep fighting a smooth follow, so the line jumps.
+        box.scrollTo({ top: Math.max(0, topWithin(box, el) - box.clientHeight * 0.3), behavior: reduce || desktop ? 'auto' : 'smooth' })
+    }, [activeLineIndex, manual, tab, reduce, desktop])
 
     // Letra and Lado a lado have different heights: keep the line at the top of the view where it was.
     useLayoutEffect(() => {

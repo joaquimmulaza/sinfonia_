@@ -63,11 +63,12 @@
   /* A sung word: the white word, and over it the same word in yellow inside a window. The window
      slides in from the side and the yellow word slides the other way by as much, so the letters stay
      still while the yellow crosses them. Only transforms change: the letters are painted once. */
-  .karaoke-word { position: relative; white-space: nowrap; }
+  .karaoke-word { position: relative; white-space: nowrap; contain: layout style; }
   .karaoke-sweep {
     /* A little larger than the word, so accents and slanted letters are not cut. */
     position: absolute; inset: -0.3em -0.08em;
     overflow: hidden; pointer-events: none; user-select: none;
+    contain: layout style;
   }
   .karaoke-lit { display: flex; align-items: center; height: 100%; padding: 0 0.08em; color: hsl(var(--under)); }
   .karaoke-lit::before { content: attr(data-text); white-space: pre; }

@@ -19,8 +19,9 @@ const SEEK_SETTLE_STOPPED_MS = 4000
 const SEEK_REACHED = 0.35
 
 // The song's position, kept outside React. Players report it a few times a second; between reports
-// it is worked out on every animation frame, so whoever subscribes moves at the screen's pace and
-// nothing else renders again.
+// subscribers are told about every 16 ms, so the line and the clock stay in step and nothing else
+// renders again. The tick is a timer, not requestAnimationFrame: in Chrome a frame callback makes
+// every running transform animation recalculate style, even when the yellow is already on the GPU.
 //   get()  the position right now, for actions
 //   peek() the position last told to subscribers, stable while React renders
 export function createPlaybackClock({ now = () => performance.now() } = {}) {
@@ -52,7 +53,8 @@ export function createPlaybackClock({ now = () => performance.now() } = {}) {
         emit()
         schedule()
     }
-    const schedule = () => { if (running && listeners.size && !frame) frame = requestAnimationFrame(loop) }
+    // 16 ms is one frame at 60 Hz. The sweep itself is a compositor animation and does not wait for this tick.
+    const schedule = () => { if (running && listeners.size && !frame) frame = setTimeout(loop, 16) }
     const emit = () => {
         const time = get()
         if (time === last) return
@@ -74,13 +76,15 @@ export function createPlaybackClock({ now = () => performance.now() } = {}) {
     return {
         get,
         peek: () => last,
+        isRunning: () => running,
+        getRate: () => rate,
         subscribe(listener) {
             listeners.add(listener)
             last = get()
             schedule()
             return () => {
                 listeners.delete(listener)
-                if (!listeners.size && frame) { cancelAnimationFrame(frame); frame = 0 }
+                if (!listeners.size && frame) { clearTimeout(frame); frame = 0 }
             }
         },
         // The position the player reports, and whether it is really moving.
@@ -152,6 +156,8 @@ export function shiftClock(clock, offset) {
         get: () => clock.get() - offset,
         peek: () => clock.peek() - offset,
         subscribe: clock.subscribe,
+        isRunning: () => clock.isRunning?.() ?? false,
+        getRate: () => clock.getRate?.() ?? 1,
     }
 }
 

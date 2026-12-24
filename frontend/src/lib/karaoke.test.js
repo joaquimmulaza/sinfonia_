@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { countdownAt, formatShift, karaokeParts, lineProgress, lineTiming, tokenFill } from './karaoke'
+import { countdownAt, formatShift, karaokeParts, lineProgress, lineTiming, timeAtProgress, tokenFill, tokenSpan } from './karaoke'
 
 const words = ({ parts }) => parts.flatMap((p) => p.tokens).filter((t) => !t.space)
 
@@ -54,6 +54,19 @@ describe('lineTiming and lineProgress', () => {
 
     it('goes back to the line times when a word has none', () => {
         expect(lineTiming({ text: 'ab', words: [{ word: 'ab', start_time: '' }] }, 0, 4).marks).toBeNull()
+    })
+
+    it('turns a sung share back into the song time, including a pause between words', () => {
+        const timing = lineTiming({ text: 'ab cd', words: [
+            { word: 'ab', start_time: '0:01.0', end_time: '0:01.5' },
+            { word: 'cd', start_time: '0:03.0', end_time: '0:04.0' },
+        ] }, 1, 10)
+        expect(timeAtProgress(0.25, timing)).toBeCloseTo(1.25)
+        expect(timeAtProgress(0.5, timing)).toBeCloseTo(1.5)
+        expect(timeAtProgress(0.75, timing)).toBeCloseTo(3.5)
+        const [ab] = karaokeParts('ab cd').parts.flatMap((p) => p.tokens).filter((t) => !t.space)
+        expect(tokenSpan(ab, 4, timing).start).toBeCloseTo(1)
+        expect(tokenSpan(ab, 4, timing).end).toBeCloseTo(1.5)
     })
 })
 

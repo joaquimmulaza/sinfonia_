@@ -75,6 +75,32 @@ export function lineProgress(time, { start, end, marks }) {
     return mark.from + (mark.to - mark.from) * share
 }
 
+// The song time at which `lineProgress` reaches `progress`. Used to give each word its own
+// compositor animation instead of writing a transform on every frame.
+export function timeAtProgress(progress, timing) {
+    const p = clamp01(progress)
+    const { start, end, marks } = timing
+    if (!marks) return end > start ? start + p * (end - start) : start
+    if (p <= 0) return marks[0].at
+    for (const m of marks) {
+        if (p <= m.to || m === marks[marks.length - 1]) {
+            const span = m.to - m.from
+            const share = span > 0 ? clamp01((p - m.from) / span) : 1
+            return m.at + share * Math.max(0, m.until - m.at)
+        }
+    }
+    return marks[marks.length - 1].until
+}
+
+// When a word starts and finishes being sung, in song seconds.
+export function tokenSpan(token, total, timing) {
+    if (!total) return { start: timing.start, end: timing.end }
+    return {
+        start: timeAtProgress(token.from / total, timing),
+        end: timeAtProgress(token.to / total, timing),
+    }
+}
+
 // The three dots before a line comes in: null when there is no pause, 0 while waiting,
 // then 1, 2 and 3 through the last three seconds. Leave `start` out for the intro.
 export function countdownAt(time, { start = -Infinity, sungAt = -Infinity, next }) {
