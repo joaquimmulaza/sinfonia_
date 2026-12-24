@@ -4,7 +4,7 @@ import { CaretLeft, Warning } from './icons'
 // When the app could not listen to the video: the same alert card as the home screen's errors,
 // then the two ways that can still work. A file the user has is heard directly; a name may find
 // the song under another title. When the failure may pass by itself (Gemini busy), trying again comes first.
-const PRIMARY = 'min-h-[52px] rounded-full bg-primary text-[17px] font-semibold text-primary-foreground transition-transform duration-150 ease-out active:scale-[0.97] motion-reduce:active:scale-100'
+const PRIMARY = 'min-h-[52px] rounded-full bg-primary text-[17px] font-semibold text-primary-foreground pressable'
 const GHOST = 'min-h-[48px] rounded-full px-5 font-medium shadow-[inset_0_0_0_1.5px_hsl(var(--border))] pressable hover:bg-card'
 
 export default function ListenFailed({ message, onRetry, onBack, onUpload, onSearchByName }) {

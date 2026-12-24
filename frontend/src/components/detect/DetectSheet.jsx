@@ -49,7 +49,7 @@ function ExtensionGuide() {
         <>
             <p>Deteta a música no YouTube, YouTube Music, Spotify grátis, Apple Music Web e SoundCloud, e avisa-te quando há letra e significado. Não precisa de Spotify Premium.</p>
             <a href={EXTENSION_ZIP} download
-                className="flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-primary font-semibold text-primary-foreground transition-transform duration-150 ease-out active:scale-[0.97]">
+                className="flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-primary font-semibold text-primary-foreground pressable">
                 <DownloadIcon size={20} /> Descarregar a extensão
             </a>
             <Steps>
