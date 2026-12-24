@@ -91,6 +91,8 @@ export default function SongScreen({ data, audioFile, language, onBack, initialT
         if (id !== tab && scroller.current) anchorLine.current = readingAnchor(scroller.current, lineRefs.current)
         setTabState(id)
         setOpenExpression(null)
+        // Leaving «Percebido» ends the challenge, so coming back shows the level and the button again.
+        if (id !== 'challenge') setChallengeOn(false)
         if (id === 'lyrics' || id === 'side') {
             try { localStorage.setItem(LAYOUT_KEY, id === 'side' ? 'side' : 'stacked') } catch { /* ignore */ }
         }
