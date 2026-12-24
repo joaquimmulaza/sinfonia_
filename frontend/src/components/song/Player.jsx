@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { loadYouTubeApi } from '@/lib/youtube'
-import { createPollReader, useClockValue } from '@/lib/playbackClock'
+import { createPollReader } from '@/lib/playbackClock'
 import { formatShift } from '@/lib/karaoke'
 import { PlayIcon, PauseIcon } from '../icons'
 
@@ -293,7 +293,7 @@ export function SeekBar({ clock, duration, onSeek, disabled, className = '' }) {
                     onChange={change} onPointerDown={hold} onKeyDown={arrows} disabled={off}
                     aria-label="Posição na música" className="seek-input peer" />
                 <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-1/2 -mt-0.5 h-1 overflow-hidden rounded-full bg-accent">
-                    <span ref={fill} data-testid="seek-fill" className="block h-full origin-left bg-primary will-change-transform" />
+                    <span ref={fill} data-testid="seek-fill" className="seek-fill block h-full origin-left bg-primary will-change-transform" />
                 </span>
                 {/* As wide as the way the thumb travels, so moving it by a percentage needs no measuring. */}
                 <span aria-hidden="true" ref={thumb} data-testid="seek-thumb" className="seek-thumb will-change-transform" />
@@ -304,7 +304,17 @@ export function SeekBar({ clock, duration, onSeek, disabled, className = '' }) {
 }
 
 export function ClockTime({ clock, className }) {
-    return <span className={className}>{formatClock(useClockValue(clock, Math.floor))}</span>
+    const ref = useRef(null)
+    useLayoutEffect(() => {
+        const paint = () => {
+            const text = formatClock(clock.peek())
+            if (ref.current && ref.current.textContent !== text) ref.current.textContent = text
+        }
+        const stop = clock.subscribe(paint)
+        paint()
+        return stop
+    }, [clock])
+    return <span ref={ref} className={className} />
 }
 
 export const NUDGE_STEP = 0.25

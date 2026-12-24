@@ -124,7 +124,7 @@ Abra o navegador no endereço exibido (geralmente `http://localhost:5173`) e apr
 | `GEMINI_TIMEOUT_SECONDS` | ambiente do backend | Tempo máximo de cada chamada ao Gemini | `120` |
 | `GEMINI_THINKING_LEVEL` | ambiente do backend | Quanto o Gemini pensa (`low`, `medium`, `high`) | `low` |
 | `YOUTUBE_API_KEY` | ambiente do backend | Chave da YouTube Data API v3, para tocar a música dentro da app (sem ela, só a letra) | — (opcional) |
-| `CORS_ORIGINS` | ambiente do backend | Origens autorizadas, separadas por vírgula (ex.: `https://sinfonia.vercel.app`) | `localhost`, `:3000`, `:5173`, `:5175` |
+| `CORS_ORIGINS` | ambiente do backend | Origens autorizadas, separadas por vírgula (ex.: `https://sinfonia.vercel.app`) | `localhost` e `127.0.0.1`, com as portas `:3000`, `:4173`, `:5173` e `:5175` |
 | `LRCLIB_BASE_URL` | ambiente do backend | Endereço do LRCLIB | `https://lrclib.net` |
 | `SUPABASE_URL` | ambiente do backend | Projeto Supabase para letras ouvidas e cache persistente (L2) | — (opcional) |
 | `SUPABASE_SERVICE_KEY` | ambiente do backend | Chave `service_role` do Supabase (só no servidor) | — (opcional) |

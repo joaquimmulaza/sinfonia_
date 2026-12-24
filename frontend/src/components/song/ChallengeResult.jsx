@@ -4,6 +4,7 @@ import { CHALLENGE_PARAM, encodeChallenge, gridText, summarize } from '@/lib/cha
 import { BADGES, monthSummary, streakOf } from '@/lib/progress'
 import { monthCard, renderResultCard, resultCard } from '@/lib/challengeCard'
 import { cardFileName } from '@/lib/shareCard'
+import { canOpenShareMenu, copyText } from '@/lib/shareText'
 import { ShareIcon, LinkIcon, Restart, DownloadIcon } from '../icons'
 
 const SHAPE = 'M110 360V210A100 100 0 0 1 210 110H226A100 100 0 0 1 326 210V260A100 100 0 0 1 226 360Z'
@@ -39,6 +40,7 @@ export default function ChallengeResult({ data, language, items, results, record
     const reduce = useReducedMotion()
     const summary = summarize(results)
     const [status, setStatus] = useState('')
+    const [copied, setCopied] = useState('')
     const [file, setFile] = useState(null)
     const [monthFile, setMonthFile] = useState(null)
     const month = useMemo(() => monthSummary(progress), [progress])
@@ -66,38 +68,56 @@ export default function ChallengeResult({ data, language, items, results, record
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
 
-    const share = async (raw, fallback) => {
-        setStatus('')
-        const payload = Object.fromEntries(Object.entries(raw).filter(([, v]) => v !== undefined && v !== null))
-        try {
-            if (navigator.share && (!payload.files || canShareFiles(payload.files[0]))) {
-                await navigator.share(payload)
-                return
-            }
-            await fallback()
-        } catch (e) {
-            if (e?.name !== 'AbortError') {
-                try { await fallback() } catch { setStatus('A partilha não abriu. Tenta outra vez.') }
-            }
-        }
+    const markCopied = (which, message) => {
+        setCopied(which)
+        setStatus(message)
     }
 
-    const copy = async (value, done) => {
-        await navigator.clipboard.writeText(value)
-        setStatus(done)
+    const share = async (raw, fallback) => {
+        setStatus('')
+        setCopied('')
+        const payload = Object.fromEntries(Object.entries(raw).filter(([, v]) => v !== undefined && v !== null))
+        // On a phone the system menu is the share. On a computer that menu often rejects at once
+        // with AbortError, and the old handler treated that as a cancel and showed nothing.
+        if (canOpenShareMenu() && (!payload.files || canShareFiles(payload.files[0]))) {
+            try {
+                await navigator.share(payload)
+                setStatus('Partilhado.')
+                return
+            } catch (error) {
+                if (error?.name !== 'AbortError') setStatus('A partilha não abriu. O resultado foi copiado.')
+            }
+        }
+        try {
+            await fallback()
+        } catch (error) {
+            setCopied('')
+            setStatus(error?.message || 'Não deu para copiar. Tenta outra vez.')
+        }
     }
 
     const shareResult = () => share(
         { files: file ? [file] : undefined, text: link ? `${text}\n${link}` : text },
-        async () => { if (file) download(file); await copy(link ? `${text}\n${link}` : text, file ? 'Imagem guardada e resultado copiado.' : 'Resultado copiado.') },
+        async () => {
+            if (file) download(file)
+            await copyText(link ? `${text}\n${link}` : text)
+            markCopied('result', 'Resultado copiado!')
+        },
     )
     const challengeFriend = () => share(
         { text: `Desafio-te: ${song}. Fiz ${summary.correct} de ${summary.total}. Consegues bater?`, url: link },
-        () => copy(link, 'Link copiado. Envia-o a quem quiseres desafiar.'),
+        async () => {
+            await copyText(link || text)
+            markCopied('link', 'Link copiado!')
+        },
     )
     const shareMonth = () => share(
         { files: monthFile ? [monthFile] : undefined, text: `O meu mês no Sinfonia: ${month.mastered} palavras dominadas em ${month.songs} músicas.` },
-        async () => { if (monthFile) { download(monthFile); setStatus('Imagem guardada.') } },
+        async () => {
+            if (!monthFile) throw new Error('A imagem do mês ainda não está pronta.')
+            download(monthFile)
+            setStatus('Imagem guardada.')
+        },
     )
 
     const listenItems = items.map((it, i) => ({ it, r: results[i] })).filter(({ it }) => it.type === 'listen')
@@ -130,14 +150,12 @@ export default function ChallengeResult({ data, language, items, results, record
             <div className="flex flex-col gap-2">
                 <button type="button" onClick={shareResult}
                     className="flex min-h-[52px] items-center justify-center gap-2 rounded-full bg-primary font-semibold text-primary-foreground pressable">
-                    <ShareIcon size={20} /> Partilhar resultado
+                    <ShareIcon size={20} /> {copied === 'result' ? 'Resultado copiado!' : 'Partilhar resultado'}
                 </button>
-                {link && (
-                    <button type="button" onClick={challengeFriend}
-                        className="flex min-h-[48px] items-center justify-center gap-2 rounded-full font-semibold shadow-[inset_0_0_0_1.5px_hsl(var(--border))] pressable">
-                        <LinkIcon size={20} /> {toBeat ? 'Responder com o teu resultado' : 'Desafiar um amigo'}
-                    </button>
-                )}
+                <button type="button" onClick={challengeFriend}
+                    className="flex min-h-[48px] items-center justify-center gap-2 rounded-full font-semibold shadow-[inset_0_0_0_1.5px_hsl(var(--border))] pressable">
+                    <LinkIcon size={20} /> {copied === 'link' ? 'Link copiado!' : toBeat ? 'Responder com o teu resultado' : 'Desafiar um amigo'}
+                </button>
                 <p role="status" className="min-h-[1.25rem] text-center text-sm text-muted-foreground">{status}</p>
             </div>
 

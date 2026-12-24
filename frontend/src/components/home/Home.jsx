@@ -21,7 +21,7 @@ export default function Home({ onAnalyze, onFileChosen, initialMode = 'search' }
     const fileInput = useRef(null)
     const langId = useId()
 
-    const pickFile = (candidate) => {
+    const pickFile = useCallback((candidate) => {
         if (isAudioFile(candidate)) {
             setFile(candidate)
             setFileError('')
@@ -30,13 +30,13 @@ export default function Home({ onAnalyze, onFileChosen, initialMode = 'search' }
             setFile(null)
             setFileError('Este ficheiro não é de áudio. Escolhe um MP3, WAV, M4A ou parecido.')
         }
-    }
+    }, [onFileChosen])
 
     const onDrop = useCallback((e) => {
         e.preventDefault()
         setDragging(false)
         if (e.dataTransfer.files.length > 0) pickFile(e.dataTransfer.files[0])
-    }, [])
+    }, [pickFile])
 
     const kind = linkKind(url)
     const canSubmit =

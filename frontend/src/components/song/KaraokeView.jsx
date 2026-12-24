@@ -1,5 +1,5 @@
 import React, { memo, useEffect, useMemo, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence } from 'framer-motion'
 import { useClockValue } from '@/lib/playbackClock'
 import { LINES_AHEAD, countdownAt, karaokeParts, lineTiming } from '@/lib/karaoke'
 import { ExpressionText, ExpressionNote } from './Expression'
@@ -27,7 +27,7 @@ function Countdown({ clock, span, on }) {
         <span aria-hidden="true" data-testid="countdown" data-lit={lit ?? 'off'}
             className={`flex h-6 items-center justify-center gap-2.5 transition-opacity duration-200 ${lit === null ? 'opacity-0' : 'opacity-100'}`}>
             {[1, 2, 3].map((n) => (
-                <span key={n} className={`h-2 w-2 rounded-full transition-[transform,background-color] duration-200 ease-out ${lit >= n ? 'scale-125 bg-under' : 'bg-muted-foreground/40'}`} />
+                <span key={n} className={`countdown-dot ${lit >= n ? 'is-lit' : ''}`} />
             ))}
         </span>
     )
@@ -133,14 +133,11 @@ function KaraokeView({ data, activeLineIndex, clock, lineTimings, expressionsByL
                         Toca aqui quando começar a cantar
                     </button>
                 )}
-                <AnimatePresence>
-                    {started && hint && (
-                        <motion.p key="hint" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}
-                            className="rounded-2xl bg-background px-3 py-1 text-sm shadow-[0_-8px_12px_4px_hsl(var(--background))] text-muted-foreground">
-                            Fora de tempo? Toca na próxima linha quando ela começar.
-                        </motion.p>
-                    )}
-                </AnimatePresence>
+                {started && hint && (
+                    <p className="karaoke-hint rounded-2xl bg-background px-3 py-1 text-sm shadow-[0_-8px_12px_4px_hsl(var(--background))] text-muted-foreground">
+                        Fora de tempo? Toca na próxima linha quando ela começar.
+                    </p>
+                )}
             </div>
         </section>
     )

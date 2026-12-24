@@ -1,10 +1,12 @@
 {
     "compilerOptions": {
         "baseUrl": ".",
+        "jsx": "react-jsx",
         "paths": {
             "@/*": [
                 "./src/*"
             ]
         }
-    }
+    },
+    "include": ["src", "vite.config.js", "eslint.config.js"]
 }

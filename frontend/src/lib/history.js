@@ -37,7 +37,7 @@ export function saveAnalysis({ title, artist, language, data }) {
 }
 
 export function listAnalyses() {
-    return read().map(({ data, ...meta }) => meta)
+    return read().map(({ data: _data, ...meta }) => meta)
 }
 
 export function getAnalysis(id) {

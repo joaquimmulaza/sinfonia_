@@ -86,6 +86,17 @@ def test_cors_allows_vite_alternate_port():
     assert response.headers.get("access-control-allow-origin") == "http://localhost:5175"
 
 
+def test_cors_allows_loopback_preview_origin():
+    response = client.options(
+        "/api/analyze",
+        headers={
+            "Origin": "http://127.0.0.1:4173",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert response.headers.get("access-control-allow-origin") == "http://127.0.0.1:4173"
+
+
 def test_cors_rejects_unknown_origin():
     response = client.options(
         "/api/analyze",

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, useIsPresent, useReducedMotion } from 'framer-motion'
 import { Close, DownloadIcon, ShareIcon } from '../icons'
 import { FORMATS, APP_URL, MAX_CARD_CHARS, cardFileName, cardFromSong, drawShareCard, loadCardFonts, renderShareCard } from '@/lib/shareCard'
@@ -58,7 +58,7 @@ export default function ShareSheet({ data, index, expressionsByLine, desktop, on
     const [format, setFormatState] = useState(readFormat)
     const [status, setStatus] = useState('')
     const [sel, setSel] = useState([index])
-    const expressionsOf = (ids) => ids.flatMap((i) => expressionsByLine?.get(i) || [])
+    const expressionsOf = useCallback((ids) => ids.flatMap((i) => expressionsByLine?.get(i) || []), [expressionsByLine])
     const [marks, setMarks] = useState(() => expressionsOf([index]).map((e) => e.phrase))
     const lines = data?.lyrics || []
     const chars = (ids) => ids.reduce((n, i) => n + (lines[i]?.text?.length || 0), 0)
@@ -68,7 +68,7 @@ export default function ShareSheet({ data, index, expressionsByLine, desktop, on
         const base = cardFromSong(data, sel, exprs)
         const explained = exprs.find((e) => marks.some((m) => m.toLowerCase() === e.phrase.toLowerCase()))
         return { ...base, marks, note: explained ? { phrase: explained.phrase, explanation: explained.explanation } : null }
-    }, [data, sel, marks, expressionsByLine])
+    }, [data, sel, marks, expressionsOf])
 
     const pickLine = (i) => {
         const next = nextSelection(sel, i)

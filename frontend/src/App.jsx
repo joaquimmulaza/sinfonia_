@@ -280,7 +280,7 @@ function App() {
                 }
                 next.pending = { ...prev.pending, [part]: false }
                 if (!next.pending.translation && !next.pending.meaning && !next.errors?.translation && !next.errors?.meaning) {
-                    const { pending, errors, retry, challenge, ...complete } = next
+                    const { pending: _pending, errors: _errors, retry: _retry, challenge: _challenge, ...complete } = next
                     saveAnalysis({ title: complete.title, artist: complete.artist, language: language.name || language, data: complete })
                     setRecent(listAnalyses())
                 }
