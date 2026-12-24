@@ -1,10 +1,22 @@
 import { useSyncExternalStore } from 'react'
 
 // Below this the player's own reading is just as likely to be the late one, so nothing is corrected.
-export const DRIFT_TOLERANCE = 0.08
-// Past this it is a jump (a seek, a stall), not drift.
-export const DRIFT_JUMP = 0.5
+export const DRIFT_TOLERANCE = 0.04
+// Past this it is a real jump (someone moved the video), not drift.
+export const DRIFT_JUMP = 1.5
+// How far the position may be from the player when it stops or starts and still stay where it is.
+export const DRIFT_HOLD = 0.5
+// The most the clock speeds up or slows down to meet the player: too little to see in the lyrics,
+// and never backwards, so words that are already lit don't go dark again.
+export const MAX_NUDGE = 0.35
+// Seconds for a small drift to be absorbed, more or less.
+const NUDGE_SECONDS = 1.25
+// A reading reaches us late, by a different amount each time, and never early. So the one that is
+// furthest ahead in this time is the one to believe; following each of them would make the words waver.
+const READINGS_MS = 1500
 const SEEK_SETTLE_MS = 1000
+const SEEK_SETTLE_STOPPED_MS = 4000
+const SEEK_REACHED = 0.35
 
 // The song's position, kept outside React. Players report it a few times a second; between reports
 // it is worked out on every animation frame, so whoever subscribes moves at the screen's pace and
@@ -16,24 +28,23 @@ export function createPlaybackClock({ now = () => performance.now() } = {}) {
     let stamp = now()
     let running = false
     let rate = 1
-    let correction = 0 // drift still to be absorbed, spread over `slew` seconds
-    let slew = 0
-    let settling = null // { target, until } after a seek the player has not reached yet
+    let drift = 0 // how far the player is ahead of us, absorbed by a small change of speed
+    let readings = [] // { at, lead } while running: how far ahead of a steady clock each one was
+    let settling = null // { target, at } after a seek the player has not reached yet
     let last = 0
     let frame = 0
     const listeners = new Set()
 
-    const get = () => {
-        if (!running) return base
-        const elapsed = Math.max(0, (now() - stamp) / 1000)
-        return base + elapsed * rate + (slew ? correction * Math.min(1, elapsed / slew) : 0)
+    const elapsed = () => Math.max(0, (now() - stamp) / 1000)
+    const absorbed = (seconds) => {
+        const speed = Math.min(Math.abs(drift) / NUDGE_SECONDS, MAX_NUDGE * rate)
+        return Math.sign(drift) * Math.min(Math.abs(drift), speed * seconds)
     }
-    const anchor = (time, drift = 0) => {
+    const get = () => (running ? base + elapsed() * rate + absorbed(elapsed()) : base)
+    const anchor = (time, left = 0) => {
         base = time
         stamp = now()
-        correction = drift
-        // Never slower than half speed: words that are already lit must not go dark again.
-        slew = drift ? Math.max(0.3, (Math.abs(drift) * 2) / rate) : 0
+        drift = Math.abs(left) > DRIFT_TOLERANCE ? left : 0
     }
     const loop = () => {
         frame = 0
@@ -47,6 +58,17 @@ export function createPlaybackClock({ now = () => performance.now() } = {}) {
         if (time === last) return
         last = time
         listeners.forEach((listener) => listener())
+    }
+    // Still on the way to where a seek asked for?
+    const seeking = (time, isRunning) => {
+        if (!settling) return false
+        const waited = now() - settling.at
+        const past = time - settling.target
+        const reached = past >= -SEEK_REACHED && past <= SEEK_REACHED + waited / 1000
+        if (!reached && waited < (isRunning ? SEEK_SETTLE_MS : SEEK_SETTLE_STOPPED_MS)) return true
+        settling = null
+        if (reached && past > 0) anchor(time)
+        return false
     }
 
     return {
@@ -63,46 +85,64 @@ export function createPlaybackClock({ now = () => performance.now() } = {}) {
         },
         // The position the player reports, and whether it is really moving.
         sample(time, isRunning) {
-            if (settling) {
-                if (now() < settling.until && Math.abs(time - settling.target) > 1) return
-                settling = null
-            }
-            if (!isRunning) {
-                running = false
-                anchor(time)
-            } else if (!running) {
-                running = true
+            if (seeking(time, isRunning)) return
+            const current = get()
+            const gap = time - current
+            const steady = (now() / 1000) * rate
+            if (!running || !isRunning || Math.abs(gap) > DRIFT_JUMP) readings = []
+            if (isRunning) readings = [...readings.filter((r) => now() - r.at < READINGS_MS), { at: now(), lead: time - steady }]
+            if (running && isRunning) {
+                if (Math.abs(gap) > DRIFT_JUMP) anchor(time)
+                else anchor(current, Math.max(...readings.map((r) => r.lead)) + steady - current)
+            } else if (Math.abs(gap) > DRIFT_HOLD) {
                 anchor(time)
             } else {
-                const current = get()
-                const drift = time - current
-                if (Math.abs(drift) > DRIFT_JUMP) anchor(time)
-                else anchor(current, Math.abs(drift) > DRIFT_TOLERANCE ? drift : 0)
+                // Stopping or starting: stay put, and meet the player once it moves.
+                anchor(current, gap)
             }
+            running = isRunning
             emit()
             schedule()
         },
         // Go to a position. `settle`: hold there until the player has caught up with the jump.
         set(time, { settle = false } = {}) {
-            if (settle) {
-                running = false
-                settling = { target: time, until: now() + SEEK_SETTLE_MS }
-            }
+            settling = settle ? { target: time, at: now() } : null
+            readings = []
+            if (settle) running = false
             anchor(time)
             emit()
         },
         run(isRunning) {
             const time = get()
             running = isRunning
+            readings = []
             anchor(time)
             emit()
             schedule()
         },
         setRate(next) {
+            const left = drift - (running ? absorbed(elapsed()) : 0)
             const time = get()
+            readings = []
             rate = next > 0 ? next : 1
-            anchor(time)
+            anchor(time, left)
         },
+    }
+}
+
+// YouTube updates its position in bursts, so a poll often reads the same number twice, and it says
+// "playing" for a moment before the sound really starts. Turns each poll into something the clock can
+// use: null for a repeated number, and not running once it has stood still for STALL_MS.
+export const STALL_MS = 600
+export function createPollReader({ now = () => performance.now() } = {}) {
+    let seen = null
+    let movedAt = -Infinity
+    return (time, playing) => {
+        const moved = time !== seen
+        if (moved) { movedAt = seen === null ? -Infinity : now(); seen = time }
+        if (!playing) { movedAt = -Infinity; return { time, running: false } }
+        if (moved && movedAt > -Infinity) return { time, running: true }
+        return now() - movedAt < STALL_MS ? null : { time, running: false }
     }
 }
 
@@ -120,6 +160,3 @@ export function useClockValue(clock, select) {
     const read = () => select(clock.peek())
     return useSyncExternalStore(clock.subscribe, read, read)
 }
-
-// Position in steps, for readings that don't need every frame.
-export const inSteps = (step) => (time) => Math.round(Math.floor(time / step + 1e-6) * step * 1000) / 1000

@@ -12,10 +12,24 @@ export const REPLAY_LEAD = 1 // seconds before the line, so the ear catches the 
 export const SLOW_RATE = 0.75
 const vibrate = (ms) => { try { navigator.vibrate?.(ms) } catch { /* not supported */ } }
 
+// Watches the song without rendering with it: calls `check` with the position until it says it is done.
+function whenClock(clock, check) {
+    let stop = null
+    let over = false
+    const look = () => {
+        if (over || !check(clock.peek())) return
+        over = true
+        stop?.()
+    }
+    stop = clock.subscribe(look)
+    look()
+    return () => { over = true; stop() }
+}
+
 // The tab "Desafio": eight questions about the song, then the result to share.
 // Listening questions follow the song: the line with a gap comes up as it is sung, and if the line
 // ends before an answer the song waits. Without sound or line times they are read instead.
-export default function ChallengeView({ data, language, timed, currentTime, playing, controls, challenge, onShowLyrics }) {
+export default function ChallengeView({ data, language, timed, clock, playing, controls, challenge, onShowLyrics }) {
     const reduce = useReducedMotion()
     const [mode, setModeState] = useState(readMode)
     const [stage, setStage] = useState('intro') // intro, play, result
@@ -33,8 +47,7 @@ export default function ChallengeView({ data, language, timed, currentTime, play
     const [record, setRecord] = useState(null)
     const [progress, setProgress] = useState(loadProgress)
     const nextTimer = useRef(0)
-    const timeRef = useRef(currentTime)
-    timeRef.current = currentTime
+    const landed = useRef(false) // whether the jump back of a replay has happened
 
     const setMode = (m) => { setModeState(m); try { localStorage.setItem(MODE_KEY, m) } catch { /* ignore */ } }
     const preview = useMemo(() => buildChallenge(data, { seed, missed: missedWords(progress), timed }), [data, seed, progress, timed])
@@ -72,7 +85,7 @@ export default function ChallengeView({ data, language, timed, currentTime, play
     // A listening question's moment: bring the song to it, and wait if the line ends unanswered.
     useEffect(() => {
         if (stage !== 'play' || !timed || item?.type !== 'listen' || item.start === null || done) return
-        const t = timeRef.current
+        const t = clock.get()
         if (t > item.end + 1 || t < item.start - 12) {
             controls.seekTo(Math.max(0, item.start - 3))
             controls.play()
@@ -81,12 +94,15 @@ export default function ChallengeView({ data, language, timed, currentTime, play
     }, [stage, index])
 
     useEffect(() => {
-        if (stage !== 'play' || !timed || item?.type !== 'listen' || done || waiting || replay) return
-        if (playing && currentTime >= item.end) {
+        if (stage !== 'play' || !timed || item?.type !== 'listen' || done || waiting || replay) return undefined
+        if (!playing) return undefined
+        return whenClock(clock, (time) => {
+            if (time < item.end) return false
             controls.pause()
             setWaiting(true)
-        }
-    }, [stage, timed, item, done, waiting, replay, playing, currentTime, controls])
+            return true
+        })
+    }, [stage, timed, item, done, waiting, replay, playing, clock, controls])
 
     // "Ouvir outra vez": back to just before the line, play it (slower if asked) and stop at its end.
     // The line was just heard, so it is loaded and the jump lands where it should.
@@ -97,19 +113,23 @@ export default function ChallengeView({ data, language, timed, currentTime, play
         controls.play()
         setWaiting(false)
         setHeardAgain(true)
+        landed.current = false
         setReplay({ until: item.end, slow })
     }
 
     useEffect(() => {
-        if (!replay) return
+        if (!replay) return undefined
         // Only stop once the jump back has landed: the player's clock can lag a moment behind the seek.
-        if (!replay.landed) { if (currentTime < replay.until) setReplay({ ...replay, landed: true }); return }
-        if (currentTime < replay.until) return
-        controls.pause()
-        controls.setRate?.(1)
-        setReplay(null)
-        setWaiting(true)
-    }, [replay, currentTime, controls])
+        return whenClock(clock, (time) => {
+            if (time < replay.until) { landed.current = true; return false }
+            if (!landed.current) return false
+            controls.pause()
+            controls.setRate?.(1)
+            setReplay(null)
+            setWaiting(true)
+            return true
+        })
+    }, [replay, clock, controls])
 
     const finish = (allResults) => {
         const out = recordPlay(progress, { data, items, results: allResults, language, source: challenge?.source || null })
@@ -139,7 +159,7 @@ export default function ChallengeView({ data, language, timed, currentTime, play
         setTries(attempt)
         if (isRight(item, value)) {
             vibrate(10)
-            const r = resultFor({ right: true, tries: attempt, answeredAt: timed && !heardAgain ? timeRef.current : null, item })
+            const r = resultFor({ right: true, tries: attempt, answeredAt: timed && !heardAgain ? clock.get() : null, item })
             const all = [...results, r]
             setResults(all)
             setFeedback({ kind: 'right', result: r })
@@ -233,7 +253,7 @@ export default function ChallengeView({ data, language, timed, currentTime, play
                     ))}
                 </div>
                 <button type="button" disabled={!preview.length} onClick={() => start()}
-                    className="min-h-[52px] rounded-full bg-primary text-lg font-semibold text-primary-foreground transition-transform duration-150 ease-out active:scale-[0.97] disabled:opacity-50">
+                    className="min-h-[52px] rounded-full bg-primary text-lg font-semibold text-primary-foreground pressable disabled:opacity-50">
                     Começar o desafio
                 </button>
             </div>
@@ -274,7 +294,7 @@ export default function ChallengeView({ data, language, timed, currentTime, play
                                         {i === item.wordIndex ? (
                                             <span>{w.before}{canReplay ? (
                                                 <button type="button" onClick={() => replayLine(false)} aria-label="Palavra em falta: ouvir o verso outra vez"
-                                                    className="inline-flex min-h-[44px] min-w-[3.5em] items-center justify-center gap-1 border-b-[3px] border-under px-1 align-baseline text-under transition-transform duration-150 ease-out active:scale-[0.97]">
+                                                    className="inline-flex min-h-[44px] min-w-[3.5em] items-center justify-center gap-1 border-b-[3px] border-under px-1 align-baseline text-under pressable">
                                                     <span aria-hidden="true" className="text-sm">▶</span><span aria-hidden="true" className="text-transparent">____</span>
                                                 </button>
                                             ) : (
@@ -289,11 +309,11 @@ export default function ChallengeView({ data, language, timed, currentTime, play
                             {canReplay && (
                                 <div className="grid grid-cols-2 gap-2">
                                     <button type="button" onClick={() => replayLine(false)} aria-keyshortcuts="R"
-                                        className="flex min-h-[44px] items-center justify-center gap-2 rounded-full text-sm font-medium shadow-[inset_0_0_0_1.5px_hsl(var(--border))] transition-transform duration-150 ease-out hover:bg-card active:scale-[0.97]">
+                                        className="flex min-h-[44px] items-center justify-center gap-2 rounded-full text-sm font-medium shadow-[inset_0_0_0_1.5px_hsl(var(--border))] pressable hover:bg-card">
                                         <Restart size={16} /> Ouvir outra vez
                                     </button>
                                     <button type="button" onClick={() => replayLine(true)} aria-keyshortcuts="L"
-                                        className="flex min-h-[44px] items-center justify-center gap-2 rounded-full text-sm font-medium shadow-[inset_0_0_0_1.5px_hsl(var(--border))] transition-transform duration-150 ease-out hover:bg-card active:scale-[0.97]">
+                                        className="flex min-h-[44px] items-center justify-center gap-2 rounded-full text-sm font-medium shadow-[inset_0_0_0_1.5px_hsl(var(--border))] pressable hover:bg-card">
                                         Mais devagar
                                     </button>
                                 </div>
@@ -340,7 +360,7 @@ export default function ChallengeView({ data, language, timed, currentTime, play
                         return (
                             <button key={opt} type="button" disabled={done || picked} onClick={() => answer(opt)}
                                 aria-keyshortcuts={String(i + 1)}
-                                className={`flex min-h-[52px] items-center gap-2 rounded-voice px-4 py-3 text-left transition-[transform,background-color,opacity] duration-200 ease-out active:scale-[0.97] ${
+                                className={`flex min-h-[52px] items-center gap-2 rounded-voice px-4 py-3 text-left pressable ${
                                     item.type === 'listen' ? 'justify-center text-center text-lg font-semibold' : 'text-[15px] leading-snug'} ${
                                     state === 'right' ? (feedback.result === 'second' ? 'bg-tongue text-background' : 'bg-under text-background')
                                         : state === 'shown' ? 'bg-card shadow-[inset_0_0_0_2px_hsl(var(--under))]'
