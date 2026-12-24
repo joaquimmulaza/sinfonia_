@@ -114,7 +114,7 @@ describe('challenge links', () => {
     it('round-trips the song, seed and score to beat', () => {
         const code = encodeChallenge({ trackId: 42, language: 'Portuguese', seed: 99, correct: 7, total: 8, onTime: 3, title: 'Canção ção', artist: 'Lil Baby' })
         expect(code).not.toMatch(/[+/=]/)
-        expect(decodeChallenge(code)).toEqual({ trackId: '42', language: 'Portuguese', seed: 99, correct: 7, total: 8, onTime: 3, title: 'Canção ção', artist: 'Lil Baby', results: null })
+        expect(decodeChallenge(code)).toEqual({ trackId: '42', language: 'Portuguese', seed: 99, correct: 7, total: 8, onTime: 3, title: 'Canção ção', artist: 'Lil Baby', results: null, replyTo: null })
     })
 
     it('refuses broken or odd links', () => {
@@ -130,6 +130,10 @@ describe('encontro', () => {
         const results = ['now', 'first', 'missed', 'second', 'first', 'missed', 'first', 'now']
         const code = encodeChallenge({ trackId: 7, language: 'English', seed: 3, correct: 6, total: 8, onTime: 2, title: 'T', artist: 'A', results })
         expect(decodeChallenge(code).results).toEqual(results)
+    })
+    it('says which song a challenge answers', () => {
+        const code = encodeChallenge({ trackId: 7, language: 'English', seed: 3, correct: 6, total: 8, onTime: 0, title: 'T', artist: 'A', replyTo: { title: 'Canção da Ana' } })
+        expect(decodeChallenge(code).replyTo).toEqual({ title: 'Canção da Ana' })
     })
     it('ignores a broken grid', () => {
         expect(gridFromCode('nfx')).toBeNull()

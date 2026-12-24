@@ -7,6 +7,7 @@ import DetectSheet from './components/detect/DetectSheet'
 import SavedList from './components/home/SavedList'
 import Notebook from './components/home/Notebook'
 import { loadProgress, songKey, songLevelOf } from './lib/progress'
+import { GO_HOME_EVENT, clearReply, pendingReply } from './lib/encontroReply'
 import Waiting from './components/Waiting'
 import Candidates from './components/Candidates'
 import ListenFailed from './components/ListenFailed'
@@ -105,6 +106,7 @@ function App() {
     const [data, setData] = useState(null)
     const [error, setError] = useState(null)
     const [recent, setRecent] = useState(() => listAnalyses())
+    const [answerTick, setAnswerTick] = useState(0)
     const [spotifyStatus, setSpotifyStatus] = useState(null)
     const [spotifyKey, setSpotifyKey] = useState(0)
     const [spotifyConnected, setSpotifyConnected] = useState(() => Boolean(readSpotifyConnectionId()))
@@ -359,7 +361,7 @@ function App() {
         setCandidates(null)
         handlePick({ id: c.trackId, title: c.title, artist: c.artist }, {
             language: c.language,
-            challenge: { seed: c.seed, source, toBeat: source === 'friend' ? { correct: c.correct, total: c.total, onTime: c.onTime, results: c.results || null } : null },
+            challenge: { seed: c.seed, source, replyTo: c.replyTo || null, toBeat: source === 'friend' ? { correct: c.correct, total: c.total, onTime: c.onTime, results: c.results || null } : null },
         })
     }
 
@@ -463,6 +465,7 @@ function App() {
     const weekly = weeklyChallenge()
     // The challenge progress, read when the start screen shows: levels on the saved songs and the Caderno.
     const homeProgress = view === 'input' ? loadProgress() : null
+    const answering = view === 'input' && answerTick >= 0 ? pendingReply() : null
     const savedLevels = homeProgress ? Object.fromEntries(recent.map((r) => [r.id, songLevelOf(homeProgress.plays, songKey(r))])) : {}
 
     const handleOpenRecent = (id) => {
@@ -509,6 +512,15 @@ function App() {
         setError(null)
     }
 
+    // «Responder com uma música na tua língua» from a friend's challenge: back to the start screen to pick it.
+    const resetRef = useRef(handleReset)
+    resetRef.current = handleReset
+    useEffect(() => {
+        const goHome = () => resetRef.current()
+        window.addEventListener(GO_HOME_EVENT, goHome)
+        return () => window.removeEventListener(GO_HOME_EVENT, goHome)
+    }, [])
+
     useLayoutEffect(() => { if (window.scrollY) window.scrollTo(0, 0) }, [view])
 
     // Screens cross over: the new one is there at once while the old one, taken out of the layout,
@@ -548,6 +560,13 @@ function App() {
                                         <p className="font-semibold">Não conseguimos analisar a música</p>
                                         <p className="text-sm leading-relaxed text-muted-foreground">{error}</p>
                                     </div>
+                                </div>
+                            )}
+                            {answering && (
+                                <div className="mx-auto mt-3 flex w-full max-w-md items-center gap-3 rounded-voice bg-card px-4 py-3">
+                                    <p className="flex-1 text-sm">Escolhe uma música na tua língua para responder a «{answering.title}». Depois do desafio, envia-a ao teu amigo.</p>
+                                    <button type="button" onClick={() => { clearReply(); setAnswerTick((n) => n + 1) }}
+                                        className="min-h-[44px] shrink-0 rounded-full px-3 text-sm text-muted-foreground shadow-[inset_0_0_0_1.5px_hsl(var(--border))]">Agora não</button>
                                 </div>
                             )}
                             {weekly && (

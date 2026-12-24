@@ -214,6 +214,11 @@ export default function ChallengeView({ data, language, timed, clock, playing, c
         const toBeat = challenge?.toBeat
         return (
             <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 pt-1">
+                {challenge?.replyTo?.title && (
+                    <p className="rounded-voice bg-card px-4 py-3 font-semibold">
+                        O teu amigo respondeu ao teu desafio de «{challenge.replyTo.title}» com esta música, na língua dele.
+                    </p>
+                )}
                 {challenge?.source === 'friend' && toBeat?.correct != null && (
                     <p className="rounded-voice bg-under px-4 py-3 font-semibold text-background">
                         Um amigo desafiou-te: fez {toBeat.correct} de {toBeat.total}{toBeat.onTime ? `, ${toBeat.onTime} na hora` : ''}. Vamos ver o que percebem os dois.

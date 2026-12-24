@@ -3,6 +3,7 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { CHALLENGE_PARAM, encodeChallenge, gridText, summarize, together, wordContext } from '@/lib/challenge'
 import { BADGES, SONG_LEVELS, monthSummary, notebookOf, streakOf } from '@/lib/progress'
 import LevelMark from './LevelMark'
+import { GO_HOME_EVENT, clearReply, pendingReply, startReply } from '@/lib/encontroReply'
 import { encontroCard, monthCard, renderResultCard, resultCard } from '@/lib/challengeCard'
 import { cardFileName } from '@/lib/shareCard'
 import { canOpenShareMenu, copyText } from '@/lib/shareText'
@@ -51,8 +52,11 @@ export default function ChallengeResult({ data, language, items, results, record
     const songRose = Boolean(songLevel && record.song?.before !== songLevel && songLevel !== 'ouvi')
     const notebookCount = useMemo(() => notebookOf(progress).length, [progress])
 
+    // Answering a friend's song with one of mine: the link says which song it answers.
+    const reply = pendingReply()
+    const replyingTo = challenge?.source !== 'friend' && reply && reply.title !== data?.title ? reply : null
     const link = data?.trackId
-        ? `${window.location.origin}/?${CHALLENGE_PARAM}=${encodeChallenge({ trackId: data.trackId, language, seed, correct: summary.correct, total: summary.total, onTime: summary.onTime, title: data.title, artist: data.artist, results })}`
+        ? `${window.location.origin}/?${CHALLENGE_PARAM}=${encodeChallenge({ trackId: data.trackId, language, seed, correct: summary.correct, total: summary.total, onTime: summary.onTime, title: data.title, artist: data.artist, results, replyTo: replyingTo })}`
         : null
     const song = [data?.title, data?.artist].filter(Boolean).join(' · ')
     const text = `${song} no Sinfonia: ${summary.correct}/${summary.total}${summary.onTime ? `, ${summary.onTime} na hora` : ''}\n${gridText(results)}${link ? '\nE tu, percebes esta?' : ''}`
@@ -109,12 +113,16 @@ export default function ChallengeResult({ data, language, items, results, record
         },
     )
     const challengeFriend = () => share(
-        { text: `Desafio-te: ${song}. Percebi ${summary.correct} de ${summary.total}. E tu?`, url: link },
+        { text: replyingTo ? `Respondo ao teu desafio de «${replyingTo.title}» com uma música na minha língua: ${song}. Percebi ${summary.correct} de ${summary.total}. E tu?` : `Desafio-te: ${song}. Percebi ${summary.correct} de ${summary.total}. E tu?`, url: link },
         async () => {
             await copyText(link || text)
             markCopied('link', 'Link copiado!')
         },
-    )
+    ).then(() => { if (replyingTo) clearReply() })
+    const answerWithMySong = () => {
+        startReply({ title: data?.title, artist: data?.artist })
+        window.dispatchEvent(new Event(GO_HOME_EVENT))
+    }
     const shareMonth = () => share(
         { files: monthFile ? [monthFile] : undefined, text: `O meu mês no Sinfonia: ${month.mastered} palavras dominadas em ${month.songs} músicas.` },
         async () => {
@@ -170,6 +178,12 @@ export default function ChallengeResult({ data, language, items, results, record
                     className="flex min-h-[48px] items-center justify-center gap-2 rounded-full font-semibold shadow-[inset_0_0_0_1.5px_hsl(var(--border))] pressable">
                     <LinkIcon size={20} /> {copied === 'link' ? 'Link copiado!' : toBeat ? 'Responder com o teu resultado' : 'Desafiar um amigo'}
                 </button>
+                {toBeat && (
+                    <button type="button" onClick={answerWithMySong}
+                        className="flex min-h-[48px] items-center justify-center gap-2 rounded-full font-semibold text-tongue shadow-[inset_0_0_0_1.5px_hsl(var(--border))] pressable">
+                        Responder com uma música na tua língua
+                    </button>
+                )}
                 <p role="status" className="min-h-[1.25rem] text-center text-sm text-muted-foreground">{status}</p>
                 <button type="button" onClick={onAgain}
                     className="flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-card font-semibold hover:bg-accent">

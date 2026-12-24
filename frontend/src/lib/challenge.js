@@ -286,9 +286,10 @@ export function together(mine = [], theirs = []) {
 
 // A link that opens the same challenge for a friend: song, language, seed, the result and its grid.
 // The app's own address, no server: everything sits in the link.
-export function encodeChallenge({ trackId, language, seed, correct, total, onTime, title, artist, results }) {
+export function encodeChallenge({ trackId, language, seed, correct, total, onTime, title, artist, results, replyTo }) {
     const payload = { t: String(trackId), l: language, s: seed, c: correct, n: total, h: onTime, ti: title, a: artist }
     if (results?.length) payload.g = gridCode(results)
+    if (replyTo?.title) payload.rt = String(replyTo.title).slice(0, 120)
     const json = JSON.stringify(payload)
     const b64 = typeof btoa === 'function'
         ? btoa(unescape(encodeURIComponent(json)))
@@ -316,6 +317,7 @@ export function decodeChallenge(code) {
             title: typeof p.ti === 'string' ? p.ti.slice(0, 120) : '',
             artist: typeof p.a === 'string' ? p.a.slice(0, 120) : '',
             results: gridFromCode(p.g),
+            replyTo: typeof p.rt === 'string' && p.rt ? { title: p.rt.slice(0, 120) } : null,
         }
     } catch {
         return null

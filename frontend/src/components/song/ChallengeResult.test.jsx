@@ -119,4 +119,20 @@ describe('ChallengeResult Encontro', () => {
         expect(screen.getByText(`Perceberam juntos ${both} de ${items.length}.`)).toBeInTheDocument()
         expect(screen.queryByText(/Bateste|Revanche|dias seguidos/)).toBeNull()
     })
+
+    it('offers to answer with a song in your own language, and goes back to the start screen', async () => {
+        const user = userEvent.setup()
+        const items = buildChallenge(data, { seed: 1, missed: [], timed: false })
+        const home = vi.fn()
+        window.addEventListener('sinfonia:go-home', home)
+        render(<ChallengeResult data={data} language="Portuguese" items={items} results={items.map(() => 'first')} seed={1}
+            challenge={{ source: 'friend', toBeat: { correct: 4, total: items.length, onTime: 0, results: null } }}
+            record={{ level: { level: 1, share: 0.5, mastered: 1, onTheWay: 1, toGo: 2 }, isBest: true, earned: [], newlyMastered: [] }}
+            progress={{ plays: [], words: {}, weeks: [] }} onStreakToggle={() => {}} onAgain={() => {}} onShowLyrics={() => {}} />)
+        await user.click(screen.getByRole('button', { name: 'Responder com uma música na tua língua' }))
+        expect(home).toHaveBeenCalled()
+        expect(JSON.parse(sessionStorage.getItem('sinfonia:encontro:resposta'))).toEqual({ title: 'S', artist: 'A' })
+        window.removeEventListener('sinfonia:go-home', home)
+        sessionStorage.clear()
+    })
 })
