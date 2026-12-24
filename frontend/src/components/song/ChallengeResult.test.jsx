@@ -43,6 +43,24 @@ afterEach(() => {
     vi.restoreAllMocks()
 })
 
+describe('ChallengeResult words, legend and replay', () => {
+    it('shows the verse translation, the na hora legend, and Jogar de novo', async () => {
+        const user = userEvent.setup()
+        const again = vi.fn()
+        const items = buildChallenge(data, { seed: 1, missed: [], timed: false })
+        render(<ChallengeResult data={data} language="Portuguese" items={items} results={items.map((it, i) => (i === 0 ? 'now' : 'second'))} seed={1}
+            record={{ level: { level: 1, share: 0.5, mastered: 1, onTheWay: 1, toGo: 2 }, isBest: true, earned: [], newlyMastered: [] }}
+            progress={{ plays: [], words: {}, weeks: [] }} onStreakToggle={() => {}} onAgain={again} onShowLyrics={() => {}} />)
+        expect(screen.getByText(/Azul: certa à segunda/)).toBeInTheDocument()
+        expect(screen.getByText(/Na hora: certa à primeira, antes da palavra ser cantada/)).toBeInTheDocument()
+        expect(screen.getByRole('region', { name: 'Palavras deste desafio' }).textContent).toMatch(/x /)
+        await user.click(screen.getByRole('button', { name: 'Jogar de novo' }))
+        expect(again).toHaveBeenCalled()
+        expect(screen.getByRole('button', { name: /partilhar resultado/i })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: /desafiar um amigo/i })).toBeInTheDocument()
+    })
+})
+
 describe('ChallengeResult sharing', () => {
     it('copies the result on a computer even when the share menu aborts', async () => {
         const user = userEvent.setup()

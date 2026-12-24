@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { MAX_TRIES, buildChallenge, isRight, lineWords, newSeed, resultFor } from '@/lib/challenge'
+import { recordDailyStreak } from '@/lib/dailyStreak'
 import { loadProgress, saveProgress, missedWords, recordPlay, songKey, streakOf, levelOf } from '@/lib/progress'
 import ChallengeResult from './ChallengeResult'
 import { Restart } from '../icons'
@@ -134,6 +135,7 @@ export default function ChallengeView({ data, language, timed, clock, playing, c
     const finish = (allResults) => {
         const out = recordPlay(progress, { data, items, results: allResults, language, source: challenge?.source || null })
         saveProgress(out.progress)
+        recordDailyStreak()
         setProgress(out.progress)
         setRecord(out)
         setStage('result')
