@@ -172,7 +172,7 @@ export default function ShareSheet({ data, index, expressionsByLine, desktop, on
             <div role="group" aria-label="Formato" className="mt-2 grid grid-cols-2 rounded-full bg-background/60 p-1">
                 {Object.entries(FORMATS).map(([id, f]) => (
                     <button key={id} type="button" aria-pressed={format === id} onClick={() => setFormat(id)}
-                        className={`min-h-[40px] rounded-full text-sm font-medium transition-colors duration-200 ${format === id ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground'}`}>
+                        className={`min-h-[44px] rounded-full text-sm font-medium transition-colors duration-200 ${format === id ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground'}`}>
                         {f.label}
                     </button>
                 ))}
@@ -203,7 +203,7 @@ export default function ShareSheet({ data, index, expressionsByLine, desktop, on
                                 const on = marks.includes(w)
                                 return (
                                     <button key={w} type="button" aria-pressed={on} onClick={() => toggleMark(w)}
-                                        className={`min-h-[40px] shrink-0 rounded-full px-3.5 text-sm transition-colors duration-150 ${on ? 'bg-under font-semibold text-background' : 'bg-background/60 hover:bg-background/80'}`}>
+                                        className={`min-h-[44px] shrink-0 rounded-full px-3.5 text-sm transition-colors duration-150 ${on ? 'bg-under font-semibold text-background' : 'bg-background/60 hover:bg-background/80'}`}>
                                         <span dir="auto">{w}</span>
                                     </button>
                                 )
