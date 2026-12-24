@@ -22,7 +22,7 @@ import { setReloadGuard } from './lib/registerServiceWorker'
 import { useOnlineStatus } from './lib/useOnlineStatus'
 import { CaretRight, WifiSlash } from './components/icons'
 import { Wordmark } from './components/brand/Encontro'
-import { CHALLENGE_PARAM, decodeChallenge } from './lib/challenge'
+import { challengeCodeFromLocation, decodeChallenge } from './lib/challenge'
 import { weeklyChallenge } from './lib/weekly'
 import { isDatabaseLyricsSource, songDataFromLyricsResponse } from './lib/lyricsMeta'
 import { languages, linkKind } from './lib/songInput'
@@ -442,9 +442,10 @@ function App() {
             return true
         }
 
-        const code = params.get(CHALLENGE_PARAM)
+        const code = challengeCodeFromLocation(window.location)
         if (code) {
-            cleanUrl()
+            // Old shares used ?desafio=; new ones stay on /d/{code} so the short link keeps working.
+            if (!String(window.location.pathname || '').startsWith('/d/')) cleanUrl()
             const c = decodeChallenge(code)
             if (c) openChallenge(c, 'friend')
             else setError('Este link de desafio não está completo. Pede ao teu amigo para o enviar outra vez.')

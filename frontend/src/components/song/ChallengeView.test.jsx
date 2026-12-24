@@ -32,7 +32,7 @@ describe('Replaying the verse of a question', () => {
     it('goes back to just before the line, plays it and stops at its end, as often as needed', async () => {
         const user = userEvent.setup()
         const { controls, at } = setup()
-        await user.click(screen.getByRole('button', { name: /começar o desafio/i }))
+        await screen.findByRole('button', { name: /ouvir outra vez/i })
         controls.seekTo.mockClear()
 
         // The first question's line: find its start from the seek the challenge made to reach it.
@@ -49,7 +49,6 @@ describe('Replaying the verse of a question', () => {
         expect(controls.pause).toHaveBeenCalled()
         expect(screen.getByText('À tua espera')).toBeInTheDocument()
 
-        // Slower, from the blank itself or with the keyboard.
         await user.click(screen.getByRole('button', { name: /mais devagar/i }))
         expect(controls.setRate).toHaveBeenLastCalledWith(SLOW_RATE)
         expect(screen.getByText('A repetir devagar')).toBeInTheDocument()
@@ -59,9 +58,10 @@ describe('Replaying the verse of a question', () => {
         expect(controls.setRate).toHaveBeenLastCalledWith(1)
 
         controls.seekTo.mockClear()
-        await user.click(screen.getByRole('button', { name: /palavra em falta: ouvir o verso outra vez/i }))
+        await user.click(screen.getByRole('button', { name: /ouvir outra vez/i }))
         expect(controls.seekTo).toHaveBeenCalledWith(to)
         controls.seekTo.mockClear()
+        screen.getByRole('button', { name: /ouvir outra vez/i }).focus()
         await act(async () => { await user.keyboard('r') })
         expect(controls.seekTo).toHaveBeenCalledWith(to)
     })
@@ -69,7 +69,7 @@ describe('Replaying the verse of a question', () => {
     it('gives no "na hora" after hearing the line again', async () => {
         const user = userEvent.setup()
         const { controls, at } = setup()
-        await user.click(screen.getByRole('button', { name: /começar o desafio/i }))
+        await screen.findByRole('button', { name: /ouvir outra vez/i })
         await user.click(screen.getByRole('button', { name: /ouvir outra vez/i }))
         const [[to]] = controls.seekTo.mock.calls.slice(-1)
         at(to + 0.2)

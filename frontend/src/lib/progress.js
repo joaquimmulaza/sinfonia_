@@ -81,17 +81,43 @@ export const missedWords = (progress, limit = 20) => Object.values(progress.word
     .map((e) => e.word)
 
 // The level of one song, from its plays: Ouvi (played), Percebi (6 of 8 or more), Domino
-// (all right again, on a later day than an earlier Percebi). Mastery of a song, not points.
+// (all right again, at least 24 real hours after an earlier Percebi). Mastery of a song, not points.
 export const SONG_LEVELS = { ouvi: 'Ouvi', percebi: 'Percebi', domino: 'Domino' }
+export const DOMINO_WAIT_MS = 24 * 60 * 60 * 1000
+export const DOMINO_HINT = 'Volta depois de 24 horas e acerta em todas para confirmar que ficou na memória.'
 const goodEnough = (x) => x.total > 0 && x.correct / x.total >= 0.75
+const perfectScore = (x) => x.total > 0 && x.correct === x.total
+const dayOnly = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '')
+const instantOf = (play) => {
+    if (!play?.playedAt) return null
+    const t = Date.parse(play.playedAt)
+    return Number.isFinite(t) ? t : null
+}
+// New plays carry playedAt (ISO UTC). Older plays only have `at` as YYYY-MM-DD: compare calendar days
+// so legacy progress is never broken or downgraded.
+const confirmsMemory = (later, earlier) => {
+    const a = instantOf(later)
+    const b = instantOf(earlier)
+    if (a != null && b != null) return a - b >= DOMINO_WAIT_MS
+    const laterDay = dayOnly(later.at) || (later.playedAt || '').slice(0, 10)
+    const earlierDay = dayOnly(earlier.at) || (earlier.playedAt || '').slice(0, 10)
+    return Boolean(laterDay && earlierDay && earlierDay < laterDay)
+}
 export function songLevelOf(plays = [], key) {
     const mine = plays.filter((x) => x.song === key)
     if (!mine.length) return null
-    const goodDays = new Set(mine.filter(goodEnough).map((x) => x.at))
-    const perfectDays = new Set(mine.filter((x) => x.total > 0 && x.correct === x.total).map((x) => x.at))
-    if ([...perfectDays].some((d) => [...goodDays].some((g) => g < d))) return 'domino'
-    if (goodDays.size) return 'percebi'
+    const good = mine.filter(goodEnough)
+    const perfect = mine.filter(perfectScore)
+    if (perfect.some((p) => good.some((g) => g !== p && confirmsMemory(p, g)))) return 'domino'
+    if (good.length) return 'percebi'
     return 'ouvi'
+}
+
+// Drop this song's challenge history and best score, for a delete that can still be undone.
+export function withoutSongProgress(progress, key) {
+    const best = { ...(progress?.best || {}) }
+    delete best[key]
+    return { ...emptyProgress(), ...progress, best, plays: (progress?.plays || []).filter((p) => p.song !== key) }
 }
 
 // The Caderno: every expression understood in "Perceber", with the line it came from. The ones
@@ -188,7 +214,7 @@ export function recordPlay(progress, { data, items, results, language, source = 
     const isBest = !prevBest || correct > prevBest.correct || (correct === prevBest.correct && onTime > prevBest.onTime)
     if (isBest) p.best[key] = { correct, total: results.length, onTime, at: today }
     // The grid (and the friend's, in an Encontro) is kept so the card can be made again later, in the Histórico.
-    const play = { at: today, song: key, title: data?.title || '', artist: data?.artist || '', correct, total: results.length, onTime, language: language || '', grid: gridCode(results) }
+    const play = { at: today, playedAt: new Date(now).toISOString(), song: key, title: data?.title || '', artist: data?.artist || '', correct, total: results.length, onTime, language: language || '', grid: gridCode(results) }
     if (data?.trackId) play.trackId = data.trackId
     if (theirs?.length) play.theirs = gridCode(theirs)
     p.plays = [play, ...(p.plays || [])].slice(0, MAX_PLAYS)

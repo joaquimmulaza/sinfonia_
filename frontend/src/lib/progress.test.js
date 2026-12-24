@@ -75,6 +75,25 @@ describe('song levels and the Caderno', () => {
         out = recordPlay(out.progress, { data: DATA2, items: items4, results: ['first', 'second', 'first', 'now'], now: day('2026-12-16') })
         expect(out.song).toEqual({ before: 'percebi', after: 'domino' }) // all right, on a later day
         expect(songLevelOf(out.progress.plays, 'nope|')).toBeNull()
+        expect(out.progress.plays[0].playedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+    })
+
+    it('does not grant Domino from 23:55 to 00:05, and does after 24 real hours', () => {
+        const key = 'song|artist'
+        const good = { song: key, at: '2026-12-14', playedAt: '2026-12-14T23:55:00.000Z', correct: 6, total: 8 }
+        const tenMin = { song: key, at: '2026-12-15', playedAt: '2026-12-15T00:05:00.000Z', correct: 8, total: 8 }
+        const nextDay = { song: key, at: '2026-12-15', playedAt: '2026-12-15T23:55:00.000Z', correct: 8, total: 8 }
+        expect(songLevelOf([tenMin, good], key)).toBe('percebi')
+        expect(songLevelOf([nextDay, good], key)).toBe('domino')
+    })
+
+    it('keeps legacy YYYY-MM-DD plays on calendar days when playedAt is missing', () => {
+        const key = 'song|artist'
+        const good = { song: key, at: '2026-12-14', correct: 6, total: 8 }
+        const sameDay = { song: key, at: '2026-12-14', correct: 8, total: 8 }
+        const laterDay = { song: key, at: '2026-12-15', correct: 8, total: 8 }
+        expect(songLevelOf([sameDay, good], key)).toBe('percebi')
+        expect(songLevelOf([laterDay, good], key)).toBe('domino')
     })
 
     it('keeps understood expressions with their line, and marks a missed one to review', () => {

@@ -4,13 +4,15 @@
 import { gridFromCode, together } from './challenge'
 import { encontroCard, resultCard } from './challengeCard'
 
-export function historyOf(progress, { limit = 30 } = {}) {
-    return (progress?.plays || []).slice(0, limit).map((play, i) => {
+export function historyOf(progress, { limit = 30, song = null } = {}) {
+    const plays = song ? (progress?.plays || []).filter((p) => p.song === song) : (progress?.plays || [])
+    return plays.slice(0, limit).map((play, i) => {
         const results = (play.grid && gridFromCode(play.grid)) || []
         const theirs = (play.theirs && gridFromCode(play.theirs)) || null
         return {
-            id: `${play.at}-${play.song}-${i}`,
+            id: `${play.playedAt || play.at}-${play.song}-${i}`,
             at: play.at,
+            song: play.song || '',
             title: play.title || '',
             artist: play.artist || '',
             correct: play.correct,

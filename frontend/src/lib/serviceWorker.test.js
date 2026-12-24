@@ -37,14 +37,23 @@ const html = (body, over = {}) => ({ ok: true, redirected: false, headers: new H
 const visit = { request: { method: 'GET', mode: 'navigate', url: 'https://app.test/' } }
 
 describe('sw.js', () => {
-    it('is v8, takes over at once and drops the caches of older versions', async () => {
-        expect(SOURCE).toMatch(/const VERSION = 'v8'/)
-        const { self, stores, fire } = boot({ existing: ['sinfonia-shell-v7', 'sinfonia-assets-v7'] })
+    it('is v9, takes over at once and drops the caches of older versions', async () => {
+        expect(SOURCE).toMatch(/const VERSION = 'v9'/)
+        const { self, stores, fire } = boot({ existing: ['sinfonia-shell-v8', 'sinfonia-assets-v8'] })
         await fire('install')
         expect(self.skipWaiting).toHaveBeenCalled()
         await fire('activate')
         expect(self.clients.claim).toHaveBeenCalled()
-        expect([...stores.keys()]).toEqual(['sinfonia-shell-v8'])
+        expect([...stores.keys()]).toEqual(['sinfonia-shell-v9'])
+    })
+
+    it('does not store /d/ or /api/og as the home shell', async () => {
+        const fetch = vi.fn().mockResolvedValue(html('challenge'))
+        const { stores, fire } = boot({ fetch })
+        await fire('fetch', { request: { method: 'GET', mode: 'navigate', url: 'https://app.test/d/abc' } })
+        await fire('fetch', { request: { method: 'GET', url: 'https://app.test/api/og?d=abc' } })
+        expect(stores.get('sinfonia-shell-v9')?.has('/') || false).toBe(false)
+        expect(fetch).toHaveBeenCalled()
     })
 
     it('takes pages from the network, past the browser cache, and from the cached shell when offline', async () => {

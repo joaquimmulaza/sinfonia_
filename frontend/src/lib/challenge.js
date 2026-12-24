@@ -325,4 +325,16 @@ export function decodeChallenge(code) {
 }
 
 export const CHALLENGE_PARAM = 'desafio'
-export const challengeUrl = (origin, code) => `${origin.replace(/\/$/, '')}/?${CHALLENGE_PARAM}=${code}`
+export const challengePath = (code) => `/d/${code}`
+export const challengeUrl = (origin, code) => `${String(origin || '').replace(/\/$/, '')}${challengePath(code)}`
+
+// New links are /d/{code}. Older shares still use ?desafio={code}. Both open the same challenge.
+export function challengeCodeFromLocation(loc = globalThis.location) {
+    if (!loc) return null
+    const path = String(loc.pathname || '')
+    const short = path.match(/^\/d\/([^/]+)\/?$/)
+    if (short) {
+        try { return decodeURIComponent(short[1]) } catch { return short[1] }
+    }
+    try { return new URLSearchParams(loc.search || '').get(CHALLENGE_PARAM) } catch { return null }
+}

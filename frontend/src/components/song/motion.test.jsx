@@ -138,7 +138,7 @@ describe('ChallengeResult', () => {
             record={{ level: { level: 1, share: 0.5, mastered: 1, onTheWay: 1, toGo: 2 }, isBest: true, earned: [], newlyMastered: [], song: { before: 'ouvi', after: 'percebi' } }}
             progress={{ plays: [], words: {}, weeks: [] }} onStreakToggle={() => {}} onAgain={() => {}} onShowLyrics={() => {}} />)
         expect(screen.queryByTestId('level-fill')).toBeNull()
-        expect(screen.getByText('Nível desta música: Percebi')).toBeInTheDocument()
         expect(screen.getByText('Percebeste esta música.')).toBeInTheDocument()
+        expect(screen.getByRole('region', { name: 'Palavras deste desafio' })).toBeInTheDocument()
     })
 })

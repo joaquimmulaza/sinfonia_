@@ -1090,15 +1090,14 @@ describe('Language challenge', () => {
         await user.click(screen.getByRole('tab', { name: 'Percebido' }));
         expect(screen.getByText('Como é o desafio')).toBeInTheDocument();
         await user.click(screen.getByRole('button', { name: /fazer o desafio · 8 perguntas/i }));
-        expect(screen.getByText(/5 palavras para ler e 3 expressões para perceber/)).toBeInTheDocument();
-        await user.click(screen.getByRole('button', { name: /começar o desafio/i }));
         await answerAll(user);
 
         expect(await screen.findByRole('region', { name: 'Resultado' }, { timeout: 3000 })).toHaveTextContent(/de 8/);
-        expect(screen.getByRole('button', { name: /partilhar resultado/i })).toBeInTheDocument();
+        expect(screen.getByRole('region', { name: 'Palavras deste desafio' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Partilhar' })).toBeInTheDocument();
+        await user.click(screen.getByText('Mais'));
         expect(screen.getByRole('button', { name: 'Descarregar imagem' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /desafiar um amigo/i })).toBeInTheDocument();
-        expect(screen.getByRole('region', { name: 'O teu progresso' })).toHaveTextContent(/Nível/);
         expect(screen.getByText(/Conquista: Primeiro desafio/)).toBeInTheDocument();
         const saved = JSON.parse(localStorage.getItem('sinfonia:desafio:v1'));
         expect(saved.plays).toHaveLength(1);
@@ -1114,6 +1113,16 @@ describe('Language challenge', () => {
         expect(api.getLyrics).toHaveBeenCalledWith('42');
         expect(api.getTranslation).toHaveBeenCalledWith('42', 'Portuguese');
         expect(window.location.search).toBe('');
+    });
+
+    it('opens a friend\'s challenge from the short /d/{code} link', async () => {
+        const { encodeChallenge } = await import('./lib/challenge');
+        mockLyricsFlow(SONG);
+        const code = encodeChallenge({ trackId: 42, language: 'Portuguese', seed: 5, correct: 7, total: 8, onTime: 2, title: 'Sum 2 Prove', artist: 'Lil Baby' });
+        window.history.replaceState(null, '', `/d/${code}`);
+        render(<App />);
+        expect(await screen.findByText(/Um amigo desafiou-te: fez 7 de 8, 2 na hora/)).toBeInTheDocument();
+        expect(window.location.pathname).toBe(`/d/${code}`);
     });
 
     it('says so when a challenge link is broken', async () => {

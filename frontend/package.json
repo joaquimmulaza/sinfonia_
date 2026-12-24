@@ -17,6 +17,7 @@
   "dependencies": {
     "@fontsource-variable/outfit": "^5.3.1",
     "@fontsource/instrument-serif": "^5.3.1",
+    "@vercel/og": "^1.4.0",
     "framer-motion": "^12.34.2",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"

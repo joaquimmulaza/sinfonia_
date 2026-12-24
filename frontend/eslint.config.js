@@ -44,6 +44,14 @@ export default defineConfig([
         },
     },
     {
+        files: ['api/**/*.js'],
+        languageOptions: {
+            globals: {
+                ...globals.node,
+            },
+        },
+    },
+    {
         files: ['public/sw.js'],
         languageOptions: {
             globals: {

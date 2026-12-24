@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildChallenge, decodeChallenge, gridCode, gridFromCode, together, encodeChallenge, gridText, isProperName, isRight, lineWords, normalize, pickListenItems, pickMeaningItems, resultFor, selectChallengeWords, summarize, wordContext } from './challenge'
+import { buildChallenge, challengeCodeFromLocation, challengeUrl, decodeChallenge, gridCode, gridFromCode, together, encodeChallenge, gridText, isProperName, isRight, lineWords, normalize, pickListenItems, pickMeaningItems, resultFor, selectChallengeWords, summarize, wordContext } from './challenge'
 
 const LINES = [
     'Intro sounds here tonight', 'I want all of the beef, I am not vegan', 'Call me Baby Hov, I control the rock',
@@ -122,6 +122,13 @@ describe('challenge links', () => {
         expect(decodeChallenge('')).toBeNull()
         const bad = encodeChallenge({ trackId: '../x', language: 'Portuguese', seed: 1 })
         expect(decodeChallenge(bad)).toBeNull()
+    })
+
+    it('makes a short /d/{code} link and still reads the old ?desafio= address', () => {
+        const code = encodeChallenge({ trackId: 42, language: 'Portuguese', seed: 9, correct: 6, total: 8, onTime: 1, title: 'T', artist: 'A' })
+        expect(challengeUrl('https://sinfonia.test', code)).toBe(`https://sinfonia.test/d/${code}`)
+        expect(challengeCodeFromLocation({ pathname: `/d/${code}`, search: '' })).toBe(code)
+        expect(challengeCodeFromLocation({ pathname: '/', search: `?desafio=${code}` })).toBe(code)
     })
 })
 

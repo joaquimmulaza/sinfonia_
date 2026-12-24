@@ -39,7 +39,7 @@ export default function Notebook({ progress: initial, inline = false, startRevie
         <Wrap className={inline ? 'flex w-full flex-col' : 'group mx-auto w-full max-w-md rounded-voice bg-card'}>
             {!inline && <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
                 <span>
-                    <span className="block font-semibold">O teu caderno</span>
+                    <span className="block font-semibold">O teu caderno de expressões</span>
                     <span className="block text-sm text-muted-foreground">
                         {all.length} {all.length === 1 ? 'expressão' : 'expressões'}{langCount > 1 ? ` · ${langCount} línguas` : ''}{toReview ? ` · ${toReview} a rever` : ''}
                     </span>
