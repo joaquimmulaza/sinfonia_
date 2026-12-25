@@ -5,7 +5,7 @@
 // Everything here is pure, so the same seed and the same song give the same questions, which is
 // what lets a friend play exactly the same challenge from a link.
 
-import { parseTime } from './time'
+import { parseTime } from './time.js'
 
 export const TOTAL = 8
 export const MEANING_COUNT = 3
