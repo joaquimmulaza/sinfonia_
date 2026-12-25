@@ -13,7 +13,8 @@ describe('metrics', () => {
     beforeEach(() => {
         storage = memory()
         globalThis.navigator.sendBeacon = vi.fn(() => true)
-        flush()
+        flush() // leftovers from the test before
+        globalThis.navigator.sendBeacon.mockClear()
     })
 
     it('keeps only names and values from the list', () => {

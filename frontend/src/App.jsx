@@ -27,7 +27,7 @@ import { weeklyChallenge } from './lib/weekly'
 import { isDatabaseLyricsSource, songDataFromLyricsResponse } from './lib/lyricsMeta'
 import { languages, linkKind } from './lib/songInput'
 import { songFromText, songParam } from './lib/sharedSong'
-import { askedHow, noticeDue, startSession, track, waitBucket } from './lib/metrics'
+import { askedHow, clockNow, noticeDue, startSession, track as trackEvent, waitBucket } from './lib/metrics'
 import { MeasurementNotice, MeasurementSwitch } from './components/home/Measurement'
 
 // The song screen is only needed after an analysis finishes, so load it on demand, but start
@@ -171,7 +171,7 @@ function App() {
 
     const showResults = (result, { language, file, fallbackTitle, how }) => {
         const como = how || askedHow(request?.mode)
-        if (como) track('letra_mostrada', { como, espera: waitBucket(Date.now() - askedAt.current) })
+        if (como) trackEvent('letra_mostrada', { como, espera: waitBucket(clockNow() - askedAt.current) })
         const title = result.title || fallbackTitle
         setData({ ...result, title, artist: result.artist || '' })
         setView('results')
@@ -188,7 +188,7 @@ function App() {
         }
         setLoadingMessages(['A enviar a música', 'A ouvir e escrever a letra', 'À procura do sentido'])
         setView('loading')
-        askedAt.current = Date.now()
+        askedAt.current = clockNow()
         try {
             const result = await analyzeMusic({ file, language })
             showResults(result, { language, file, fallbackTitle: stripExtension(file.name), how: 'ficheiro' })
@@ -204,7 +204,7 @@ function App() {
         setRequest(payload)
         setView('loading')
         const como = askedHow(payload.mode)
-        if (como) track('musica_pedida', { como })
+        if (como) trackEvent('musica_pedida', { como })
         try {
             let found
             if (payload.mode === 'search') {
@@ -227,12 +227,12 @@ function App() {
                 found = await identifySong(clip)
             }
             if (como && !found.candidates?.length) {
-                track('musica_nao_encontrada', { como, motivo: found.recognized === false ? 'nao_reconhecida' : 'sem_resultados' })
+                trackEvent('musica_nao_encontrada', { como, motivo: found.recognized === false ? 'nao_reconhecida' : 'sem_resultados' })
             }
             setCandidates(found)
             setView('candidates')
         } catch (err) {
-            if (como) track('musica_nao_encontrada', { como, motivo: err?.status === 429 ? 'limite' : 'erro' })
+            if (como) trackEvent('musica_nao_encontrada', { como, motivo: err?.status === 429 ? 'limite' : 'erro' })
             fail(err, 'Não foi possível encontrar a música. Tenta outra vez.')
         }
     }
@@ -251,7 +251,7 @@ function App() {
         setLoadingMessages(video ? ['A ouvir a música no YouTube', ...LISTEN_MESSAGES.slice(1)] : LISTEN_MESSAGES)
         setError(null)
         setView('loading')
-        askedAt.current = Date.now()
+        askedAt.current = clockNow()
         try {
             const result = await analyzeVideo({ videoId, language })
             if (pick !== pickRef.current) return
@@ -352,7 +352,7 @@ function App() {
         const language = opts.language || request?.language
         setLoadingMessages(LYRICS_MESSAGES)
         setView('loading')
-        const started = Date.now()
+        const started = clockNow()
         let lyrics
         try {
             lyrics = await getLyrics(track.id)
@@ -386,7 +386,7 @@ function App() {
         setRequest((prev) => ({ ...prev, file: prev?.mode === 'file' ? prev.file : null }))
         setView('results')
         const como = opts.challenge ? 'desafio' : opts.how || askedHow(request?.mode)
-        if (como) track('letra_mostrada', { como, espera: waitBucket(Date.now() - started) })
+        if (como) trackEvent('letra_mostrada', { como, espera: waitBucket(clockNow() - started) })
         loadPart('translation', track.id, language, pick)
         loadPart('meaning', track.id, language, pick)
         if (!fromFile && !linkedVideo) loadVideo(title, artist, track.duration, pick)
@@ -477,7 +477,7 @@ function App() {
             // Old shares used ?desafio=; new ones stay on /d/{code} so the short link keeps working.
             if (!String(window.location.pathname || '').startsWith('/d/')) cleanUrl()
             const c = decodeChallenge(code)
-            if (c) track('convite_aberto', { tipo: c.replyTo ? 'encontro' : 'desafio' })
+            if (c) trackEvent('convite_aberto', { tipo: c.replyTo ? 'encontro' : 'desafio' })
             if (c) openChallenge(c, 'friend')
             else setError('Este link de desafio não está completo. Pede ao teu amigo para o enviar outra vez.')
             return true

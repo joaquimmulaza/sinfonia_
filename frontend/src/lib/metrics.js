@@ -142,6 +142,9 @@ export function trackUnderstood(como, { now = Date.now(), storage } = {}) {
     track('musica_percebida', { como, primeira_da_semana: first ? 'sim' : 'nao' }, { storage })
 }
 
+// The clock, behind a function so components can read it inside handlers and effects.
+export const clockNow = () => Date.now()
+
 export const waitBucket = (ms) => (ms < 5000 ? 'ate5' : ms < 15000 ? '5a15' : ms < 30000 ? '15a30' : 'mais30')
 
 // How the song was asked for, in the words of the events.

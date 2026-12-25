@@ -16,7 +16,7 @@ import ChallengeView from './ChallengeView'
 import PercebidoView from './PercebidoView'
 import SongMenu from './SongMenu'
 import { loadProgress, notebookOf, songKey } from '@/lib/progress'
-import { READ_MS, trackUnderstood } from '@/lib/metrics'
+import { READ_MS, clockNow, trackUnderstood } from '@/lib/metrics'
 import { useYouTube, YouTubeFrame, useFileAudio, PlayButton, SeekBar, NudgeButtons, ShiftChip, ClockTime, NUDGE_STEP, nudgeClass } from './Player'
 import { hasSyncedTimestamps, isDatabaseLyricsSource, sourceAttributionLine, sourceBadgeLabel } from '@/lib/lyricsMeta'
 
@@ -109,7 +109,7 @@ export default function SongScreen({ data, audioFile, language, onBack, initialT
         if (readDone.current || !(tab === 'lyrics' || tab === 'side') || !lyricCount) return undefined
         const last = lineRefs.current[lyricCount - 1]
         if (!last || typeof IntersectionObserver === 'undefined') return undefined
-        const started = Date.now()
+        const started = clockNow()
         let seen = false
         let timer = 0
         const observer = new IntersectionObserver((entries) => {
@@ -118,7 +118,7 @@ export default function SongScreen({ data, audioFile, language, onBack, initialT
         })
         const stop = () => { observer.disconnect(); clearInterval(timer) }
         function check() {
-            if (readDone.current || !seen || Date.now() - started < READ_MS) return
+            if (readDone.current || !seen || clockNow() - started < READ_MS) return
             readDone.current = true
             trackUnderstood('leitura')
             stop()
