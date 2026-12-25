@@ -16,6 +16,7 @@ import ChallengeView from './ChallengeView'
 import PercebidoView from './PercebidoView'
 import SongMenu from './SongMenu'
 import { loadProgress, notebookOf, songKey } from '@/lib/progress'
+import { READ_MS, clockNow, trackUnderstood } from '@/lib/metrics'
 import { useYouTube, YouTubeFrame, useFileAudio, PlayButton, SeekBar, NudgeButtons, ShiftChip, ClockTime, NUDGE_STEP, nudgeClass } from './Player'
 import { hasSyncedTimestamps, isDatabaseLyricsSource, sourceAttributionLine, sourceBadgeLabel } from '@/lib/lyricsMeta'
 
@@ -99,6 +100,33 @@ export default function SongScreen({ data, audioFile, language, onBack, initialT
             try { localStorage.setItem(LAYOUT_KEY, id === 'side' ? 'side' : 'stacked') } catch { /* ignore */ }
         }
     }
+
+    // Measurement: a song counts as understood by reading after a minute on the lyrics with the last verse seen.
+    // Once per song screen; nothing is sent when the switch is off.
+    const readDone = useRef(false)
+    const lyricCount = data?.lyrics?.length || 0
+    useEffect(() => {
+        if (readDone.current || !(tab === 'lyrics' || tab === 'side') || !lyricCount) return undefined
+        const last = lineRefs.current[lyricCount - 1]
+        if (!last || typeof IntersectionObserver === 'undefined') return undefined
+        const started = clockNow()
+        let seen = false
+        let timer = 0
+        const observer = new IntersectionObserver((entries) => {
+            if (entries.some((e) => e.isIntersecting)) seen = true
+            check()
+        })
+        const stop = () => { observer.disconnect(); clearInterval(timer) }
+        function check() {
+            if (readDone.current || !seen || clockNow() - started < READ_MS) return
+            readDone.current = true
+            trackUnderstood('leitura')
+            stop()
+        }
+        observer.observe(last)
+        timer = setInterval(check, 5000)
+        return stop
+    }, [tab, lyricCount])
 
     useEffect(() => {
         if (!audioFile) { setAudioSrc(null); return undefined }

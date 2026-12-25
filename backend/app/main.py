@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -27,7 +28,7 @@ from app.models import (
     VideoResponse,
 )
 from app import lyrics_resolver
-from app.services import cache_coordinator, links, lrclib, lyrics_store, redis_cache, youtube
+from app.services import cache_coordinator, links, lrclib, lyrics_store, metrics, redis_cache, youtube
 from app.services.challenge_words import attach_challenge_words
 from app.services.verify import heard_words, lyrics_match
 from app.services.gemini_service import (
@@ -643,6 +644,31 @@ async def video_endpoint(
         return VideoResponse(video_id=None)
     response.headers["Cache-Control"] = ANALYSIS_CACHE_HEADER
     return VideoResponse(video_id=found["id"], title=found["title"], channel=found["channel"])
+
+
+MAX_METRICS_BODY = 8 * 1024
+
+
+@app.post("/api/m", status_code=204)
+async def metrics_endpoint(request: Request):
+    """Success measurement: the app sends a few events (name and fixed values), and each adds +1 to today's row.
+
+    Sent as plain text so the browser needs no preflight. Only from the app's own site, only events on the
+    list, at most 20 per request. No id, no IP and no log: see app/services/metrics.py.
+    """
+    origin = (request.headers.get("origin") or "").rstrip("/")
+    if origin not in origins:
+        return Response(status_code=403)
+    raw = await request.body()
+    if len(raw) > MAX_METRICS_BODY:
+        return Response(status_code=413)
+    try:
+        body = json.loads(raw or b"{}")
+    except (ValueError, UnicodeDecodeError):
+        return Response(status_code=400)
+    pairs = metrics.clean_batch(body.get("events") if isinstance(body, dict) else None)
+    await metrics.record(pairs)
+    return Response(status_code=204)
 
 
 @app.get("/")

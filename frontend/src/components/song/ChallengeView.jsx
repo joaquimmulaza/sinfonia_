@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { MAX_TRIES, buildChallenge, isRight, lineWords, newSeed, resultFor } from '@/lib/challenge'
 import { loadProgress, saveProgress, missedWords, recordPlay } from '@/lib/progress'
+import { track, trackUnderstood } from '@/lib/metrics'
 import { DURATION, EASE_OUT } from '@/lib/motion'
 import ChallengeResult from './ChallengeResult'
 import { Restart } from '../icons'
@@ -140,6 +141,10 @@ export default function ChallengeView({ data, language, timed, clock, playing, c
         setProgress(out.progress)
         setRecord(out)
         setStage('result')
+        const source = challenge?.source
+        track('desafio_feito', { nivel: out.song?.after || 'ouvi', origem: source === 'friend' ? 'convite' : source === 'weekly' ? 'semana' : 'musica' })
+        trackUnderstood('desafio')
+        if (source === 'friend') track('convite_feito', { tipo: challenge?.replyTo ? 'encontro' : 'desafio' })
     }
 
     const goNext = (allResults) => {

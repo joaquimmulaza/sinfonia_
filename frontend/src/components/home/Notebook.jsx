@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { buildReview, newSeedFor, notebookOf, reviewExpression, saveProgress } from '@/lib/progress'
 import { languages } from '@/lib/songInput'
 import { CaretDown } from '../icons'
+import { track } from '@/lib/metrics'
 
 const languageLabel = (name) => languages.find((l) => l.name === name)?.label || name
 
@@ -25,6 +26,7 @@ export default function Notebook({ progress: initial, inline = false, startRevie
         const item = review.items[review.i]
         const ok = option === item.answer
         const next = reviewExpression(progress, item.key, ok)
+        track('expressao_revista', { certa: ok ? 'sim' : 'nao' })
         saveProgress(next)
         setProgress(next)
         setReview({ ...review, picked: option, right: review.right + (ok ? 1 : 0) })
