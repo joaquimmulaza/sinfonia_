@@ -410,7 +410,7 @@ export default function SongScreen({ data, audioFile, language, onBack, initialT
                         ? 'absolute inset-0 flex min-h-0 flex-col overflow-hidden px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]'
                         : challengeResult
                             ? 'absolute inset-0 flex min-h-0 flex-col overflow-hidden px-3'
-                            : `${panelCls} pb-20`}>
+                            : `${panelCls} pb-24`}>
                         {challengeOn ? (
                             <ChallengeView data={data} language={language} timed={challengeTimed} clock={lyricClock} playing={playing}
                                 controls={challengeControls} challenge={data.challenge} onShowLyrics={() => { setChallengeOn(false); setChallengeStage('intro'); setTab('lyrics') }}
