@@ -4,7 +4,21 @@
 // closeness to a goal moves people (Kivetz et al., 2006). Nothing here pulses or counts days.
 import { notebookOf, songKey, songLevelOf } from './progress'
 
-export function continueFor({ answering = null, progress = null, recent = [], weekly = null } = {}) {
+const DAY_MS = 24 * 60 * 60 * 1000
+
+// Domino needs a perfect challenge at least 24 hours after a good one, so the nudge waits until the
+// last good play of the song is that old. Plays with playedAt use real time; older plays keep only
+// the day, and count once the day has changed (the same fallback as the Domino rule).
+export function readyForDomino(plays = [], key, now = Date.now()) {
+    const good = plays.filter((x) => x.song === key && x.total > 0 && x.correct / x.total >= 0.75)
+    if (!good.length) return false
+    const last = good.reduce((a, b) => (playTime(b) > playTime(a) ? b : a))
+    if (last.playedAt) return now - Date.parse(last.playedAt) >= DAY_MS
+    return Boolean(last.at) && last.at < new Date(now).toISOString().slice(0, 10)
+}
+const playTime = (x) => (x.playedAt ? Date.parse(x.playedAt) : Date.parse(`${x.at}T00:00:00Z`) || 0)
+
+export function continueFor({ answering = null, progress = null, recent = [], weekly = null, now = Date.now() } = {}) {
     if (answering?.title) return { kind: 'answer', title: answering.title }
     const toReview = progress ? notebookOf(progress, { review: true }) : []
     if (toReview.length) {
@@ -12,7 +26,7 @@ export function continueFor({ answering = null, progress = null, recent = [], we
         return { kind: 'review', count: Math.min(3, toReview.length), phrase: first.phrase, song: first.title || '' }
     }
     if (progress) {
-        const near = recent.find((r) => songLevelOf(progress.plays, songKey(r)) === 'percebi')
+        const near = recent.find((r) => songLevelOf(progress.plays, songKey(r)) === 'percebi' && readyForDomino(progress.plays, songKey(r), now))
         if (near) return { kind: 'domino', id: near.id, title: near.title }
     }
     if (weekly) return { kind: 'weekly', weekly }

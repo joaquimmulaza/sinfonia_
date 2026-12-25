@@ -11,7 +11,7 @@ const LEVEL_TEXT = {
     none: ['Ainda sem nível', 'Ouviste esta música. Agora vê o que percebeste nela.'],
     ouvi: [SONG_LEVELS.ouvi, 'Fizeste o desafio. Para Percebi: 6 de 8 ou mais.'],
     percebi: [SONG_LEVELS.percebi, 'Faz 8 de 8 depois de 24 horas e dominas: volta para confirmar que ficou na memória.'],
-    domino: [SONG_LEVELS.domino, 'Percebeste e confirmaste noutro dia. Esta música é tua.'],
+    domino: [SONG_LEVELS.domino, 'Acertaste em todas depois de 24 horas. Esta música é tua.'],
 }
 
 export default function PercebidoView({ data, onStart }) {

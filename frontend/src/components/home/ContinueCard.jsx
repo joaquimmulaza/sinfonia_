@@ -18,7 +18,7 @@ export default function ContinueCard({ item, onOpen, onDismissAnswer }) {
     }
     const text = {
         review: ['Continuar', `Rever ${item.count} ${item.count === 1 ? 'expressão' : 'expressões'}`, item.song ? `Falhaste «${item.phrase}» em ${item.song}` : `Falhaste «${item.phrase}»`],
-        domino: ['Continuar', 'Estás a um desafio do Domino', `em «${item.title}»: tudo certo noutro dia`],
+        domino: ['Continuar', 'Estás a um desafio do Domino', `em «${item.title}»: já passaram 24 horas, acerta em todas`],
         weekly: ['Para começar', `${item.weekly?.title} · ${item.weekly?.artist}`, 'A música da semana: ouve, percebe e faz o desafio'],
     }[item.kind]
     if (!text) return null
