@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, useIsPresent, useReducedMotion } from 'framer-motion'
 import { Close, DownloadIcon, ShareIcon } from '../icons'
 import { FORMATS, APP_URL, MAX_CARD_CHARS, cardFileName, cardFromSong, drawShareCard, loadCardFonts, renderShareCard } from '@/lib/shareCard'
+import { track } from '@/lib/metrics'
 
 const FORMAT_KEY = 'sinfonia:share-format'
 const OPENING_MS = 800
@@ -160,6 +161,7 @@ export default function ShareSheet({ data, index, expressionsByLine, desktop, on
         setStatus('')
         try {
             await navigator.share({ files: [file], text: shareText(card), url: `https://${APP_URL}` })
+            track('cartao_partilhado', { tipo: 'verso', formato: format, acao: 'partilhar' })
         } catch (e) {
             if (e?.name !== 'AbortError') setStatus('A partilha não abriu. Guarda a imagem e partilha-a a partir da galeria.')
         }
@@ -176,6 +178,7 @@ export default function ShareSheet({ data, index, expressionsByLine, desktop, on
         a.remove()
         setTimeout(() => URL.revokeObjectURL(url), 1000)
         setStatus('Imagem guardada.')
+        track('cartao_partilhado', { tipo: 'verso', formato: format, acao: 'descarregar' })
     }
 
     const { width, height } = FORMATS[format]

@@ -27,6 +27,8 @@ import { weeklyChallenge } from './lib/weekly'
 import { isDatabaseLyricsSource, songDataFromLyricsResponse } from './lib/lyricsMeta'
 import { languages, linkKind } from './lib/songInput'
 import { songFromText, songParam } from './lib/sharedSong'
+import { askedHow, noticeDue, startSession, track, waitBucket } from './lib/metrics'
+import { MeasurementNotice, MeasurementSwitch } from './components/home/Measurement'
 
 // The song screen is only needed after an analysis finishes, so load it on demand, but start
 // fetching it as soon as an analysis starts, so it is ready when the answer arrives.
@@ -71,6 +73,17 @@ const RETRY_ERRORS = [
 ]
 
 const stripExtension = (name = '') => name.replace(/\.[^/.]+$/, '')
+
+// Where a first visit came from, for the measurement: a friend's challenge, a shared song, a share from another app, or none.
+const arrivedFrom = (location) => {
+    try {
+        if (challengeCodeFromLocation(location)) return 'convite'
+        const params = new URLSearchParams(location.search)
+        if (params.get('song')) return 'musica'
+        if (['q', 'url', 'text', 'title'].some((name) => params.get(name))) return 'partilha'
+    } catch { /* fall through */ }
+    return 'direto'
+}
 
 // The API answers in English; show the user the Portuguese version of the messages they can meet.
 const QUOTA_TEXT = 'O Sinfonia gastou por agora os pedidos que pode fazer ao Gemini. Tenta outra vez mais tarde.'
@@ -126,6 +139,10 @@ function App() {
     const pickRef = useRef(0)
     // The clip is made as soon as a file is chosen, while the user is still on the form.
     const clipRef = useRef(null)
+    // When the app started the step the person is waiting for, to put the wait in a bucket (never sent as a time).
+    const askedAt = useRef(0)
+    const [measureNotice, setMeasureNotice] = useState(false)
+    const [measureKey, setMeasureKey] = useState(0)
 
     const prepareFile = (file) => {
         warmUp()
@@ -152,7 +169,9 @@ function App() {
         setView('input')
     }
 
-    const showResults = (result, { language, file, fallbackTitle }) => {
+    const showResults = (result, { language, file, fallbackTitle, how }) => {
+        const como = how || askedHow(request?.mode)
+        if (como) track('letra_mostrada', { como, espera: waitBucket(Date.now() - askedAt.current) })
         const title = result.title || fallbackTitle
         setData({ ...result, title, artist: result.artist || '' })
         setView('results')
@@ -169,9 +188,10 @@ function App() {
         }
         setLoadingMessages(['A enviar a música', 'A ouvir e escrever a letra', 'À procura do sentido'])
         setView('loading')
+        askedAt.current = Date.now()
         try {
             const result = await analyzeMusic({ file, language })
-            showResults(result, { language, file, fallbackTitle: stripExtension(file.name) })
+            showResults(result, { language, file, fallbackTitle: stripExtension(file.name), how: 'ficheiro' })
         } catch (err) {
             fail(err, 'Não foi possível analisar a música. Tenta outra vez.')
         }
@@ -183,6 +203,8 @@ function App() {
         setListening(null)
         setRequest(payload)
         setView('loading')
+        const como = askedHow(payload.mode)
+        if (como) track('musica_pedida', { como })
         try {
             let found
             if (payload.mode === 'search') {
@@ -204,9 +226,13 @@ function App() {
                 }
                 found = await identifySong(clip)
             }
+            if (como && !found.candidates?.length) {
+                track('musica_nao_encontrada', { como, motivo: found.recognized === false ? 'nao_reconhecida' : 'sem_resultados' })
+            }
             setCandidates(found)
             setView('candidates')
         } catch (err) {
+            if (como) track('musica_nao_encontrada', { como, motivo: err?.status === 429 ? 'limite' : 'erro' })
             fail(err, 'Não foi possível encontrar a música. Tenta outra vez.')
         }
     }
@@ -225,11 +251,12 @@ function App() {
         setLoadingMessages(video ? ['A ouvir a música no YouTube', ...LISTEN_MESSAGES.slice(1)] : LISTEN_MESSAGES)
         setError(null)
         setView('loading')
+        askedAt.current = Date.now()
         try {
             const result = await analyzeVideo({ videoId, language })
             if (pick !== pickRef.current) return
             setListening(null)
-            showResults({ ...result, videoId }, { language, fallbackTitle: video?.title || 'Música do YouTube' })
+            showResults({ ...result, videoId }, { language, fallbackTitle: video?.title || 'Música do YouTube', how: 'link' })
         } catch (err) {
             if (pick !== pickRef.current) return
             console.error(err)
@@ -325,6 +352,7 @@ function App() {
         const language = opts.language || request?.language
         setLoadingMessages(LYRICS_MESSAGES)
         setView('loading')
+        const started = Date.now()
         let lyrics
         try {
             lyrics = await getLyrics(track.id)
@@ -357,6 +385,8 @@ function App() {
         })
         setRequest((prev) => ({ ...prev, file: prev?.mode === 'file' ? prev.file : null }))
         setView('results')
+        const como = opts.challenge ? 'desafio' : opts.how || askedHow(request?.mode)
+        if (como) track('letra_mostrada', { como, espera: waitBucket(Date.now() - started) })
         loadPart('translation', track.id, language, pick)
         loadPart('meaning', track.id, language, pick)
         if (!fromFile && !linkedVideo) loadVideo(title, artist, track.duration, pick)
@@ -383,7 +413,7 @@ function App() {
         setLoadingMessages(FINDING_MESSAGES)
         searchSongs(query)
             .then((found) => {
-                if (found.candidates?.length === 1) return handlePick(found.candidates[0], { language })
+                if (found.candidates?.length === 1) return handlePick(found.candidates[0], { language, how: 'partilha' })
                 setCandidates(found)
                 setView('candidates')
             })
@@ -418,7 +448,7 @@ function App() {
         if (song?.trackId) {
             cleanUrl()
             setRequest({ mode: 'deep', language, file: null })
-            handlePick({ id: song.trackId, title: '', artist: '' }, { language })
+            handlePick({ id: song.trackId, title: '', artist: '' }, { language, how: 'partilha' })
             return true
         }
         if (song?.videoUrl) {
@@ -447,6 +477,7 @@ function App() {
             // Old shares used ?desafio=; new ones stay on /d/{code} so the short link keeps working.
             if (!String(window.location.pathname || '').startsWith('/d/')) cleanUrl()
             const c = decodeChallenge(code)
+            if (c) track('convite_aberto', { tipo: c.replyTo ? 'encontro' : 'desafio' })
             if (c) openChallenge(c, 'friend')
             else setError('Este link de desafio não está completo. Pede ao teu amigo para o enviar outra vez.')
             return true
@@ -455,9 +486,15 @@ function App() {
     }
 
     useEffect(() => {
+        startSession({ origem: arrivedFrom(window.location) })
         openFromQuery()
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
+
+    // The one-time note on measuring, back on the start screen after the first song understood.
+    useEffect(() => {
+        if (view === 'input' && noticeDue()) setMeasureNotice(true)
+    }, [view])
 
     // Fetched early even with nothing chosen: after a deploy the old file may be gone from the server.
     useEffect(() => {
@@ -622,6 +659,9 @@ function App() {
                                 )}
                             </div>
                             <div className="flex flex-col gap-3">
+                                {measureNotice && (
+                                    <MeasurementNotice onDone={() => { setMeasureNotice(false); setMeasureKey((n) => n + 1) }} />
+                                )}
                                 <SavedList items={recent} levels={savedLevels} onOpen={(id) => handleOpenRecent(id)} />
                                 {(expressionCount > 0 || homeProgress?.plays?.length > 0) && (
                                     <button type="button" onClick={() => setCaderno({ review: false })}
@@ -635,6 +675,7 @@ function App() {
                                         <CaretRight size={18} className="shrink-0 text-muted-foreground" />
                                     </button>
                                 )}
+                                <MeasurementSwitch key={measureKey} />
                             </div>
                         </ViewFade>
                     )}

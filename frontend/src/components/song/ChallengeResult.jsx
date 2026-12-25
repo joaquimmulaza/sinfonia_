@@ -5,6 +5,7 @@ import { inviteMessage } from '@/lib/invite'
 import { BADGES } from '@/lib/progress'
 import { GO_HOME_EVENT, clearReply, pendingReply, startReply } from '@/lib/encontroReply'
 import { encontroCard, renderResultCard, resultCard } from '@/lib/challengeCard'
+import { track } from '@/lib/metrics'
 import { cardFileName } from '@/lib/shareCard'
 import { canOpenShareMenu, copyText } from '@/lib/shareText'
 import { ShareIcon, LinkIcon, Restart, DownloadIcon } from '../icons'
@@ -84,7 +85,7 @@ export default function ChallengeResult({ data, language, items, results, record
         setStatus(message)
     }
 
-    const share = async (raw, fallback) => {
+    const share = async (raw, fallback, onShared) => {
         setStatus('')
         setCopied('')
         const payload = Object.fromEntries(Object.entries(raw).filter(([, v]) => v !== undefined && v !== null))
@@ -92,6 +93,7 @@ export default function ChallengeResult({ data, language, items, results, record
             try {
                 await navigator.share(payload)
                 setStatus('Partilhado.')
+                onShared?.()
                 return
             } catch (error) {
                 if (error?.name !== 'AbortError') setStatus('A partilha não abriu. A mensagem foi copiada.')
@@ -99,6 +101,7 @@ export default function ChallengeResult({ data, language, items, results, record
         }
         try {
             await fallback()
+            onShared?.()
         } catch (error) {
             setCopied('')
             setStatus(error?.message || 'Não deu para copiar. Tenta outra vez.')
@@ -112,12 +115,14 @@ export default function ChallengeResult({ data, language, items, results, record
             await copyText(shareText)
             markCopied('result', 'Mensagem copiada!')
         },
+        () => track('cartao_partilhado', { tipo: 'resultado', formato: format, acao: 'partilhar' }),
     )
     const downloadResult = () => {
         if (!file) return
         download(file)
         setCopied('')
         setStatus('Imagem guardada.')
+        track('cartao_partilhado', { tipo: 'resultado', formato: format, acao: 'descarregar' })
     }
     const challengeFriend = () => share(
         { text: friendText },
@@ -125,6 +130,7 @@ export default function ChallengeResult({ data, language, items, results, record
             await copyText(friendText)
             markCopied('link', 'Mensagem copiada!')
         },
+        () => track('convite_criado', { tipo: replyingTo ? 'encontro' : 'desafio' }),
     ).then(() => { if (replyingTo) clearReply() })
     const answerWithMySong = () => {
         startReply({ title: data?.title, artist: data?.artist })
