@@ -47,3 +47,10 @@ export function getAnalysis(id) {
 export function removeAnalysis(id) {
     write(read().filter((item) => item.id !== id))
 }
+
+// Puts a deleted analysis back, including its place among the saved songs.
+export function restoreAnalysis(entry) {
+    if (!entry?.id) return read()
+    const others = read().filter((item) => item.id !== entry.id && entryKey(item) !== entryKey(entry))
+    return write([entry, ...others].slice(0, MAX_ENTRIES))
+}

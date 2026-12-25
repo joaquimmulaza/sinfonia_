@@ -5,7 +5,7 @@
 // Everything here is pure, so the same seed and the same song give the same questions, which is
 // what lets a friend play exactly the same challenge from a link.
 
-import { parseTime } from './time'
+import { parseTime } from './time.js'
 
 export const TOTAL = 8
 export const MEANING_COUNT = 3
@@ -268,10 +268,30 @@ export function summarize(results) {
 const GRID = { now: '🟨', first: '🟨', second: '🟦', missed: '⬜' }
 export const gridText = (results) => results.map((r) => GRID[r]).join('')
 
-// A link that opens the same challenge for a friend: song, language, seed and the score to beat.
+// The grid in a link: one letter per question, so a friend's Encontro card can show both grids.
+const GRID_CODE = { now: 'n', first: 'f', second: 's', missed: 'm' }
+const GRID_FROM = Object.fromEntries(Object.entries(GRID_CODE).map(([k, v]) => [v, k]))
+export const gridCode = (results = []) => results.map((r) => GRID_CODE[r] || 'm').join('')
+export function gridFromCode(code) {
+    if (typeof code !== 'string' || !code || code.length > 20 || !/^[nfsm]+$/.test(code)) return null
+    return [...code].map((c) => GRID_FROM[c])
+}
+
+// The Encontro: question by question, what both people understood. Same questions, same order.
+export function together(mine = [], theirs = []) {
+    if (!theirs?.length || theirs.length !== mine.length) return null
+    const both = mine.map((r, i) => r !== 'missed' && theirs[i] !== 'missed')
+    return { both, count: both.filter(Boolean).length, total: mine.length }
+}
+
+// A link that opens the same challenge for a friend: song, language, seed, the result and its grid.
 // The app's own address, no server: everything sits in the link.
-export function encodeChallenge({ trackId, language, seed, correct, total, onTime, title, artist }) {
+export function encodeChallenge({ trackId, language, seed, correct, total, onTime, title, artist, results, replyTo, shareLocale }) {
     const payload = { t: String(trackId), l: language, s: seed, c: correct, n: total, h: onTime, ti: title, a: artist }
+    if (results?.length) payload.g = gridCode(results)
+    if (replyTo?.title) payload.rt = String(replyTo.title).slice(0, 120)
+    // Interface locale of the person who shared. Older links only have `l`, the song language.
+    if (shareLocale) payload.sl = String(shareLocale).slice(0, 8)
     const json = JSON.stringify(payload)
     const b64 = typeof btoa === 'function'
         ? btoa(unescape(encodeURIComponent(json)))
@@ -298,6 +318,9 @@ export function decodeChallenge(code) {
             onTime: num(p.h, 20),
             title: typeof p.ti === 'string' ? p.ti.slice(0, 120) : '',
             artist: typeof p.a === 'string' ? p.a.slice(0, 120) : '',
+            results: gridFromCode(p.g),
+            replyTo: typeof p.rt === 'string' && p.rt ? { title: p.rt.slice(0, 120) } : null,
+            shareLocale: typeof p.sl === 'string' && p.sl ? p.sl.slice(0, 8) : null,
         }
     } catch {
         return null
@@ -305,4 +328,16 @@ export function decodeChallenge(code) {
 }
 
 export const CHALLENGE_PARAM = 'desafio'
-export const challengeUrl = (origin, code) => `${origin.replace(/\/$/, '')}/?${CHALLENGE_PARAM}=${code}`
+export const challengePath = (code) => `/d/${code}`
+export const challengeUrl = (origin, code) => `${String(origin || '').replace(/\/$/, '')}${challengePath(code)}`
+
+// New links are /d/{code}. Older shares still use ?desafio={code}. Both open the same challenge.
+export function challengeCodeFromLocation(loc = globalThis.location) {
+    if (!loc) return null
+    const path = String(loc.pathname || '')
+    const short = path.match(/^\/d\/([^/]+)\/?$/)
+    if (short) {
+        try { return decodeURIComponent(short[1]) } catch { return short[1] }
+    }
+    try { return new URLSearchParams(loc.search || '').get(CHALLENGE_PARAM) } catch { return null }
+}

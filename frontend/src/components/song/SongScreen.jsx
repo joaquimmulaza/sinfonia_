@@ -6,13 +6,16 @@ import { groupByLine } from '@/lib/expressions'
 import { useSyncClock } from '@/lib/useSyncClock'
 import { createPlaybackClock, shiftClock, useClockValue } from '@/lib/playbackClock'
 import { useMediaQuery } from '@/lib/useMediaQuery'
-import { CaretLeft, ExternalIcon, Restart, SyncIcon } from '../icons'
+import { CaretLeft, DotsThree, ExternalIcon, Restart, SyncIcon } from '../icons'
 import MeaningCard, { PartStatus } from './MeaningCard'
 import LyricsList from './LyricsList'
 import KaraokeView from './KaraokeView'
 import VerseSheet from './VerseSheet'
 import ShareSheet from './ShareSheet'
 import ChallengeView from './ChallengeView'
+import PercebidoView from './PercebidoView'
+import SongMenu from './SongMenu'
+import { loadProgress, notebookOf, songKey } from '@/lib/progress'
 import { useYouTube, YouTubeFrame, useFileAudio, PlayButton, SeekBar, NudgeButtons, ShiftChip, ClockTime, NUDGE_STEP, nudgeClass } from './Player'
 import { hasSyncedTimestamps, isDatabaseLyricsSource, sourceAttributionLine, sourceBadgeLabel } from '@/lib/lyricsMeta'
 
@@ -28,9 +31,9 @@ const TABS = [
     { id: 'lyrics', label: 'Letra' },
     { id: 'karaoke', label: 'Karaoke' },
     { id: 'side', label: 'Lado a lado' },
-    { id: 'challenge', label: 'Desafio' },
+    { id: 'challenge', label: 'Percebido' },
 ]
-// "Lado a lado" and "Desafio" compare two languages, so a song in the user's own language keeps the other two.
+// "Lado a lado" and "Percebido" compare two languages, so a song in the user's own language keeps the other two.
 const SAME_TABS = TABS.filter((t) => t.id === 'lyrics' || t.id === 'karaoke')
 const readTab = () => {
     try { return localStorage.getItem(LAYOUT_KEY) === 'side' ? 'side' : 'lyrics' } catch { return 'lyrics' }
@@ -53,11 +56,18 @@ function readingAnchor(box, lines) {
 // computer), so it never covers a line, and nothing opens behind it or on top of the video.
 // Phone and computer are one tree arranged by CSS, so the video survives a rotation or a resize.
 // The position lives in a clock outside React: this screen renders when the line changes.
-export default function SongScreen({ data, audioFile, language, onBack }) {
+export default function SongScreen({ data, audioFile, language, onBack, initialTab = null, onDelete = null }) {
     const desktop = useMediaQuery(DESKTOP_QUERY)
     const reduce = useReducedMotion()
     const sameLanguage = Boolean(data?.same_language)
-    const [tabState, setTabState] = useState(() => (data?.challenge ? 'challenge' : readTab()))
+    const [tabState, setTabState] = useState(() => (data?.challenge ? 'challenge' : initialTab || readTab()))
+    // The challenge is a session started from «Percebido», or straight away from a friend's link or the song of the week.
+    const [challengeOn, setChallengeOn] = useState(() => Boolean(data?.challenge))
+    const [challengeStage, setChallengeStage] = useState(() => (data?.challenge ? 'play' : 'intro'))
+    const [excerptAt, setExcerptAt] = useState(null)
+    const [menuOpen, setMenuOpen] = useState(false)
+    // A yellow dot on «Percebido» only when this song has expressions to review.
+    const [toReview] = useState(() => notebookOf(loadProgress(), { review: true }).some((e) => songKey(e) === songKey(data)))
     const tabList = sameLanguage ? SAME_TABS : TABS
     const tab = tabList.some((t) => t.id === tabState) ? tabState : 'lyrics'
     const [openExpression, setOpenExpression] = useState(null)
@@ -83,6 +93,8 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
         if (id !== tab && scroller.current) anchorLine.current = readingAnchor(scroller.current, lineRefs.current)
         setTabState(id)
         setOpenExpression(null)
+        // Leaving «Percebido» ends the challenge, so coming back shows the level and the button again.
+        if (id !== 'challenge') setChallengeOn(false)
         if (id === 'lyrics' || id === 'side') {
             try { localStorage.setItem(LAYOUT_KEY, id === 'side' ? 'side' : 'stacked') } catch { /* ignore */ }
         }
@@ -252,24 +264,42 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
         </button>
     ) : null
 
+    const challengePlay = tab === 'challenge' && challengeOn && challengeStage === 'play'
+    const challengeResult = tab === 'challenge' && challengeOn && challengeStage === 'result'
+    const excerptLabel = excerptAt == null ? '' : `${Math.floor(excerptAt / 60)}:${String(Math.floor(excerptAt % 60)).padStart(2, '0')}`
+
     let player = null
     if (hasVideo) {
         // Phone: the bar on top, then the video with the controls at its side. Computer: video, bar, controls.
+        // During a challenge the same frame stays first, only smaller, so the video does not stop.
         player = (
-            <div className="grid grid-cols-[200px_minmax(0,1fr)] grid-rows-[auto_auto_1fr] gap-x-3 gap-y-1 lg:grid-cols-[auto_minmax(0,1fr)] lg:grid-rows-none lg:gap-y-3">
-                <YouTubeFrame hostRef={yt.hostRef} className="col-start-1 row-span-2 row-start-2 lg:col-span-2 lg:row-span-1 lg:row-start-1" />
-                <PlayButton playing={playing} onToggle={toggle} disabled={!yt.ready} size={56} quiet={quiet}
-                    className="col-start-2 row-start-2 justify-self-center lg:col-start-1" />
-                <SeekBar clock={mediaClock} duration={yt.duration} onSeek={yt.seek} disabled={!yt.ready}
-                    className="col-span-2 row-start-1 lg:col-span-1 lg:col-start-2 lg:row-start-2" />
-                <div className="col-start-2 row-start-3 flex min-w-0 flex-col gap-1 lg:col-span-2 lg:col-start-1 lg:gap-3">
-                    {synced && (
-                        <NudgeButtons onEarlier={() => setVideoOffset((o) => o + NUDGE_STEP)} onLater={() => setVideoOffset((o) => o - NUDGE_STEP)}
-                            earlierLabel="Atrasar a letra um quarto de segundo" laterLabel="Adiantar a letra um quarto de segundo" />
-                    )}
-                    {syncButton}
-                    {synced && <ShiftChip seconds={-videoOffset} onReset={() => setVideoOffset(0)} />}
-                </div>
+            <div className={challengePlay
+                ? 'flex items-center gap-3'
+                : 'grid grid-cols-[200px_minmax(0,1fr)] grid-rows-[auto_auto_1fr] gap-x-3 gap-y-1 lg:grid-cols-[auto_minmax(0,1fr)] lg:grid-rows-none lg:gap-y-3'}>
+                <YouTubeFrame hostRef={yt.hostRef} compact={challengePlay}
+                    className={challengePlay ? '' : 'col-start-1 row-span-2 row-start-2 lg:col-span-2 lg:row-span-1 lg:row-start-1'} />
+                {challengePlay ? (
+                    <div className="min-w-0 flex-1">
+                        <p className="truncate text-lg font-semibold leading-tight">{data.title}</p>
+                        <p className="truncate text-sm text-muted-foreground">{data.artist}</p>
+                        {excerptLabel ? <span className="mt-1 inline-flex rounded-full bg-card px-2 py-0.5 text-xs tabular-nums text-muted-foreground">{excerptLabel}</span> : null}
+                    </div>
+                ) : (
+                    <>
+                        <PlayButton playing={playing} onToggle={toggle} disabled={!yt.ready} size={56} quiet={quiet}
+                            className="col-start-2 row-start-2 justify-self-center lg:col-start-1" />
+                        <SeekBar clock={mediaClock} duration={yt.duration} onSeek={yt.seek} disabled={!yt.ready}
+                            className="col-span-2 row-start-1 lg:col-span-1 lg:col-start-2 lg:row-start-2" />
+                        <div className="col-start-2 row-start-3 flex min-w-0 flex-col gap-1 lg:col-span-2 lg:col-start-1 lg:gap-3">
+                            {synced && (
+                                <NudgeButtons onEarlier={() => setVideoOffset((o) => o + NUDGE_STEP)} onLater={() => setVideoOffset((o) => o - NUDGE_STEP)}
+                                    earlierLabel="Atrasar a letra um quarto de segundo" laterLabel="Adiantar a letra um quarto de segundo" />
+                            )}
+                            {syncButton}
+                            {synced && <ShiftChip seconds={-videoOffset} onReset={() => setVideoOffset(0)} />}
+                        </div>
+                    </>
+                )}
             </div>
         )
     } else if (hasAudio) {
@@ -337,6 +367,12 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
                     </span>
                 ) : null}
             </div>
+            {onDelete && (
+                <button type="button" onClick={() => setMenuOpen(true)} aria-label="Mais opções da música" aria-haspopup="dialog"
+                    className="grid h-11 w-11 shrink-0 place-items-center rounded-full pressable hover:bg-card">
+                    <DotsThree size={22} />
+                </button>
+            )}
         </div>
     )
 
@@ -353,6 +389,10 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
                         onClick={() => setTab(t.id)}
                         className={`relative z-[1] min-h-[44px] whitespace-nowrap rounded-full px-1 text-[13px] font-medium sm:text-sm transition-colors duration-200 disabled:opacity-40 ${tab === t.id ? 'text-background' : 'text-muted-foreground hover:text-foreground'}`}>
                         {t.label}
+                        {t.id === 'challenge' && toReview && tab !== 'challenge' && (
+                            <span aria-hidden="true" className="absolute right-2 top-2 h-[7px] w-[7px] rounded-full bg-under" />
+                        )}
+                        {t.id === 'challenge' && toReview && <span className="sr-only"> (há expressões a rever)</span>}
                     </button>
                 )
             })}
@@ -366,9 +406,18 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
             {/* Each kind of tab has its own scroll, so the two that cross over don't move each other. */}
             <AnimatePresence initial={false}>
                 {tab === 'challenge' ? (
-                    <ViewFade key="challenge" className={`${panelCls} pb-20`}>
-                        <ChallengeView data={data} language={language} timed={challengeTimed} clock={lyricClock} playing={playing}
-                            controls={challengeControls} challenge={data.challenge} onShowLyrics={() => setTab('lyrics')} />
+                    <ViewFade key="challenge" className={challengePlay
+                        ? 'absolute inset-0 flex min-h-0 flex-col overflow-hidden px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]'
+                        : challengeResult
+                            ? 'absolute inset-0 flex min-h-0 flex-col overflow-hidden px-3'
+                            : `${panelCls} pb-20`}>
+                        {challengeOn ? (
+                            <ChallengeView data={data} language={language} timed={challengeTimed} clock={lyricClock} playing={playing}
+                                controls={challengeControls} challenge={data.challenge} onShowLyrics={() => { setChallengeOn(false); setChallengeStage('intro'); setTab('lyrics') }}
+                                onStage={setChallengeStage} onExcerpt={setExcerptAt} />
+                        ) : (
+                            <PercebidoView data={data} onStart={() => { setChallengeStage('play'); setChallengeOn(true) }} />
+                        )}
                     </ViewFade>
                 ) : tab === 'karaoke' && synced ? (
                     <ViewFade key="karaoke" className={panelCls}>
@@ -433,15 +482,22 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
     )
 
     return (
-        <div className="flex h-[100dvh] w-full flex-col lg:mx-auto lg:grid lg:max-w-6xl lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[minmax(0,1fr)] lg:gap-6 lg:px-4">
-            <div className="flex min-h-0 flex-1 flex-col">
-                {header}
-                {tabs}
+        <div className={`flex h-[100dvh] min-h-[100dvh] w-full flex-col ${challengePlay ? '' : 'lg:mx-auto lg:grid lg:max-w-6xl lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[minmax(0,1fr)] lg:gap-6 lg:px-4'}`}>
+            <div className={`flex min-h-0 flex-1 flex-col ${challengePlay ? 'order-2' : ''}`}>
+                {!challengePlay && header}
+                {!challengePlay && tabs}
                 {lyricsArea}
             </div>
             {(player || desktop) && (
-                <div aria-label="Leitor" role={desktop ? 'complementary' : 'region'}
-                    className="shrink-0 border-t border-border bg-background px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 lg:flex lg:min-h-0 lg:flex-col lg:gap-4 lg:overflow-y-auto lg:border-0 lg:px-0 lg:pb-6 lg:pt-[4.5rem]">
+                <div aria-label="Leitor" role={desktop && !challengePlay ? 'complementary' : 'region'}
+                    hidden={challengeResult && !desktop}
+                    className={`shrink-0 bg-background px-3 ${challengeResult && !desktop ? 'hidden' : ''} ${challengePlay ? 'order-1 header-safe pb-2' : 'border-t border-border pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 lg:flex lg:min-h-0 lg:flex-col lg:gap-4 lg:overflow-y-auto lg:border-0 lg:px-0 lg:pb-6 lg:pt-[4.5rem]'}`}>
+                    {challengePlay && (
+                        <button type="button" onClick={onBack} aria-label="Voltar ao início"
+                            className="mb-2 grid h-11 w-11 place-items-center pressable rounded-full hover:bg-card">
+                            <CaretLeft />
+                        </button>
+                    )}
                     {player}
                     <AnimatePresence>
                         {desktop && verse && <VerseSheet key="panel" verse={verse} variant="panel" {...verseActions} />}
@@ -450,6 +506,12 @@ export default function SongScreen({ data, audioFile, language, onBack }) {
             )}
             <AnimatePresence>
                 {shareIndex !== null && <ShareSheet key="share" data={data} index={shareIndex} expressionsByLine={expressionsByLine} desktop={desktop} onClose={closeShare} />}
+            </AnimatePresence>
+            <AnimatePresence>
+                {menuOpen && onDelete && (
+                    <SongMenu key="menu" title={data.title} subtitle={data.artist} onClose={() => setMenuOpen(false)}
+                        onDelete={() => { setMenuOpen(false); onDelete() }} />
+                )}
             </AnimatePresence>
         </div>
     )

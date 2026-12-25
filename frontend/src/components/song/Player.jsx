@@ -105,9 +105,10 @@ export function useYouTube(videoId, { clock, onError }) {
 
 // The video frame. On a phone it is a 200 px square; on a computer it fills the column at 200 px high.
 // Only CSS tells the two apart: moving the frame in the page would stop the video.
-export function YouTubeFrame({ hostRef, className = '' }) {
+export function YouTubeFrame({ hostRef, className = '', compact = false }) {
+    const size = compact ? 'h-[112px] w-[112px]' : 'h-[200px] w-[200px] lg:w-full'
     return (
-        <div className={`h-[200px] w-[200px] shrink-0 overflow-hidden rounded-voice bg-black lg:w-full ${className}`}>
+        <div className={`${size} shrink-0 overflow-hidden rounded-voice bg-black ${className}`}>
             <div ref={hostRef} title="A música no YouTube" className="h-full w-full" />
         </div>
     )

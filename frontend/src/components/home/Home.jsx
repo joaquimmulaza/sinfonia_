@@ -1,25 +1,34 @@
-import React, { useCallback, useId, useRef, useState } from 'react'
-import { SearchIcon, LinkIcon, UploadIcon, MusicNote } from '../icons'
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { SearchIcon, LinkIcon, UploadIcon, KaraokeIcon, MusicNote, Warning, Close } from '../icons'
 import { languages, isAudioFile, LINK_PATTERN, linkKind } from '@/lib/songInput'
+import { DURATION, EASE_OUT } from '@/lib/motion'
 
-const MODES = [
-    { id: 'search', label: 'Pesquisar' },
-    { id: 'link', label: 'Link' },
-    { id: 'file', label: 'Ficheiro' },
-]
+// Arrow up, Phosphor regular: the one action once there is something to look for.
+const ArrowUp = ({ size = 20 }) => (
+    <svg width={size} height={size} viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" focusable="false">
+        <path d="M205.66,117.66a8,8,0,0,1-11.32,0L136,59.31V216a8,8,0,0,1-16,0V59.31L61.66,117.66a8,8,0,0,1-11.32-11.32l72-72a8,8,0,0,1,11.32,0l72,72A8,8,0,0,1,205.66,117.66Z" />
+    </svg>
+)
 
-// The home screen: one field that changes with the way the user chooses the song.
-// A pill slides between the three ways (200 ms), so it reads as one box changing shape, not three screens.
-export default function Home({ onAnalyze, onFileChosen, initialMode = 'search' }) {
-    const [mode, setMode] = useState(initialMode)
+// The start screen's one field (proposal B): a song's name or a link, recognised by itself, so
+// there are no tabs to choose between (one choice in place of three; Saffer, feedback next to the
+// trigger). Empty, it offers a file and listening around you; with something in it, those two give
+// way to the one orange action.
+export default function Home({ onAnalyze, onFileChosen, initialMode = 'search', onDetect, error = '', onRetry, offline = false }) {
+    const reduce = useReducedMotion()
     const [language, setLanguage] = useState(languages[1]) // Portuguese
-    const [query, setQuery] = useState('')
-    const [url, setUrl] = useState('')
+    const [text, setText] = useState('')
     const [file, setFile] = useState(null)
     const [fileError, setFileError] = useState('')
     const [dragging, setDragging] = useState(false)
     const fileInput = useRef(null)
+    const fileButton = useRef(null)
     const langId = useId()
+
+    useEffect(() => {
+        if (initialMode === 'file') fileButton.current?.focus()
+    }, [initialMode])
 
     const pickFile = useCallback((candidate) => {
         if (isAudioFile(candidate)) {
@@ -38,125 +47,84 @@ export default function Home({ onAnalyze, onFileChosen, initialMode = 'search' }
         if (e.dataTransfer.files.length > 0) pickFile(e.dataTransfer.files[0])
     }, [pickFile])
 
-    const kind = linkKind(url)
-    const canSubmit =
-        (mode === 'search' && query.trim().length >= 2) ||
-        (mode === 'link' && LINK_PATTERN.test(url)) ||
-        (mode === 'file' && !!file)
+    const value = text.trim()
+    const looksLikeLink = /^(https?:\/\/|www\.|open\.spotify|youtu|music\.apple)/i.test(value)
+    const isLink = LINK_PATTERN.test(value)
+    const kind = isLink ? linkKind(value) : null
+    const mode = file ? 'file' : looksLikeLink ? 'link' : 'search'
+    const canSubmit = !offline && (Boolean(file) || (mode === 'link' && isLink) || (mode === 'search' && value.length >= 2))
+    const empty = !file && !value
 
     const submit = (e) => {
         e?.preventDefault()
         if (!canSubmit) return
-        if (mode === 'search') onAnalyze({ mode, query: query.trim(), language })
-        if (mode === 'link') onAnalyze({ mode, url: url.trim(), language })
         if (mode === 'file') onAnalyze({ mode, file, language })
+        else if (mode === 'link') onAnalyze({ mode, url: value, language })
+        else onAnalyze({ mode, query: value, language })
     }
 
-    const onTabsKey = (e) => {
-        const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
-        if (!step) return
-        e.preventDefault()
-        const order = MODES.map((m) => m.id)
-        const next = order[(order.indexOf(mode) + step + order.length) % order.length]
-        setMode(next)
-        requestAnimationFrame(() => document.getElementById(`tab-${next}`)?.focus())
+    const swap = {
+        initial: { opacity: 0 }, animate: { opacity: 1, transition: { duration: DURATION.press, ease: EASE_OUT } },
+        exit: { opacity: 0, transition: { duration: reduce ? 0 : DURATION.exit } },
     }
-
-    const modeIndex = MODES.findIndex((m) => m.id === mode)
+    const note = file ? '' : kind ? `Link do ${kind} reconhecido`
+        : looksLikeLink ? 'Cola um link de uma música do Spotify ou do Apple Music, ou de um vídeo do YouTube.'
+            : initialMode === 'file' && empty ? 'Escolhe ou arrasta o ficheiro da música.' : ''
 
     return (
-        <form
-            onSubmit={submit}
-            className="mx-auto flex w-full max-w-md flex-col gap-4"
-        >
-            <h1 className="mt-6 text-balance text-[2rem] font-semibold leading-[1.05] tracking-[-0.025em] sm:text-[2.5rem]">
-                O que diz esta música, de verdade?
-            </h1>
-
-            <div role="tablist" aria-label="Como escolher a música" onKeyDown={onTabsKey}
-                className="relative grid grid-cols-3 rounded-full bg-card p-1">
-                <span aria-hidden="true"
-                    className="absolute bottom-1 left-1 top-1 w-[calc((100%-0.5rem)/3)] rounded-full bg-foreground transition-transform duration-200 ease-in-out-strong motion-reduce:transition-none"
-                    style={{ transform: `translateX(${modeIndex * 100}%)` }} />
-                {MODES.map(({ id, label }) => (
-                    <button key={id} type="button" role="tab" id={`tab-${id}`}
-                        tabIndex={mode === id ? 0 : -1} aria-selected={mode === id}
-                        onClick={() => setMode(id)}
-                        className={`relative z-[1] min-h-[44px] rounded-full text-sm font-medium transition-colors duration-200 ease-out ${mode === id ? 'text-background' : 'text-muted-foreground hover:text-foreground'}`}>
-                        {label}
-                    </button>
-                ))}
-            </div>
-
-            {mode === 'search' && (
-                <div className="flex flex-col gap-2">
-                    <label htmlFor="song-search" className="sr-only">Nome da música e artista</label>
-                    <div className="flex min-h-[56px] items-center gap-3 rounded-voice bg-card px-4 text-muted-foreground focus-within:ring-2 focus-within:ring-ring">
-                        <SearchIcon />
-                        <input id="song-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)}
-                            placeholder="Nome da música e artista" maxLength={200} autoComplete="off"
-                            className="min-w-0 flex-1 bg-transparent py-3.5 text-base text-foreground placeholder:text-muted-foreground focus:outline-none" />
-                    </div>
-                </div>
-            )}
-
-            {mode === 'link' && (
-                <div className="flex flex-col gap-2">
-                    <label htmlFor="song-link" className="sr-only">Link do Spotify, do YouTube ou do Apple Music</label>
-                    <div className={`flex min-h-[56px] items-center gap-3 rounded-voice bg-card px-4 text-muted-foreground focus-within:ring-2 focus-within:ring-ring ${kind ? 'shadow-[inset_0_0_0_1.5px_hsl(var(--tongue))]' : ''}`}>
-                        {kind ? <LinkIcon className="text-foreground" /> : <SearchIcon />}
-                        <input id="song-link" type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)}
-                            placeholder="Link do Spotify, YouTube ou Apple Music" maxLength={500} autoComplete="off"
-                            className="min-w-0 flex-1 bg-transparent py-3.5 text-base text-foreground placeholder:text-muted-foreground focus:outline-none" />
-                    </div>
-                    <p aria-live="polite" className={`ml-2 min-h-[20px] text-sm ${kind ? 'text-tongue' : 'text-destructive'}`}>
-                        {kind ? `Link do ${kind} reconhecido` : url ? 'Cola um link de uma música do Spotify ou do Apple Music, ou de um vídeo do YouTube.' : ''}
-                    </p>
-                </div>
-            )}
-
-            {mode === 'file' && (
-                <div className="flex flex-col gap-2">
-                    <input ref={fileInput} id="file-upload" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac"
-                        className="hidden" onChange={(e) => e.target.files.length > 0 && pickFile(e.target.files[0])} />
-                    <div role="button" tabIndex={0}
-                        aria-label={file ? `Ficheiro escolhido: ${file.name}. Escolher outro` : 'Escolher um ficheiro de música'}
-                        aria-describedby={fileError ? 'file-error' : undefined}
-                        onClick={() => fileInput.current?.click()}
-                        onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault()
-                                fileInput.current?.click()
-                            }
-                        }}
-                        onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
-                        onDragLeave={(e) => { e.preventDefault(); setDragging(false) }}
-                        onDrop={onDrop}
-                        className="relative flex min-h-[112px] cursor-pointer items-center gap-4 rounded-voice bg-card px-4 py-4">
-                        <span aria-hidden="true" data-testid="drop-outline"
-                            className={`pointer-events-none absolute inset-0 rounded-[inherit] border-[1.5px] border-tongue transition-opacity duration-150 ease-out ${dragging || file ? 'opacity-100' : 'opacity-0'}`} />
-                        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-background text-muted-foreground">
-                            {file ? <MusicNote /> : <UploadIcon />}
+        <form onSubmit={submit} className="flex w-full flex-col gap-3">
+            <input ref={fileInput} id="file-upload" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac"
+                className="hidden" onChange={(e) => e.target.files.length > 0 && pickFile(e.target.files[0])} />
+            <div role="search"
+                onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
+                onDragLeave={(e) => { e.preventDefault(); setDragging(false) }}
+                onDrop={onDrop}
+                data-testid="song-field"
+                className={`flex min-h-[56px] items-center gap-1.5 rounded-voice bg-card py-1.5 pl-4 pr-1.5 text-muted-foreground transition-shadow duration-150 ease-out focus-within:ring-2 focus-within:ring-ring ${kind || dragging || file ? 'shadow-[inset_0_0_0_1.5px_hsl(var(--tongue))]' : ''}`}>
+                {file ? <MusicNote className="shrink-0 text-foreground" /> : kind ? <LinkIcon className="shrink-0 text-foreground" /> : <SearchIcon />}
+                {file ? (
+                    <span className="flex min-w-0 flex-1 items-center gap-2 pl-1">
+                        <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium text-foreground">{file.name}</span>
+                            <span className="block text-sm tabular-nums">{(file.size / (1024 * 1024)).toFixed(1)} MB</span>
                         </span>
-                        <span className="min-w-0">
-                            {file ? (
-                                <>
-                                    <span className="block break-all font-medium">{file.name}</span>
-                                    <span className="block text-sm tabular-nums text-muted-foreground">{(file.size / (1024 * 1024)).toFixed(1)} MB</span>
-                                </>
-                            ) : (
-                                <>
-                                    <span className="block font-medium">Escolhe ou arrasta a música</span>
-                                    <span className="block text-sm text-muted-foreground">Só um excerto é enviado para a reconhecer.</span>
-                                </>
+                        <button type="button" onClick={() => { setFile(null); if (fileInput.current) fileInput.current.value = '' }} aria-label="Tirar o ficheiro"
+                            className="grid h-11 w-11 shrink-0 place-items-center rounded-full pressable hover:text-foreground"><Close size={18} /></button>
+                    </span>
+                ) : (
+                    <>
+                        <label htmlFor="song-search" className="sr-only">Nome da música ou link</label>
+                        <input id="song-search" type="search" value={text} onChange={(e) => setText(e.target.value)} disabled={offline}
+                            placeholder={offline ? 'Precisas de internet para procurar' : 'Nome da música ou link'} maxLength={500} autoComplete="off"
+                            enterKeyHint="search"
+                            className="min-w-0 flex-1 bg-transparent py-3 pl-1 text-base text-foreground placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed" />
+                    </>
+                )}
+                <AnimatePresence mode="popLayout" initial={false}>
+                    {!offline && empty && (
+                        <motion.span key="tools" {...swap} className="flex shrink-0 items-center">
+                            <button ref={fileButton} type="button" onClick={() => fileInput.current?.click()} aria-label="Escolher um ficheiro de música"
+                                className="grid h-11 w-11 place-items-center rounded-full pressable hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"><UploadIcon size={20} /></button>
+                            {onDetect && (
+                                <button type="button" onClick={onDetect} aria-haspopup="dialog" aria-label="Detetar o que estás a ouvir"
+                                    className="grid h-11 w-11 place-items-center rounded-full pressable hover:text-foreground"><KaraokeIcon size={22} /></button>
                             )}
-                        </span>
-                    </div>
-                    {fileError && <p id="file-error" role="alert" className="ml-2 text-sm text-destructive">{fileError}</p>}
-                </div>
-            )}
+                        </motion.span>
+                    )}
+                    {!offline && !empty && (
+                        <motion.span key="send" {...swap} className="shrink-0">
+                            <button type="submit" disabled={!canSubmit} aria-label="Ver o significado"
+                                className="grid h-11 w-11 place-items-center rounded-full bg-primary text-primary-foreground pressable disabled:bg-background disabled:text-muted-foreground">
+                                <ArrowUp />
+                            </button>
+                        </motion.span>
+                    )}
+                </AnimatePresence>
+            </div>
+            <p aria-live="polite" className={`-mt-1 ml-1 min-h-0 text-sm empty:hidden ${kind ? 'text-tongue' : looksLikeLink ? 'text-destructive' : 'text-muted-foreground'}`}>{note}</p>
+            {fileError && <p id="file-error" role="alert" className="ml-1 text-sm text-destructive">{fileError}</p>}
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
                 <label htmlFor={langId} className="text-sm text-muted-foreground">Traduzir para</label>
                 <select id={langId} value={language.id}
                     onChange={(e) => setLanguage(languages.find((l) => l.id === e.target.value))}
@@ -165,10 +133,20 @@ export default function Home({ onAnalyze, onFileChosen, initialMode = 'search' }
                 </select>
             </div>
 
-            <button type="submit" disabled={!canSubmit}
-                className="min-h-[52px] rounded-full bg-primary text-[17px] font-semibold text-primary-foreground pressable disabled:bg-card disabled:text-muted-foreground">
-                Ver o significado
-            </button>
+            {error && (
+                <div role="alert" className="flex items-start gap-3 rounded-voice bg-card p-4">
+                    <Warning className="mt-0.5 shrink-0 text-under" />
+                    <div className="min-w-0 flex-1">
+                        <p className="font-semibold">Não conseguimos analisar a música</p>
+                        <p className="text-sm leading-relaxed text-muted-foreground">{error}</p>
+                        {onRetry && canSubmit && (
+                            <button type="submit" className="mt-3 min-h-[44px] rounded-full px-4 text-sm shadow-[inset_0_0_0_1.5px_hsl(var(--muted-foreground))] pressable">
+                                Tentar outra vez
+                            </button>
+                        )}
+                    </div>
+                </div>
+            )}
         </form>
     )
 }

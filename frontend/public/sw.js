@@ -2,7 +2,7 @@
 // API calls go to another origin and are never cached here.
 // The build adds its own hash to this (see vite.config.js), so every deploy is a new service worker and
 // an open app hears about it (src/lib/registerServiceWorker.js).
-const VERSION = 'v7'
+const VERSION = 'v9'
 const SHELL_CACHE = `sinfonia-shell-${VERSION}`
 const ASSET_CACHE = `sinfonia-assets-${VERSION}`
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png']
@@ -64,6 +64,11 @@ self.addEventListener('fetch', (event) => {
     if (request.method !== 'GET') return
     const url = new URL(request.url)
     if (url.origin !== self.location.origin) return
+    // Challenge links and OG images are their own documents: never store them as the home shell.
+    if (url.pathname.startsWith('/d/') || url.pathname.startsWith('/api/')) {
+        event.respondWith(fetch(request).catch(() => caches.match('/')))
+        return
+    }
 
     // Pages: network first and never from the browser's own cache, so a new deploy shows up; the cached
     // shell when offline. Only a good page replaces the shell.
@@ -71,7 +76,7 @@ self.addEventListener('fetch', (event) => {
         event.respondWith(
             fetch(request, { cache: 'no-cache' })
                 .then((response) => {
-                    if (response.ok && !response.redirected && (response.headers.get('content-type') || '').includes('text/html')) {
+                    if (url.pathname === '/' && response.ok && !response.redirected && (response.headers.get('content-type') || '').includes('text/html')) {
                         const copy = response.clone()
                         event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.put('/', copy)))
                     }

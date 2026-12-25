@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildChallenge, decodeChallenge, encodeChallenge, gridText, isProperName, isRight, lineWords, normalize, pickListenItems, pickMeaningItems, resultFor, selectChallengeWords, summarize, wordContext } from './challenge'
+import { buildChallenge, challengeCodeFromLocation, challengeUrl, decodeChallenge, gridCode, gridFromCode, together, encodeChallenge, gridText, isProperName, isRight, lineWords, normalize, pickListenItems, pickMeaningItems, resultFor, selectChallengeWords, summarize, wordContext } from './challenge'
 
 const LINES = [
     'Intro sounds here tonight', 'I want all of the beef, I am not vegan', 'Call me Baby Hov, I control the rock',
@@ -114,7 +114,7 @@ describe('challenge links', () => {
     it('round-trips the song, seed and score to beat', () => {
         const code = encodeChallenge({ trackId: 42, language: 'Portuguese', seed: 99, correct: 7, total: 8, onTime: 3, title: 'Canção ção', artist: 'Lil Baby' })
         expect(code).not.toMatch(/[+/=]/)
-        expect(decodeChallenge(code)).toEqual({ trackId: '42', language: 'Portuguese', seed: 99, correct: 7, total: 8, onTime: 3, title: 'Canção ção', artist: 'Lil Baby' })
+        expect(decodeChallenge(code)).toEqual({ trackId: '42', language: 'Portuguese', seed: 99, correct: 7, total: 8, onTime: 3, title: 'Canção ção', artist: 'Lil Baby', results: null, replyTo: null, shareLocale: null })
     })
 
     it('refuses broken or odd links', () => {
@@ -122,5 +122,49 @@ describe('challenge links', () => {
         expect(decodeChallenge('')).toBeNull()
         const bad = encodeChallenge({ trackId: '../x', language: 'Portuguese', seed: 1 })
         expect(decodeChallenge(bad)).toBeNull()
+    })
+
+    it('makes a short /d/{code} link and still reads the old ?desafio= address', () => {
+        const code = encodeChallenge({ trackId: 42, language: 'Portuguese', seed: 9, correct: 6, total: 8, onTime: 1, title: 'T', artist: 'A' })
+        expect(challengeUrl('https://sinfonia.test', code)).toBe(`https://sinfonia.test/d/${code}`)
+        expect(challengeCodeFromLocation({ pathname: `/d/${code}`, search: '' })).toBe(code)
+        expect(challengeCodeFromLocation({ pathname: `/d/${code}/`, search: '?utm=1' })).toBe(code)
+        expect(challengeCodeFromLocation({ pathname: '/', search: `?desafio=${code}` })).toBe(code)
+        expect(challengeCodeFromLocation({ pathname: '/', search: `?x=1&desafio=${code}` })).toBe(code)
+        expect(challengeCodeFromLocation({ pathname: '/d/', search: '' })).toBeNull()
+    })
+
+    it('keeps the sharer interface locale, and leaves old links without it', () => {
+        const fresh = encodeChallenge({ trackId: 42, language: 'English', seed: 4, correct: 6, total: 8, onTime: 1, title: 'T', artist: 'A', shareLocale: 'pt' })
+        expect(decodeChallenge(fresh).shareLocale).toBe('pt')
+        expect(decodeChallenge(fresh).language).toBe('English')
+        const legacy = encodeChallenge({ trackId: 42, language: 'English', seed: 4, correct: 6, total: 8, onTime: 1, title: 'T', artist: 'A' })
+        expect(decodeChallenge(legacy).shareLocale).toBeNull()
+        expect(decodeChallenge(legacy).language).toBe('English')
+    })
+})
+
+describe('encontro', () => {
+    it('carries the grid in the link and reads it back', () => {
+        const results = ['now', 'first', 'missed', 'second', 'first', 'missed', 'first', 'now']
+        const code = encodeChallenge({ trackId: 7, language: 'English', seed: 3, correct: 6, total: 8, onTime: 2, title: 'T', artist: 'A', results })
+        expect(decodeChallenge(code).results).toEqual(results)
+    })
+    it('says which song a challenge answers', () => {
+        const code = encodeChallenge({ trackId: 7, language: 'English', seed: 3, correct: 6, total: 8, onTime: 0, title: 'T', artist: 'A', replyTo: { title: 'Canção da Ana' } })
+        expect(decodeChallenge(code).replyTo).toEqual({ title: 'Canção da Ana' })
+    })
+    it('ignores a broken grid', () => {
+        expect(gridFromCode('nfx')).toBeNull()
+        expect(gridFromCode('')).toBeNull()
+        expect(gridFromCode('n'.repeat(21))).toBeNull()
+        expect(gridCode(['first', 'missed'])).toBe('fm')
+    })
+    it('counts what both understood, question by question', () => {
+        const mine = ['first', 'missed', 'second', 'first']
+        const theirs = ['now', 'first', 'missed', 'second']
+        expect(together(mine, theirs)).toEqual({ both: [true, false, false, true], count: 2, total: 4 })
+        expect(together(mine, ['first'])).toBeNull()
+        expect(together(mine, null)).toBeNull()
     })
 })
