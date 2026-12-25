@@ -10,7 +10,7 @@ export default function LevelMark({ level, size = 28, className = '' }) {
     if (!level) return null
     const id = `lm-${level}-${size}`
     return (
-        <svg viewBox="90 90 332 332" width={size} height={size} className={className} aria-hidden="true">
+        <svg viewBox="90 90 332 332" width={size} height={size} className={`shrink-0 ${className}`.trim()} aria-hidden="true">
             <defs><clipPath id={id}><path d={A} /></clipPath></defs>
             {level === 'none'
                 ? <path d={A} fill="none" stroke="#B8BEDD" strokeWidth="14" />

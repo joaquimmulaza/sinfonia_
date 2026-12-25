@@ -34,6 +34,18 @@ function fallbackHtml(tags) {
     return `<!doctype html><html lang="${escapeHtml(tags.lang || 'pt')}"><head><meta charset="utf-8" />${tags.html}</head><body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body></html>`
 }
 
+function withShareTags(html, tags, title) {
+    const titleTag = `<title>${escapeHtml(title)}</title>`
+    const titled = /<title>[\s\S]*?<\/title>/i.test(html)
+        ? html.replace(/<title>[\s\S]*?<\/title>/i, titleTag)
+        : html
+    const extra = /<title>[\s\S]*?<\/title>/i.test(html)
+        ? tags.replace(/<title>[\s\S]*?<\/title>\n?/, '')
+        : tags
+    if (titled.includes('</head>')) return titled.replace('</head>', `    ${extra}\n  </head>`)
+    return `${extra}${titled}`
+}
+
 export default async function handler(request) {
     const url = new URL(request.url)
     const parts = url.pathname.split('/').filter(Boolean)
@@ -52,8 +64,7 @@ export default async function handler(request) {
     } catch { /* local or cold start: the fallback still carries the tags and boots the SPA */ }
 
     if (!html) html = fallbackHtml({ html: tags, lang: copy.lang })
-    else if (html.includes('</head>')) html = html.replace('</head>', `    ${tags}\n  </head>`)
-    else html = `${tags}${html}`
+    else html = withShareTags(html, tags, copy.title)
 
     return new Response(html, {
         headers: {
