@@ -31,7 +31,7 @@ function metaTags({ title, description, alt, image, page, lang }) {
 }
 
 function fallbackHtml(tags) {
-    return `<!doctype html><html lang="pt"><head><meta charset="utf-8" />${tags}</head><body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body></html>`
+    return `<!doctype html><html lang="${escapeHtml(tags.lang || 'pt')}"><head><meta charset="utf-8" />${tags.html}</head><body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body></html>`
 }
 
 export default async function handler(request) {
@@ -51,7 +51,7 @@ export default async function handler(request) {
         if (spa.ok) html = await spa.text()
     } catch { /* local or cold start: the fallback still carries the tags and boots the SPA */ }
 
-    if (!html) html = fallbackHtml(tags)
+    if (!html) html = fallbackHtml({ html: tags, lang: copy.lang })
     else if (html.includes('</head>')) html = html.replace('</head>', `    ${tags}\n  </head>`)
     else html = `${tags}${html}`
 

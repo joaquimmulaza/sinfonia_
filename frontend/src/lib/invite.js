@@ -1,5 +1,6 @@
-// Friend-challenge copy, in the seven song languages the app already knows. `l` is the language
-// name stored in the challenge payload (Portuguese, English, …). Portuguese is the default.
+// Friend-challenge copy, in the seven languages the app already knows.
+// `shareLocale` is the sharer's interface locale (pt, en, …). Older links only carry `l`,
+// the song language name (Portuguese, English, …). Portuguese is the default.
 
 const LANG = {
     Portuguese: 'pt', English: 'en', Spanish: 'es', French: 'fr', German: 'de', Italian: 'it', Japanese: 'ja',
@@ -7,6 +8,25 @@ const LANG = {
 }
 
 export const inviteLang = (l) => LANG[l] || 'pt'
+
+// Prefer the interface locale. Links saved before `sl` existed still read `l`.
+export const shareLocaleOf = (shareLocale, language) => inviteLang(shareLocale || language || 'pt')
+
+const SCORE = {
+    pt: (x, n) => `${x} de ${n}`,
+    en: (x, n) => `${x} of ${n}`,
+    es: (x, n) => `${x} de ${n}`,
+    fr: (x, n) => `${x} sur ${n}`,
+    de: (x, n) => `${x} von ${n}`,
+    it: (x, n) => `${x} su ${n}`,
+    ja: (x, n) => `${n}問中${x}問`,
+}
+
+export function scoreLabel(correct, total, shareLocale, language) {
+    const x = correct ?? 0
+    const n = total ?? 8
+    return (SCORE[shareLocaleOf(shareLocale, language)] || SCORE.pt)(x, n)
+}
 
 const COPY = {
     pt: {
@@ -41,23 +61,23 @@ const COPY = {
     },
     fr: {
         invite: ({ title, artist, x, n, link }) =>
-            `Je te défie de comprendre les paroles de « ${title} », de ${artist}. J'en ai compris ${x} sur ${n}. Et toi ?\nRelève le défi : ${link}`,
+            `Je te défie de comprendre les paroles de «\u00a0${title}\u00a0», de ${artist}. J'en ai compris ${x} sur ${n}. Et toi ?\nRelève le défi : ${link}`,
         reply: ({ title, artist, x, n, link, replyTitle }) =>
-            `Je réponds à ton défi de « ${replyTitle} » avec « ${title} », de ${artist}. J'en ai compris ${x} sur ${n}. Et toi ?\nRelève le défi : ${link}`,
-        ogTitle: ({ title }) => `On te défie : tu comprends « ${title} » ?`,
-        ogReply: ({ title }) => `On a répondu à ton défi de « ${title} »`,
+            `Je réponds à ton défi de «\u00a0${replyTitle}\u00a0» avec «\u00a0${title}\u00a0», de ${artist}. J'en ai compris ${x} sur ${n}. Et toi ?\nRelève le défi : ${link}`,
+        ogTitle: ({ title }) => `On te défie : tu comprends «\u00a0${title}\u00a0» ?`,
+        ogReply: ({ title }) => `On a répondu à ton défi de «\u00a0${title}\u00a0»`,
         ogDescription: '8 questions sur les paroles. Sans compte.',
-        ogAlt: ({ title, artist, x, n }) => `Carte du défi de « ${title} », de ${artist} : ${x} sur ${n}.`,
+        ogAlt: ({ title, artist, x, n }) => `Carte du défi de «\u00a0${title}\u00a0», de ${artist} : ${x} sur ${n}.`,
     },
     de: {
         invite: ({ title, artist, x, n, link }) =>
-            `Ich fordere dich heraus, den Text von «${title}» von ${artist} zu verstehen. Ich habe ${x} von ${n} verstanden. Und du?\nNimm die Herausforderung an: ${link}`,
+            `Ich fordere dich heraus, den Text von «${title}», ${artist}, zu verstehen. Ich habe ${x} von ${n} verstanden. Und du?\nNimm die Herausforderung an: ${link}`,
         reply: ({ title, artist, x, n, link, replyTitle }) =>
-            `Ich antworte auf deine Herausforderung zu «${replyTitle}» mit «${title}» von ${artist}. Ich habe ${x} von ${n} verstanden. Und du?\nNimm die Herausforderung an: ${link}`,
+            `Ich antworte auf deine Herausforderung zu «${replyTitle}» mit «${title}», ${artist}. Ich habe ${x} von ${n} verstanden. Und du?\nNimm die Herausforderung an: ${link}`,
         ogTitle: ({ title }) => `Du wurdest herausgefordert: Verstehst du «${title}»?`,
         ogReply: ({ title }) => `Jemand hat deine Herausforderung zu «${title}» beantwortet`,
         ogDescription: '8 Fragen zum Songtext. Ohne Konto.',
-        ogAlt: ({ title, artist, x, n }) => `Herausforderungskarte zu «${title}» von ${artist}: ${x} von ${n}.`,
+        ogAlt: ({ title, artist, x, n }) => `Herausforderungskarte zu «${title}», ${artist}: ${x} von ${n}.`,
     },
     it: {
         invite: ({ title, artist, x, n, link }) =>
@@ -71,9 +91,9 @@ const COPY = {
     },
     ja: {
         invite: ({ title, artist, x, n, link }) =>
-            `「${title}」（${artist}）の歌詞がわかるか挑戦するよ。${n}問中${x}問わかった。あなたは？\n挑戦を受ける: ${link}`,
+            `「${title}」（${artist}）の歌詞がわかるか挑戦するよ。${n}問中${x}問わかった。何問わかる？\n挑戦を受ける: ${link}`,
         reply: ({ title, artist, x, n, link, replyTitle }) =>
-            `「${replyTitle}」への挑戦に、「${title}」（${artist}）で返すよ。${n}問中${x}問わかった。あなたは？\n挑戦を受ける: ${link}`,
+            `「${replyTitle}」への挑戦に、「${title}」（${artist}）で返すよ。${n}問中${x}問わかった。何問わかる？\n挑戦を受ける: ${link}`,
         ogTitle: ({ title }) => `挑戦状：「${title}」わかる？`,
         ogReply: ({ title }) => `「${title}」の挑戦に返事が来たよ`,
         ogDescription: '歌詞についての8問。アカウント不要。',
@@ -81,20 +101,20 @@ const COPY = {
     },
 }
 
-const pack = (l) => COPY[inviteLang(l)] || COPY.pt
+const pack = (shareLocale, language) => COPY[shareLocaleOf(shareLocale, language)] || COPY.pt
 
-export function inviteMessage({ language, title, artist, correct, total, link, replyTo }) {
+export function inviteMessage({ shareLocale, language, title, artist, correct, total, link, replyTo }) {
     const song = title || ''
     const who = artist || ''
     const x = correct ?? 0
     const n = total ?? 8
-    const copy = pack(language)
+    const copy = pack(shareLocale, language)
     const payload = { title: song, artist: who, x, n, link: link || '', replyTitle: replyTo?.title || '' }
     return replyTo?.title ? copy.reply(payload) : copy.invite(payload)
 }
 
 export function ogCopy(challenge) {
-    const copy = pack(challenge?.language)
+    const copy = pack(challenge?.shareLocale, challenge?.language)
     const title = challenge?.title || ''
     const artist = challenge?.artist || ''
     const x = challenge?.correct ?? 0
@@ -104,6 +124,6 @@ export function ogCopy(challenge) {
         title: reply ? copy.ogReply({ title }) : copy.ogTitle({ title }),
         description: copy.ogDescription,
         alt: copy.ogAlt({ title, artist, x, n }),
-        lang: inviteLang(challenge?.language),
+        lang: shareLocaleOf(challenge?.shareLocale, challenge?.language),
     }
 }

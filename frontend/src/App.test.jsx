@@ -1204,7 +1204,8 @@ describe('Proposal B: saved songs, the song menu and the Caderno', () => {
 
         await user.click(screen.getByRole('button', { name: /bohemian rhapsody/i }));
         await user.click(await screen.findByRole('tab', { name: 'Percebido' }));
-        expect(screen.getByText('Ainda sem nível')).toBeInTheDocument();
+        expect(screen.getByText('Sem nível')).toBeInTheDocument();
+        expect(screen.getByText('Ainda não fizeste um desafio nesta música.')).toBeInTheDocument();
         expect(screen.getByText(/Domino: 8 de 8 depois de 24 horas/)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /fazer o desafio · 8 perguntas/i })).toBeInTheDocument();
     });

@@ -114,7 +114,7 @@ describe('challenge links', () => {
     it('round-trips the song, seed and score to beat', () => {
         const code = encodeChallenge({ trackId: 42, language: 'Portuguese', seed: 99, correct: 7, total: 8, onTime: 3, title: 'Canção ção', artist: 'Lil Baby' })
         expect(code).not.toMatch(/[+/=]/)
-        expect(decodeChallenge(code)).toEqual({ trackId: '42', language: 'Portuguese', seed: 99, correct: 7, total: 8, onTime: 3, title: 'Canção ção', artist: 'Lil Baby', results: null, replyTo: null })
+        expect(decodeChallenge(code)).toEqual({ trackId: '42', language: 'Portuguese', seed: 99, correct: 7, total: 8, onTime: 3, title: 'Canção ção', artist: 'Lil Baby', results: null, replyTo: null, shareLocale: null })
     })
 
     it('refuses broken or odd links', () => {
@@ -132,6 +132,15 @@ describe('challenge links', () => {
         expect(challengeCodeFromLocation({ pathname: '/', search: `?desafio=${code}` })).toBe(code)
         expect(challengeCodeFromLocation({ pathname: '/', search: `?x=1&desafio=${code}` })).toBe(code)
         expect(challengeCodeFromLocation({ pathname: '/d/', search: '' })).toBeNull()
+    })
+
+    it('keeps the sharer interface locale, and leaves old links without it', () => {
+        const fresh = encodeChallenge({ trackId: 42, language: 'English', seed: 4, correct: 6, total: 8, onTime: 1, title: 'T', artist: 'A', shareLocale: 'pt' })
+        expect(decodeChallenge(fresh).shareLocale).toBe('pt')
+        expect(decodeChallenge(fresh).language).toBe('English')
+        const legacy = encodeChallenge({ trackId: 42, language: 'English', seed: 4, correct: 6, total: 8, onTime: 1, title: 'T', artist: 'A' })
+        expect(decodeChallenge(legacy).shareLocale).toBeNull()
+        expect(decodeChallenge(legacy).language).toBe('English')
     })
 })
 

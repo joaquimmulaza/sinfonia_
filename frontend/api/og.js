@@ -16,7 +16,7 @@ export default {
         return new ImageResponse(ogCardElement(challenge), {
             width: OG_SIZE.width,
             height: OG_SIZE.height,
-            headers: { 'cache-control': 'public, max-age=86400, immutable' },
+            headers: { 'cache-control': 'public, immutable, s-maxage=31536000, max-age=31536000' },
         })
     },
 }

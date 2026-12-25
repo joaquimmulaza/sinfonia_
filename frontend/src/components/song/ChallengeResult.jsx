@@ -57,13 +57,13 @@ export default function ChallengeResult({ data, language, items, results, record
     const reply = pendingReply()
     const replyingTo = challenge?.source !== 'friend' && reply && reply.title !== data?.title ? reply : null
     const code = data?.trackId
-        ? encodeChallenge({ trackId: data.trackId, language, seed, correct: summary.correct, total: summary.total, onTime: summary.onTime, title: data.title, artist: data.artist, results, replyTo: replyingTo })
+        ? encodeChallenge({ trackId: data.trackId, language, seed, correct: summary.correct, total: summary.total, onTime: summary.onTime, title: data.title, artist: data.artist, results, replyTo: replyingTo, shareLocale: 'pt' })
         : null
     const link = code ? challengeUrl(window.location.origin, code) : null
     const song = [data?.title, data?.artist].filter(Boolean).join(' · ')
     const shareText = `${song} no Sinfonia: ${summary.correct} de ${summary.total}${link ? `\n${link}` : ''}`
     const friendText = inviteMessage({
-        language, title: data?.title, artist: data?.artist, correct: summary.correct, total: summary.total, link, replyTo: replyingTo,
+        shareLocale: 'pt', language, title: data?.title, artist: data?.artist, correct: summary.correct, total: summary.total, link, replyTo: replyingTo,
     })
     const toBeat = challenge?.source === 'friend' ? challenge.toBeat : null
     const encontro = toBeat?.results ? together(results, toBeat.results) : null
