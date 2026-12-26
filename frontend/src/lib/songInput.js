@@ -1,14 +1,16 @@
 // What the user can give the app: a name to search, a Spotify, YouTube or Apple Music link, or a music file.
 
 // name is what the API expects; label is what the user reads.
+// label: the name in Portuguese, the app's language. native: the name in the language itself, so a
+// reader of that language spots it at once (W3C Internationalization, Richard Ishida).
 export const languages = [
-    { id: 'en', name: 'English', label: 'Inglês' },
-    { id: 'pt', name: 'Portuguese', label: 'Português' },
-    { id: 'es', name: 'Spanish', label: 'Espanhol' },
-    { id: 'fr', name: 'French', label: 'Francês' },
-    { id: 'de', name: 'German', label: 'Alemão' },
-    { id: 'it', name: 'Italian', label: 'Italiano' },
-    { id: 'ja', name: 'Japanese', label: 'Japonês' },
+    { id: 'en', name: 'English', label: 'Inglês', native: 'English' },
+    { id: 'pt', name: 'Portuguese', label: 'Português', native: 'Português' },
+    { id: 'es', name: 'Spanish', label: 'Espanhol', native: 'Español' },
+    { id: 'fr', name: 'French', label: 'Francês', native: 'Français' },
+    { id: 'de', name: 'German', label: 'Alemão', native: 'Deutsch' },
+    { id: 'it', name: 'Italian', label: 'Italiano', native: 'Italiano' },
+    { id: 'ja', name: 'Japanese', label: 'Japonês', native: '日本語' },
 ]
 
 const AUDIO_EXTENSIONS = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac', '.webm']
