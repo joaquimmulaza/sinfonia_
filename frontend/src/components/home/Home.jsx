@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { SearchIcon, LinkIcon, UploadIcon, KaraokeIcon, MusicNote, Warning, Close } from '../icons'
 import { languages, isAudioFile, LINK_PATTERN, linkKind } from '@/lib/songInput'
 import { DURATION, EASE_OUT } from '@/lib/motion'
+import LanguagePicker from './LanguagePicker'
 
 // Arrow up, Phosphor regular: the one action once there is something to look for.
 const ArrowUp = ({ size = 20 }) => (
@@ -125,12 +126,8 @@ export default function Home({ onAnalyze, onFileChosen, initialMode = 'search', 
             {fileError && <p id="file-error" role="alert" className="ml-1 text-sm text-destructive">{fileError}</p>}
 
             <div className="flex items-center gap-2">
-                <label htmlFor={langId} className="text-sm text-muted-foreground">Traduzir para</label>
-                <select id={langId} value={language.id}
-                    onChange={(e) => setLanguage(languages.find((l) => l.id === e.target.value))}
-                    className="min-h-[44px] rounded-full bg-card px-4 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring">
-                    {languages.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
-                </select>
+                <span id={langId} className="text-sm text-muted-foreground">Traduzir para</span>
+                <LanguagePicker labelId={langId} value={language} onChange={setLanguage} />
             </div>
 
             {error && (

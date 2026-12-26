@@ -1,3 +1,5 @@
+import plugin from "tailwindcss/plugin"
+
 /** @type {import('tailwindcss').Config} */
 export default {
     content: [
@@ -75,5 +77,8 @@ export default {
             },
         },
     },
-    plugins: [],
+    plugins: [
+        // Hover only where there is a real pointer: a tap on a phone fires a false hover (Emil Kowalski).
+        plugin(({ addVariant }) => addVariant('can-hover', '@media (hover: hover) and (pointer: fine)')),
+    ],
 }
