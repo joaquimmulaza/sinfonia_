@@ -10,6 +10,10 @@ import { cardFileName } from '@/lib/shareCard'
 import { canOpenShareMenu, copyText } from '@/lib/shareText'
 import { ShareIcon, LinkIcon, Restart, DownloadIcon } from '../icons'
 import { DURATION, EASE_OUT } from '@/lib/motion'
+import { dismissNote, loadLayers, noteDismissed, NOTES } from '@/lib/layers'
+import { DOMINO_RULE, LevelHelp } from './PercebidoView'
+import LevelMark from './LevelMark'
+import OnceNote from '../home/OnceNote'
 
 const SHAPE = 'M110 360V210A100 100 0 0 1 210 110H226A100 100 0 0 1 326 210V260A100 100 0 0 1 226 360Z'
 
@@ -54,6 +58,10 @@ export default function ChallengeResult({ data, language, items, results, record
     const [file, setFile] = useState(null)
     const songLevel = record.song?.after || null
     const songRose = Boolean(songLevel && record.song?.before !== songLevel && songLevel !== 'ouvi')
+    const [layers, setLayers] = useState(() => loadLayers())
+    const [help, setHelp] = useState(false)
+    const firstChallenge = layers.challengesDone <= 1
+    const friendArrival = challenge?.source === 'friend'
 
     const reply = pendingReply()
     const replyingTo = challenge?.source !== 'friend' && reply && reply.title !== data?.title ? reply : null
@@ -153,25 +161,64 @@ export default function ChallengeResult({ data, language, items, results, record
                     {record.isBest ? (record.prevBest ? ' · o teu melhor nesta música' : '') : ` · o teu melhor é ${record.prevBest.correct} de ${record.prevBest.total}`}
                 </p>
                 {encontro ? (
-                    <div className="flex flex-col items-center gap-1.5">
+                    <div className="flex w-full flex-col items-center gap-3">
                         <p className="font-semibold text-under">Perceberam juntos {encontro.count} de {encontro.total}.</p>
-                        <div className="flex flex-wrap justify-center gap-1.5" role="img" aria-label={`Perceberam juntos ${encontro.count} de ${encontro.total} perguntas`}>
-                            {encontro.both.map((b, i) => <Shape key={i} result={b ? 'first' : 'missed'} i={i} reduce={reduce} />)}
+                        <div className="flex w-full flex-col items-center gap-1.5">
+                            <p className="text-sm font-medium">Juntos</p>
+                            <div className="flex flex-wrap justify-center gap-1.5" role="img" aria-label={`Perceberam juntos ${encontro.count} de ${encontro.total} perguntas`}>
+                                {encontro.both.map((b, i) => <Shape key={i} result={b ? 'first' : 'missed'} i={i} reduce={reduce} />)}
+                            </div>
+                            <p className="text-xs text-muted-foreground">Amarelo: os dois perceberam. O teu amigo percebeu {toBeat.correct} de {toBeat.total}.</p>
                         </div>
-                        <p className="text-xs text-muted-foreground">Amarelo: os dois perceberam. O teu amigo percebeu {toBeat.correct} de {toBeat.total}.</p>
+                        <div className="flex w-full flex-col items-center gap-1.5">
+                            <p className="text-sm font-medium">Tu</p>
+                            <div className="flex flex-wrap justify-center gap-1.5" role="img" aria-label={`O teu resultado: ${summary.correct} certas de ${summary.total}`}>
+                                {results.map((r, i) => <Shape key={i} result={r} i={i} reduce={reduce} />)}
+                            </div>
+                            <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
+                                Amarelo: certa à primeira. Azul: certa à segunda. Contorno: falhada.
+                            </p>
+                        </div>
                     </div>
-                ) : toBeat?.correct != null && (
-                    <p className="font-semibold text-under">
-                        {`O teu amigo percebeu ${toBeat.correct} de ${toBeat.total}.`}
-                    </p>
+                ) : (
+                    <>
+                        {toBeat?.correct != null && (
+                            <p className="font-semibold text-under">
+                                {`O teu amigo percebeu ${toBeat.correct} de ${toBeat.total}.`}
+                            </p>
+                        )}
+                        <div className="mt-1 flex flex-wrap justify-center gap-1.5" role="img" aria-label={`Resultado por pergunta: ${summary.correct} certas de ${summary.total}`}>
+                            {results.map((r, i) => <Shape key={i} result={r} i={i} reduce={reduce} />)}
+                        </div>
+                        <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
+                            Amarelo: certa à primeira. Azul: certa à segunda. Contorno: falhada.
+                            {' '}Na hora: certa à primeira, antes da palavra ser cantada.
+                        </p>
+                    </>
                 )}
-                <div className="mt-1 flex flex-wrap justify-center gap-1.5" role="img" aria-label={`Resultado por pergunta: ${summary.correct} certas de ${summary.total}`}>
-                    {results.map((r, i) => <Shape key={i} result={r} i={i} reduce={reduce} />)}
-                </div>
-                <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
-                    Amarelo: certa à primeira. Azul: certa à segunda. Contorno: falhada.
-                    {' '}Na hora: certa à primeira, antes da palavra ser cantada.
-                </p>
+                {songLevel && (
+                    <div className="mt-1 flex items-center gap-2">
+                        <LevelMark level={songLevel} size={28} />
+                        {!songRose && <p className="text-sm font-medium">{songLevel === 'domino' ? 'Dominas esta música.' : songLevel === 'percebi' ? 'Percebeste esta música.' : 'Fizeste o desafio desta música.'}</p>}
+                        <LevelHelp open={help} onToggle={() => setHelp((v) => !v)} />
+                    </div>
+                )}
+                {firstChallenge && !noteDismissed(layers, NOTES.levels) && (
+                    <OnceNote onDismiss={() => { setLayers(dismissNote(NOTES.levels)); setHelp(false) }}
+                        action={<button type="button" onClick={() => { setLayers(dismissNote(NOTES.levels)); setHelp(false) }}
+                            className="min-h-[44px] self-start rounded-full px-4 text-sm font-medium shadow-[inset_0_0_0_1.5px_hsl(var(--border))] pressable">Entendi</button>}>
+                        <span className="flex flex-col gap-1.5 text-left">
+                            <span>Ouvi · já fizeste um desafio nesta música, abaixo de 75%.</span>
+                            <span>Percebi · acertaste em pelo menos 75% das perguntas.</span>
+                            <span>Domino · {DOMINO_RULE}.</span>
+                        </span>
+                    </OnceNote>
+                )}
+                {friendArrival && !noteDismissed(layers, NOTES.friend) && (
+                    <OnceNote onDismiss={() => setLayers(dismissNote(NOTES.friend))}>
+                        Também podes explorar uma música tua e guardar as expressões que descobrires.
+                    </OnceNote>
+                )}
                 {(record.earned.length > 0 || songRose || record.newlyMastered.length > 0) && (
                     <motion.div initial={reduce ? { opacity: 0 } : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
                         transition={{ duration: DURATION.level, ease: EASE_OUT }}
@@ -250,6 +297,12 @@ export default function ChallengeResult({ data, language, items, results, record
 
             <p role="status" className="min-h-[1.25rem] text-center text-sm text-muted-foreground">{status}</p>
 
+            {friendArrival && (
+                <button type="button" onClick={() => window.dispatchEvent(new Event(GO_HOME_EVENT))}
+                    className="min-h-[48px] rounded-full font-semibold text-tongue shadow-[inset_0_0_0_1.5px_hsl(var(--border))] pressable">
+                    Procurar uma música minha
+                </button>
+            )}
             <button type="button" onClick={onShowLyrics}
                 className="min-h-[48px] rounded-full font-medium text-muted-foreground hover:text-foreground">
                 Voltar à letra

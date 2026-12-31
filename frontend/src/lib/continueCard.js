@@ -18,8 +18,10 @@ export function readyForDomino(plays = [], key, now = Date.now()) {
 }
 const playTime = (x) => (x.playedAt ? Date.parse(x.playedAt) : Date.parse(`${x.at}T00:00:00Z`) || 0)
 
-export function continueFor({ answering = null, progress = null, recent = [], weekly = null, now = Date.now() } = {}) {
+export function continueFor({ answering = null, progress = null, recent = [], weekly = null, now = Date.now(), layer = 3 } = {}) {
     if (answering?.title) return { kind: 'answer', title: answering.title }
+    // The Continuar card waits for a real reason, and never on the first visit or the first song.
+    if (layer < 2) return null
     const toReview = progress ? notebookOf(progress, { review: true }) : []
     if (toReview.length) {
         const first = toReview[0]
@@ -29,6 +31,7 @@ export function continueFor({ answering = null, progress = null, recent = [], we
         const near = recent.find((r) => songLevelOf(progress.plays, songKey(r)) === 'percebi' && readyForDomino(progress.plays, songKey(r), now))
         if (near) return { kind: 'domino', id: near.id, title: near.title }
     }
-    if (weekly) return { kind: 'weekly', weekly }
+    // The song of the week only from the habit layer, even if the list is filled later.
+    if (weekly && layer >= 3) return { kind: 'weekly', weekly }
     return null
 }

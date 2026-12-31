@@ -16,6 +16,8 @@ import ChallengeView from './ChallengeView'
 import PercebidoView from './PercebidoView'
 import SongMenu from './SongMenu'
 import { loadProgress, notebookOf, songKey } from '@/lib/progress'
+import { dismissNote, loadLayers, noteDismissed, NOTES } from '@/lib/layers'
+import OnceNote from '../home/OnceNote'
 import { READ_MS, clockNow, trackUnderstood } from '@/lib/metrics'
 import { useYouTube, YouTubeFrame, useFileAudio, PlayButton, SeekBar, NudgeButtons, ShiftChip, ClockTime, NUDGE_STEP, nudgeClass } from './Player'
 import { hasSyncedTimestamps, isDatabaseLyricsSource, sourceAttributionLine, sourceBadgeLabel } from '@/lib/lyricsMeta'
@@ -69,6 +71,9 @@ export default function SongScreen({ data, audioFile, language, onBack, initialT
     const [menuOpen, setMenuOpen] = useState(false)
     // A yellow dot on «Percebido» only when this song has expressions to review.
     const [toReview] = useState(() => notebookOf(loadProgress(), { review: true }).some((e) => songKey(e) === songKey(data)))
+    const [layers, setLayers] = useState(() => loadLayers())
+    const [explored, setExplored] = useState(0)
+    const [reachedEnd, setReachedEnd] = useState(false)
     const tabList = sameLanguage ? SAME_TABS : TABS
     const tab = tabList.some((t) => t.id === tabState) ? tabState : 'lyrics'
     const [openExpression, setOpenExpression] = useState(null)
@@ -126,6 +131,21 @@ export default function SongScreen({ data, audioFile, language, onBack, initialT
         observer.observe(last)
         timer = setInterval(check, 5000)
         return stop
+    }, [tab, lyricCount])
+
+    // The Percebido invite waits until the last line is in view, or until 2 expressions were opened.
+    useEffect(() => {
+        if (!(tab === 'lyrics' || tab === 'side') || !lyricCount) return undefined
+        const last = lineRefs.current[lyricCount - 1]
+        if (!last || typeof IntersectionObserver === 'undefined') {
+            setReachedEnd(true)
+            return undefined
+        }
+        const observer = new IntersectionObserver((entries) => {
+            if (entries.some((e) => e.isIntersecting)) setReachedEnd(true)
+        })
+        observer.observe(last)
+        return () => observer.disconnect()
     }, [tab, lyricCount])
 
     useEffect(() => {
@@ -249,7 +269,11 @@ export default function SongScreen({ data, audioFile, language, onBack, initialT
     }
 
     const openExpressionAt = useCallback((expr, lineIndex) => {
-        setOpenExpression((open) => (open && open.lineIndex === lineIndex && open.phrase === expr.phrase ? null : { ...expr, lineIndex }))
+        setOpenExpression((open) => {
+            const same = open && open.lineIndex === lineIndex && open.phrase === expr.phrase
+            if (!same) setExplored((n) => n + 1)
+            return same ? null : { ...expr, lineIndex }
+        })
     }, [])
     const closeExpression = useCallback(() => setOpenExpression(null), [])
     const closeVerse = useCallback(() => setVerseIndex(null), [])
@@ -486,6 +510,24 @@ export default function SongScreen({ data, audioFile, language, onBack, initialT
                                     onOpenExpression={openExpressionAt} onCloseExpression={closeExpression}
                                     onLineOpen={setVerseIndex} onLineShare={openShare} lineRefs={lineRefs} />
                             </div>
+                            {!sameLanguage && !data?.challenge && layers.reached < 2 && !noteDismissed(layers, NOTES.invite) && (reachedEnd || explored >= 2) && (
+                                <OnceNote
+                                    onDismiss={() => setLayers(dismissNote(NOTES.invite))}
+                                    action={(
+                                        <div className="flex flex-wrap gap-2">
+                                            <button type="button" onClick={() => setTab('challenge')}
+                                                className="min-h-[44px] rounded-full px-4 text-sm font-semibold text-tongue shadow-[inset_0_0_0_1.5px_hsl(var(--tongue))] pressable">
+                                                Abrir Percebido
+                                            </button>
+                                            <button type="button" onClick={() => setLayers(dismissNote(NOTES.invite))}
+                                                className="min-h-[44px] rounded-full px-4 text-sm text-muted-foreground pressable">
+                                                Agora não
+                                            </button>
+                                        </div>
+                                    )}>
+                                    Já leste a letra. Em Percebido vês o que entendeste e podes fazer um desafio.
+                                </OnceNote>
+                            )}
                         </div>
                     </ViewFade>
                 )}

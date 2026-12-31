@@ -10,19 +10,22 @@ beforeEach(() => {
 })
 
 describe('PercebidoView', () => {
-    it('keeps the challenge button in the page flow, below the explanation and above the levels', () => {
+    it('keeps the challenge button in the page flow, below the explanation', () => {
         render(<PercebidoView data={DATA} onStart={() => {}} />)
         const button = screen.getByRole('button', { name: /fazer o desafio · 8 perguntas/i })
         expect(button.closest('.sticky, .fixed')).toBeNull()
-        const how = screen.getByText('Como é o desafio')
-        const levels = screen.getByText('Os níveis desta música')
+        const how = screen.getByText(/São 8 perguntas sobre esta letra/)
         expect(how.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-        expect(button.compareDocumentPosition(levels) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        expect(screen.getByText('Sem nível')).toBeInTheDocument()
+        expect(screen.getByText('Ainda não fizeste um desafio nesta música.')).toBeInTheDocument()
     })
 
-    it('lets the Domino level description wrap instead of clipping on a narrow phone', () => {
+    it('lets the Domino level description wrap instead of clipping on a narrow phone', async () => {
+        const { default: userEvent } = await import('@testing-library/user-event')
+        const user = userEvent.setup()
         render(<PercebidoView data={DATA} onStart={() => {}} />)
-        const text = screen.getByText('Domino: 8 de 8 depois de 24 horas, já com Percebi')
+        await user.click(screen.getByRole('button', { name: 'O que querem dizer os níveis' }))
+        const text = screen.getByText(/Domino · voltaste pelo menos 24 horas depois de uma tentativa com 75% ou mais e acertaste em todas/)
         expect(text.className).toMatch(/min-w-0/)
         expect(text.className).toMatch(/flex-1/)
         expect(text.className).not.toMatch(/whitespace-nowrap|overflow-hidden|truncate/)

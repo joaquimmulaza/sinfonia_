@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { SearchIcon, LinkIcon, UploadIcon, KaraokeIcon, MusicNote, Warning, Close } from '../icons'
+import { SearchIcon, LinkIcon, UploadIcon, MusicNote, Warning, Close } from '../icons'
+import OnceNote from './OnceNote'
 import { languages, isAudioFile, LINK_PATTERN, linkKind } from '@/lib/songInput'
 import { DURATION, EASE_OUT } from '@/lib/motion'
 import LanguagePicker from './LanguagePicker'
@@ -16,7 +17,13 @@ const ArrowUp = ({ size = 20 }) => (
 // there are no tabs to choose between (one choice in place of three; Saffer, feedback next to the
 // trigger). Empty, it offers a file and listening around you; with something in it, those two give
 // way to the one orange action.
-export default function Home({ onAnalyze, onFileChosen, initialMode = 'search', onDetect, error = '', onRetry, offline = false }) {
+const STARTERS = [
+    { title: 'Imagine', artist: 'John Lennon', language: 'Inglês', query: 'Imagine John Lennon' },
+    { title: 'La Vie en rose', artist: 'Édith Piaf', language: 'Francês', query: 'La Vie en rose Édith Piaf' },
+    { title: 'Despacito', artist: 'Luis Fonsi', language: 'Espanhol', query: 'Despacito Luis Fonsi' },
+]
+
+export default function Home({ onAnalyze, onFileChosen, initialMode = 'search', onDetect, error = '', onRetry, offline = false, starters = false, startNote = false, onDismissStart }) {
     const reduce = useReducedMotion()
     const [language, setLanguage] = useState(languages[1]) // Portuguese
     const [text, setText] = useState('')
@@ -106,10 +113,6 @@ export default function Home({ onAnalyze, onFileChosen, initialMode = 'search', 
                         <motion.span key="tools" {...swap} className="flex shrink-0 items-center">
                             <button ref={fileButton} type="button" onClick={() => fileInput.current?.click()} aria-label="Escolher um ficheiro de música"
                                 className="grid h-11 w-11 place-items-center rounded-full pressable hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"><UploadIcon size={20} /></button>
-                            {onDetect && (
-                                <button type="button" onClick={onDetect} aria-haspopup="dialog" aria-label="Detetar o que estás a ouvir"
-                                    className="grid h-11 w-11 place-items-center rounded-full pressable hover:text-foreground"><KaraokeIcon size={22} /></button>
-                            )}
                         </motion.span>
                     )}
                     {!offline && !empty && (
@@ -128,7 +131,28 @@ export default function Home({ onAnalyze, onFileChosen, initialMode = 'search', 
             <div className="flex items-center gap-2">
                 <span id={langId} className="text-sm text-muted-foreground">Traduzir para</span>
                 <LanguagePicker labelId={langId} value={language} onChange={setLanguage} />
+                {onDetect && (
+                    <button type="button" onClick={onDetect} aria-haspopup="dialog" aria-label="Detetar a música que estás a ouvir"
+                        className="ml-auto flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-sm font-medium text-foreground pressable hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                        <MusicNote size={20} /> Detetar
+                    </button>
+                )}
             </div>
+
+            {starters && empty && !offline && (
+                <div className="flex flex-col gap-2">
+                    {startNote && (
+                        <OnceNote onDismiss={onDismissStart}>Não sabes por onde começar? Experimenta uma destas músicas.</OnceNote>
+                    )}
+                    {STARTERS.map((song) => (
+                        <button key={song.title} type="button" onClick={() => onAnalyze({ mode: 'search', query: song.query, language })}
+                            className="flex min-h-[52px] w-full flex-col items-start justify-center rounded-voice bg-card px-4 py-2 text-left pressable">
+                            <span className="font-semibold">{song.title}</span>
+                            <span className="text-sm text-muted-foreground">{song.artist} · {song.language}</span>
+                        </button>
+                    ))}
+                </div>
+            )}
 
             {error && (
                 <div role="alert" className="flex items-start gap-3 rounded-voice bg-card p-4">

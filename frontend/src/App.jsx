@@ -7,9 +7,11 @@ import DetectSheet from './components/detect/DetectSheet'
 import SavedList from './components/home/SavedList'
 import ContinueCard from './components/home/ContinueCard'
 import Caderno from './components/home/Caderno'
+import OnceNote from './components/home/OnceNote'
 import UndoToast from './components/home/UndoToast'
 import { loadProgress, notebookOf, songKey, songLevelOf } from './lib/progress'
 import { continueFor } from './lib/continueCard'
+import { dismissNote, loadLayers, noteDismissed, noteSongOpened, NOTES } from './lib/layers'
 import { GO_HOME_EVENT, clearReply, pendingReply } from './lib/encontroReply'
 import Waiting from './components/Waiting'
 import Candidates from './components/Candidates'
@@ -143,6 +145,7 @@ function App() {
     const askedAt = useRef(0)
     const [measureNotice, setMeasureNotice] = useState(false)
     const [measureKey, setMeasureKey] = useState(0)
+    const [layers, setLayers] = useState(() => loadLayers())
 
     const prepareFile = (file) => {
         warmUp()
@@ -175,6 +178,7 @@ function App() {
         const title = result.title || fallbackTitle
         setData({ ...result, title, artist: result.artist || '' })
         setView('results')
+        setLayers(noteSongOpened())
         saveAnalysis({ title, artist: result.artist, language: language.name || language, data: { ...result, title } })
         setRecent(listAnalyses())
         setRequest((prev) => ({ ...prev, file }))
@@ -385,6 +389,7 @@ function App() {
         })
         setRequest((prev) => ({ ...prev, file: prev?.mode === 'file' ? prev.file : null }))
         setView('results')
+        setLayers(noteSongOpened())
         const como = opts.challenge ? 'desafio' : opts.how || askedHow(request?.mode)
         if (como) trackEvent('letra_mostrada', { como, espera: waitBucket(clockNow() - started) })
         loadPart('translation', track.id, language, pick)
@@ -515,7 +520,7 @@ function App() {
     const answering = view === 'input' && answerTick >= 0 ? pendingReply() : null
     const savedLevels = homeProgress ? Object.fromEntries(recent.map((r) => [r.id, songLevelOf(homeProgress.plays, songKey(r))])) : {}
     const expressionCount = homeProgress ? notebookOf(homeProgress).length : 0
-    const continueItem = homeProgress ? continueFor({ answering, progress: homeProgress, recent, weekly }) : null
+    const continueItem = homeProgress ? continueFor({ answering, progress: homeProgress, recent, weekly, layer: layers.reached }) : null
 
     const handleOpenRecent = (id, tab = 'lyrics') => {
         const entry = getAnalysis(id)
@@ -526,6 +531,7 @@ function App() {
         setData({ ...entry.data, title: entry.title, artist: entry.artist })
         setError(null)
         setView('results')
+        setLayers(noteSongOpened())
         if (isDatabaseLyricsSource(entry.data?.source) && entry.data?.videoId === undefined) loadVideo(entry.title, entry.artist, undefined, pick)
     }
 
@@ -583,6 +589,7 @@ function App() {
         setData(null)
         setCandidates(null)
         setError(null)
+        setLayers(loadLayers())
     }
 
     // «Responder com uma música na tua língua» from a friend's challenge: back to the start screen to pick it.
@@ -627,7 +634,7 @@ function App() {
                 <AnimatePresence mode="popLayout" initial={false}>
                     {view === 'input' && caderno && (
                         <ViewFade key={`caderno-${visit}`} className="flex flex-col">
-                            <Caderno progress={homeProgress} review={caderno.review} onBack={() => setCaderno(null)} />
+                            <Caderno progress={homeProgress} review={caderno.review} showMonth={layers.reached >= 3} onBack={() => setCaderno(null)} />
                         </ViewFade>
                     )}
                     {view === 'input' && !caderno && (
@@ -636,7 +643,9 @@ function App() {
                                 <h1 className="text-[28px] font-semibold leading-tight lg:text-[44px]">O que diz esta música, <span className="font-serif font-normal italic">de verdade?</span></h1>
                                 <Home onAnalyze={handleAnalyze} onFileChosen={prepareFile} onDetect={() => setDetectOpen(true)} offline={!online}
                                     error={error} onRetry={error ? () => setError(null) : null}
-                                    initialMode={request?.mode === 'file' ? 'file' : 'search'} />
+                                    initialMode={request?.mode === 'file' ? 'file' : 'search'}
+                                    starters={layers.reached < 1} startNote={layers.reached < 1 && !noteDismissed(layers, NOTES.start)}
+                                    onDismissStart={() => setLayers(dismissNote(NOTES.start))} />
                                 <ContinueCard item={continueItem} onOpen={handleContinue}
                                     onDismissAnswer={() => { clearReply(); setAnswerTick((n) => n + 1) }} />
                                 <SpotifyConnect
@@ -662,18 +671,26 @@ function App() {
                                 {measureNotice && (
                                     <MeasurementNotice onDone={() => { setMeasureNotice(false); setMeasureKey((n) => n + 1) }} />
                                 )}
-                                <SavedList items={recent} levels={savedLevels} onOpen={(id) => handleOpenRecent(id)} />
-                                {(expressionCount > 0 || homeProgress?.plays?.length > 0) && (
-                                    <button type="button" onClick={() => setCaderno({ review: false })}
-                                        className="flex min-h-[52px] w-full items-center gap-3 rounded-voice px-1 text-left pressable">
-                                        <span className="min-w-0 flex-1">
-                                            <span className="block font-semibold">O teu caderno de expressões</span>
-                                            <span className="block text-sm text-muted-foreground">
-                                                {expressionCount} {expressionCount === 1 ? 'expressão' : 'expressões'} e os teus desafios
+                                <SavedList items={recent} levels={savedLevels} showLevels={layers.reached >= 2} onOpen={(id) => handleOpenRecent(id)} />
+                                {layers.reached >= 2 && (expressionCount > 0 || homeProgress?.plays?.length > 0) && (
+                                    <>
+                                        <button type="button" onClick={() => setCaderno({ review: false })}
+                                            className="flex min-h-[52px] w-full items-center gap-3 rounded-voice px-1 text-left pressable">
+                                            <span className="min-w-0 flex-1">
+                                                <span className="block font-semibold">O teu caderno de expressões</span>
+                                                <span className="block text-sm text-muted-foreground">
+                                                    {expressionCount} {expressionCount === 1 ? 'expressão' : 'expressões'}
+                                                    {layers.reached >= 3 ? ` · resumo de ${['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'][new Date().getMonth()]}` : ' e os teus desafios'}
+                                                </span>
                                             </span>
-                                        </span>
-                                        <CaretRight size={18} className="shrink-0 text-muted-foreground" />
-                                    </button>
+                                            <CaretRight size={18} className="shrink-0 text-muted-foreground" />
+                                        </button>
+                                        {layers.reached >= 2 && !noteDismissed(layers, NOTES.caderno) && (
+                                            <OnceNote onDismiss={() => setLayers(dismissNote(NOTES.caderno))}>
+                                                Aqui ficam as expressões que descobriste, as que podes rever e os desafios que já fizeste.
+                                            </OnceNote>
+                                        )}
+                                    </>
                                 )}
                                 <MeasurementSwitch key={measureKey} />
                             </div>
