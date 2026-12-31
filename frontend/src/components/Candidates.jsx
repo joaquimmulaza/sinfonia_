@@ -16,7 +16,9 @@ export default function Candidates({ result, onPick, onFallback, fallbackLabel, 
     const unrecognised = recognized === false
     const heading = unrecognised ? 'Não reconhecemos esta música' : identified_title
         ? `Parece ser “${identified_title}”${identified_artist ? ` de ${identified_artist}` : ''}`
-        : candidates.length ? 'Qual destas é a tua?' : 'Não encontrámos a letra desta música'
+        : candidates.length ? 'Encontrámos algumas versões. Qual é a tua?'
+            : fromLink ? 'Encontrámos a música, mas ainda não temos a letra desta versão.'
+                : 'Não encontrámos esta música com esse nome.'
 
     return (
         <div className="mx-auto flex w-full max-w-md flex-col gap-4">

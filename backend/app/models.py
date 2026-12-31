@@ -114,7 +114,19 @@ class LyricsExplanation(BaseModel):
 
 # --- API responses and requests ---
 
-LyricsSource = Literal["lrclib", "lyrica", "syncedlyrics", "gemini_audio", "gemini_video"]
+LyricsSource = Literal[
+    "lrclib",
+    "lyrica",
+    "syncedlyrics",
+    "musixmatch",
+    "ytmusic",
+    "netease",
+    "megalobiz",
+    "lrcmux",
+    "genius",
+    "gemini_audio",
+    "gemini_video",
+]
 
 
 class AnalysisResponse(BaseModel):

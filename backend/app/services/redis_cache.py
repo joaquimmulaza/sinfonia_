@@ -15,7 +15,7 @@ import httpx
 logger = logging.getLogger(__name__)
 
 TIMEOUT_SECONDS = 2.0
-NEGATIVE_TTL_SECONDS = 15 * 60
+NEGATIVE_TTL_SECONDS = 5 * 60
 DEFAULT_LYRICS_TTL = 24 * 60 * 60
 DEFAULT_ANALYSIS_TTL = 7 * 24 * 60 * 60
 

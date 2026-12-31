@@ -246,7 +246,7 @@ describe('App flows', () => {
         render(<App />);
         await pasteLink(user, 'https://open.spotify.com/track/4sPmO7WMQUAf45kwMOtONw');
 
-        expect(await screen.findByText(/não encontrámos a letra/i)).toBeInTheDocument();
+        expect(await screen.findByText(/ainda não temos a letra desta versão/i)).toBeInTheDocument();
         expect(screen.getByText(/ainda não está na base de letras/i)).toBeInTheDocument();
         expect(api.analyzeVideo).not.toHaveBeenCalled();
     });
@@ -477,7 +477,65 @@ describe('App flows', () => {
         await user.type(screen.getByLabelText(/nome da música/i), 'queen');
         await user.click(screen.getByRole('button', { name: /ver o significado/i }));
 
-        expect(await screen.findByRole('alert')).toHaveTextContent(/serviço de letras não está a responder/i);
+        expect(await screen.findByRole('alert')).toHaveTextContent(/pesquisa está temporariamente indisponível/i);
+    });
+
+    it('says the song name was not found when search is empty', async () => {
+        const user = userEvent.setup();
+        api.searchSongs.mockResolvedValue({ query: 'zzz unknown', candidates: [] });
+        render(<App />);
+        await user.type(screen.getByLabelText(/nome da música/i), 'zzz unknown');
+        await user.click(screen.getByRole('button', { name: /ver o significado/i }));
+        expect(await screen.findByText('Não encontrámos esta música com esse nome.')).toBeInTheDocument();
+    });
+
+    it('asks which version when several matches come back', async () => {
+        const user = userEvent.setup();
+        api.searchSongs.mockResolvedValue({
+            query: 'queen bohemian',
+            candidates: [
+                CANDIDATES.candidates[0],
+                { id: 43, title: 'Bohemian Rhapsody (Live)', artist: 'Queen', duration: 360, synced: true },
+            ],
+        });
+        render(<App />);
+        await user.type(screen.getByLabelText(/nome da música/i), 'queen bohemian');
+        await user.click(screen.getByRole('button', { name: /ver o significado/i }));
+        expect(await screen.findByText('Encontrámos algumas versões. Qual é a tua?')).toBeInTheDocument();
+    });
+
+    it('while lyrics take longer, says it is looking in other sources', async () => {
+        const user = userEvent.setup();
+        api.searchSongs.mockResolvedValue(CANDIDATES);
+        let resolveLyrics;
+        api.getLyrics.mockReturnValue(new Promise((resolve) => { resolveLyrics = resolve; }));
+        render(<App />);
+        await user.type(screen.getByLabelText(/nome da música/i), 'queen bohemian');
+        await user.click(screen.getByRole('button', { name: /ver o significado/i }));
+        await user.click(await screen.findByRole('button', { name: /bohemian rhapsody/i }));
+        expect(await screen.findByText(/A procurar a letra/)).toBeInTheDocument();
+        expect(await screen.findByText(/A procurar a letra noutras fontes/, {}, { timeout: 2500 })).toBeInTheDocument();
+        resolveLyrics({
+            track_id: 42, title: RESULT.title, artist: RESULT.artist, synced: true,
+            has_timestamps: true, source: 'musixmatch', lyrics: RESULT.lyrics,
+        });
+        api.getTranslation.mockResolvedValue({ translation: RESULT.translation });
+        api.getMeaning.mockResolvedValue({ meaning: RESULT.meaning, expressions: [] });
+        api.getVideo.mockResolvedValue({ video_id: null });
+        expect(await screen.findByText(/Mama, just killed a man/i)).toBeInTheDocument();
+    });
+
+    it('after a picked song has no lyrics, says this version has none', async () => {
+        const user = userEvent.setup();
+        api.searchSongs.mockResolvedValue(CANDIDATES);
+        const err = new Error('No lyrics found for this song.');
+        err.status = 404;
+        api.getLyrics.mockRejectedValue(err);
+        render(<App />);
+        await user.type(screen.getByLabelText(/nome da música/i), 'queen bohemian');
+        await user.click(screen.getByRole('button', { name: /ver o significado/i }));
+        await user.click(await screen.findByRole('button', { name: /bohemian rhapsody/i }));
+        expect(await screen.findByRole('alert')).toHaveTextContent(/ainda não temos a letra desta versão/i);
     });
 });
 

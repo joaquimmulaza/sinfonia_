@@ -56,9 +56,9 @@ describe('SongScreen lyrics UX', () => {
         expect(screen.queryByText(/letra sem sincronização/i)).not.toBeInTheDocument()
     })
 
-    it('shows plain-text notice, Genius badge, and disables karaoke when has_timestamps is false', () => {
+    it('shows plain-text notice, source badge, and disables karaoke when has_timestamps is false', () => {
         render(<SongScreen data={PLAIN_DATA} language="Portuguese" onBack={vi.fn()} />)
-        expect(screen.getByTitle(/fonte da letra: Genius/i)).toHaveTextContent('Genius')
+        expect(screen.getByTitle(/fonte da letra: Outras fontes/i)).toHaveTextContent('Outras fontes')
         expect(screen.getByText(/letra sem sincronização/i)).toBeInTheDocument()
         expect(screen.getByRole('tab', { name: /karaoke/i })).toBeDisabled()
         expect(screen.queryByRole('button', { name: /seguir a letra/i })).not.toBeInTheDocument()
