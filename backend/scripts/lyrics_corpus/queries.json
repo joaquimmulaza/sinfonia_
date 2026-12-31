@@ -1,0 +1,1048 @@
+{
+  "hand_reviewable": true,
+  "notes": "Rever à mão. Não aplicar NFD nem remoção de acentos a japonês ou coreano. duration_s é aproximada.",
+  "queries": [
+    {
+      "id": "pt-001",
+      "query": "Yuri da Cunha Mazanza",
+      "lang": "pt",
+      "tags": [
+        "angola"
+      ],
+      "expected": {
+        "title": "Mazanza",
+        "artist": "Yuri da Cunha",
+        "duration_s": 230
+      }
+    },
+    {
+      "id": "pt-002",
+      "query": "Anselmo Ralph Ultima Vez",
+      "lang": "pt",
+      "tags": [
+        "angola",
+        "accentless"
+      ],
+      "expected": {
+        "title": "Última Vez",
+        "artist": "Anselmo Ralph",
+        "duration_s": 250
+      }
+    },
+    {
+      "id": "pt-003",
+      "query": "C4 Pedro Love Again",
+      "lang": "pt",
+      "tags": [
+        "angola"
+      ],
+      "expected": {
+        "title": "Love Again",
+        "artist": "C4 Pedro",
+        "duration_s": 215
+      }
+    },
+    {
+      "id": "pt-004",
+      "query": "Matias Damasio O Que Eu Nao Te Disse",
+      "lang": "pt",
+      "tags": [
+        "angola",
+        "accentless"
+      ],
+      "expected": {
+        "title": "O Que Eu Não Te Disse",
+        "artist": "Matias Damásio",
+        "duration_s": 240
+      }
+    },
+    {
+      "id": "pt-005",
+      "query": "Perola Realidade",
+      "lang": "pt",
+      "tags": [
+        "angola",
+        "accentless"
+      ],
+      "expected": {
+        "title": "Realidade",
+        "artist": "Pérola",
+        "duration_s": 230
+      }
+    },
+    {
+      "id": "pt-006",
+      "query": "Paulo Flores Xé Povo",
+      "lang": "pt",
+      "tags": [
+        "angola"
+      ],
+      "expected": {
+        "title": "Xé Povo",
+        "artist": "Paulo Flores",
+        "duration_s": 260
+      }
+    },
+    {
+      "id": "pt-007",
+      "query": "Bonga Mona Ki Ngi Xica",
+      "lang": "pt",
+      "tags": [
+        "angola"
+      ],
+      "expected": {
+        "title": "Mona Ki Ngi Xica",
+        "artist": "Bonga",
+        "duration_s": 310
+      }
+    },
+    {
+      "id": "pt-008",
+      "query": "Gerilson Insrael Impossivel",
+      "lang": "pt",
+      "tags": [
+        "angola",
+        "accentless"
+      ],
+      "expected": {
+        "title": "Impossível",
+        "artist": "Gerilson Insrael",
+        "duration_s": 220
+      }
+    },
+    {
+      "id": "pt-009",
+      "query": "Anna Joyce Olha o que o amor me faz",
+      "lang": "pt",
+      "tags": [
+        "angola"
+      ],
+      "expected": {
+        "title": "Olha o que o amor me faz",
+        "artist": "Anna Joyce",
+        "duration_s": 225
+      }
+    },
+    {
+      "id": "pt-010",
+      "query": "Calema Te Amo",
+      "lang": "pt",
+      "tags": [
+        "angola"
+      ],
+      "expected": {
+        "title": "Te Amo",
+        "artist": "Calema",
+        "duration_s": 200
+      }
+    },
+    {
+      "id": "pt-011",
+      "query": "Djodje Diario",
+      "lang": "pt",
+      "tags": [
+        "accentless"
+      ],
+      "expected": {
+        "title": "Diário",
+        "artist": "Djodje",
+        "duration_s": 210
+      }
+    },
+    {
+      "id": "pt-012",
+      "query": "Cesaria Evora Sodade",
+      "lang": "pt",
+      "tags": [
+        "accentless"
+      ],
+      "expected": {
+        "title": "Sodade",
+        "artist": "Cesária Évora",
+        "duration_s": 250
+      }
+    },
+    {
+      "id": "pt-013",
+      "query": "Mariza Vielas",
+      "lang": "pt",
+      "tags": [],
+      "expected": {
+        "title": "Vielas",
+        "artist": "Mariza",
+        "duration_s": 230
+      }
+    },
+    {
+      "id": "pt-014",
+      "query": "Amália Estranha Forma de Vida",
+      "lang": "pt",
+      "tags": [],
+      "expected": {
+        "title": "Estranha Forma de Vida",
+        "artist": "Amália Rodrigues",
+        "duration_s": 210
+      }
+    },
+    {
+      "id": "pt-015",
+      "query": "Rui Veloso Porto Covo",
+      "lang": "pt",
+      "tags": [],
+      "expected": {
+        "title": "Porto Covo",
+        "artist": "Rui Veloso",
+        "duration_s": 240
+      }
+    },
+    {
+      "id": "pt-016",
+      "query": "Xutos e Pontapes Contentores",
+      "lang": "pt",
+      "tags": [
+        "accentless"
+      ],
+      "expected": {
+        "title": "Contentores",
+        "artist": "Xutos & Pontapés",
+        "duration_s": 200
+      }
+    },
+    {
+      "id": "pt-017",
+      "query": "Da Weasel Re-tratamento",
+      "lang": "pt",
+      "tags": [],
+      "expected": {
+        "title": "Re-tratamento",
+        "artist": "Da Weasel",
+        "duration_s": 250
+      }
+    },
+    {
+      "id": "pt-018",
+      "query": "Slow J Carta",
+      "lang": "pt",
+      "tags": [],
+      "expected": {
+        "title": "Carta",
+        "artist": "Slow J",
+        "duration_s": 195
+      }
+    },
+    {
+      "id": "pt-019",
+      "query": "Plutonio Ceu Azul",
+      "lang": "pt",
+      "tags": [
+        "accentless"
+      ],
+      "expected": {
+        "title": "Céu Azul",
+        "artist": "Plutónio",
+        "duration_s": 180
+      }
+    },
+    {
+      "id": "pt-020",
+      "query": "Wet Bed Gang Qualquer Coisa",
+      "lang": "pt",
+      "tags": [],
+      "expected": {
+        "title": "Qualquer Coisa",
+        "artist": "Wet Bed Gang",
+        "duration_s": 170
+      }
+    },
+    {
+      "id": "pt-021",
+      "query": "ProfJam 150",
+      "lang": "pt",
+      "tags": [],
+      "expected": {
+        "title": "150",
+        "artist": "ProfJam",
+        "duration_s": 160
+      }
+    },
+    {
+      "id": "pt-022",
+      "query": "Richie Campbell Burning Up",
+      "lang": "pt",
+      "tags": [],
+      "expected": {
+        "title": "Burning Up",
+        "artist": "Richie Campbell",
+        "duration_s": 200
+      }
+    },
+    {
+      "id": "pt-023",
+      "query": "Dino d Santiago Pensa",
+      "lang": "pt",
+      "tags": [],
+      "expected": {
+        "title": "Pensa",
+        "artist": "Dino d'Santiago",
+        "duration_s": 210
+      }
+    },
+    {
+      "id": "pt-024",
+      "query": "Mayra Andrade Dimance",
+      "lang": "pt",
+      "tags": [],
+      "expected": {
+        "title": "Dimance",
+        "artist": "Mayra Andrade",
+        "duration_s": 230
+      }
+    },
+    {
+      "id": "pt-025",
+      "query": "Titica Olha o Boneco",
+      "lang": "pt",
+      "tags": [
+        "angola"
+      ],
+      "expected": {
+        "title": "Olha o Boneco",
+        "artist": "Titica",
+        "duration_s": 215
+      }
+    },
+    {
+      "id": "pt-026",
+      "query": "Filho do Zua Bue de Fixe",
+      "lang": "pt",
+      "tags": [
+        "angola",
+        "accentless"
+      ],
+      "expected": {
+        "title": "Bué de Fixe",
+        "artist": "Filho do Zua",
+        "duration_s": 200
+      }
+    },
+    {
+      "id": "pt-027",
+      "query": "Prodigio Isso e Kuduro",
+      "lang": "pt",
+      "tags": [
+        "angola",
+        "accentless"
+      ],
+      "expected": {
+        "title": "Isso é Kuduro",
+        "artist": "Prodígio",
+        "duration_s": 190
+      }
+    },
+    {
+      "id": "pt-028",
+      "query": "Chelsea Dinorath Mundo",
+      "lang": "pt",
+      "tags": [
+        "angola"
+      ],
+      "expected": {
+        "title": "Mundo",
+        "artist": "Chelsea Dinorath",
+        "duration_s": 220
+      }
+    },
+    {
+      "id": "pt-029",
+      "query": "Anselmo Ralph feat Yuri da Cunha",
+      "lang": "pt",
+      "tags": [
+        "angola",
+        "collab"
+      ],
+      "expected": {
+        "title": "Não Me Toca",
+        "artist": "Anselmo Ralph",
+        "duration_s": 230
+      }
+    },
+    {
+      "id": "pt-030",
+      "query": "Calema A Nossa Vez acoustic",
+      "lang": "pt",
+      "tags": [
+        "angola",
+        "acoustic"
+      ],
+      "expected": {
+        "title": "A Nossa Vez",
+        "artist": "Calema",
+        "duration_s": 210
+      }
+    },
+    {
+      "id": "en-001",
+      "query": "Queen Bohemian Rhapsody",
+      "lang": "en",
+      "tags": [],
+      "expected": {
+        "title": "Bohemian Rhapsody",
+        "artist": "Queen",
+        "duration_s": 354
+      }
+    },
+    {
+      "id": "en-002",
+      "query": "Adele Hello",
+      "lang": "en",
+      "tags": [],
+      "expected": {
+        "title": "Hello",
+        "artist": "Adele",
+        "duration_s": 295
+      }
+    },
+    {
+      "id": "en-003",
+      "query": "Billie Eilish bad guy",
+      "lang": "en",
+      "tags": [],
+      "expected": {
+        "title": "bad guy",
+        "artist": "Billie Eilish",
+        "duration_s": 194
+      }
+    },
+    {
+      "id": "en-004",
+      "query": "The Weeknd Blinding Lights",
+      "lang": "en",
+      "tags": [],
+      "expected": {
+        "title": "Blinding Lights",
+        "artist": "The Weeknd",
+        "duration_s": 200
+      }
+    },
+    {
+      "id": "en-005",
+      "query": "Daft Punk Get Lucky",
+      "lang": "en",
+      "tags": [
+        "collab"
+      ],
+      "expected": {
+        "title": "Get Lucky",
+        "artist": "Daft Punk",
+        "duration_s": 369
+      }
+    },
+    {
+      "id": "en-006",
+      "query": "Ed Sheeran Perfect",
+      "lang": "en",
+      "tags": [],
+      "expected": {
+        "title": "Perfect",
+        "artist": "Ed Sheeran",
+        "duration_s": 263
+      }
+    },
+    {
+      "id": "en-007",
+      "query": "Nirvana Smells Like Teen Spirit",
+      "lang": "en",
+      "tags": [],
+      "expected": {
+        "title": "Smells Like Teen Spirit",
+        "artist": "Nirvana",
+        "duration_s": 301
+      }
+    },
+    {
+      "id": "en-008",
+      "query": "Amy Winehouse Back to Black",
+      "lang": "en",
+      "tags": [],
+      "expected": {
+        "title": "Back to Black",
+        "artist": "Amy Winehouse",
+        "duration_s": 241
+      }
+    },
+    {
+      "id": "en-009",
+      "query": "Radiohead Creep",
+      "lang": "en",
+      "tags": [],
+      "expected": {
+        "title": "Creep",
+        "artist": "Radiohead",
+        "duration_s": 239
+      }
+    },
+    {
+      "id": "en-010",
+      "query": "Beyonce Halo",
+      "lang": "en",
+      "tags": [
+        "accentless"
+      ],
+      "expected": {
+        "title": "Halo",
+        "artist": "Beyoncé",
+        "duration_s": 261
+      }
+    },
+    {
+      "id": "en-011",
+      "query": "Eminem Lose Yourself",
+      "lang": "en",
+      "tags": [],
+      "expected": {
+        "title": "Lose Yourself",
+        "artist": "Eminem",
+        "duration_s": 326
+      }
+    },
+    {
+      "id": "en-012",
+      "query": "Coldplay Yellow",
+      "lang": "en",
+      "tags": [],
+      "expected": {
+        "title": "Yellow",
+        "artist": "Coldplay",
+        "duration_s": 269
+      }
+    },
+    {
+      "id": "en-013",
+      "query": "Johnny Cash Hurt live",
+      "lang": "en",
+      "tags": [
+        "live"
+      ],
+      "expected": {
+        "title": "Hurt",
+        "artist": "Johnny Cash",
+        "duration_s": 218
+      }
+    },
+    {
+      "id": "en-014",
+      "query": "Nirvana Come As You Are live",
+      "lang": "en",
+      "tags": [
+        "live"
+      ],
+      "expected": {
+        "title": "Come As You Are",
+        "artist": "Nirvana",
+        "duration_s": 219
+      }
+    },
+    {
+      "id": "en-015",
+      "query": "Eric Clapton Tears in Heaven acoustic",
+      "lang": "en",
+      "tags": [
+        "acoustic"
+      ],
+      "expected": {
+        "title": "Tears in Heaven",
+        "artist": "Eric Clapton",
+        "duration_s": 272
+      }
+    },
+    {
+      "id": "en-016",
+      "query": "Madonna Hung Up remix",
+      "lang": "en",
+      "tags": [
+        "remix"
+      ],
+      "expected": {
+        "title": "Hung Up",
+        "artist": "Madonna",
+        "duration_s": 337
+      }
+    },
+    {
+      "id": "en-017",
+      "query": "Jay-Z Empire State of Mind",
+      "lang": "en",
+      "tags": [
+        "collab"
+      ],
+      "expected": {
+        "title": "Empire State of Mind",
+        "artist": "Jay-Z",
+        "duration_s": 276
+      }
+    },
+    {
+      "id": "en-018",
+      "query": "Mark Ronson Uptown Funk",
+      "lang": "en",
+      "tags": [
+        "collab"
+      ],
+      "expected": {
+        "title": "Uptown Funk",
+        "artist": "Mark Ronson",
+        "duration_s": 270
+      }
+    },
+    {
+      "id": "es-001",
+      "query": "Shakira Waka Waka",
+      "lang": "es",
+      "tags": [],
+      "expected": {
+        "title": "Waka Waka (This Time for Africa)",
+        "artist": "Shakira",
+        "duration_s": 211
+      }
+    },
+    {
+      "id": "es-002",
+      "query": "Luis Fonsi Despacito",
+      "lang": "es",
+      "tags": [
+        "collab"
+      ],
+      "expected": {
+        "title": "Despacito",
+        "artist": "Luis Fonsi",
+        "duration_s": 229
+      }
+    },
+    {
+      "id": "es-003",
+      "query": "Rosalia Malamente",
+      "lang": "es",
+      "tags": [
+        "accentless"
+      ],
+      "expected": {
+        "title": "Malamente",
+        "artist": "Rosalía",
+        "duration_s": 150
+      }
+    },
+    {
+      "id": "es-004",
+      "query": "Bad Bunny Titi Me Pregunto",
+      "lang": "es",
+      "tags": [
+        "accentless"
+      ],
+      "expected": {
+        "title": "Tití Me Preguntó",
+        "artist": "Bad Bunny",
+        "duration_s": 243
+      }
+    },
+    {
+      "id": "es-005",
+      "query": "Jesse y Joy Espacio Sideral",
+      "lang": "es",
+      "tags": [],
+      "expected": {
+        "title": "Espacio Sideral",
+        "artist": "Jesse & Joy",
+        "duration_s": 250
+      }
+    },
+    {
+      "id": "es-006",
+      "query": "Manu Chao Me Gustas Tu",
+      "lang": "es",
+      "tags": [
+        "accentless"
+      ],
+      "expected": {
+        "title": "Me Gustas Tú",
+        "artist": "Manu Chao",
+        "duration_s": 239
+      }
+    },
+    {
+      "id": "es-007",
+      "query": "Shakira Antologia",
+      "lang": "es",
+      "tags": [
+        "accentless"
+      ],
+      "expected": {
+        "title": "Antología",
+        "artist": "Shakira",
+        "duration_s": 260
+      }
+    },
+    {
+      "id": "es-008",
+      "query": "Juanes La Camisa Negra",
+      "lang": "es",
+      "tags": [],
+      "expected": {
+        "title": "La Camisa Negra",
+        "artist": "Juanes",
+        "duration_s": 216
+      }
+    },
+    {
+      "id": "es-009",
+      "query": "Cafe Tacvba Eres",
+      "lang": "es",
+      "tags": [
+        "accentless"
+      ],
+      "expected": {
+        "title": "Eres",
+        "artist": "Café Tacvba",
+        "duration_s": 280
+      }
+    },
+    {
+      "id": "es-010",
+      "query": "Shakira bzrp Music Sessions 53",
+      "lang": "es",
+      "tags": [
+        "collab"
+      ],
+      "expected": {
+        "title": "Shakira: Bzrp Music Sessions, Vol. 53",
+        "artist": "Bizarrap",
+        "duration_s": 213
+      }
+    },
+    {
+      "id": "fr-001",
+      "query": "Stromae Alors on danse",
+      "lang": "fr",
+      "tags": [],
+      "expected": {
+        "title": "Alors on danse",
+        "artist": "Stromae",
+        "duration_s": 206
+      }
+    },
+    {
+      "id": "fr-002",
+      "query": "Edith Piaf La Vie en rose",
+      "lang": "fr",
+      "tags": [],
+      "expected": {
+        "title": "La Vie en rose",
+        "artist": "Édith Piaf",
+        "duration_s": 188
+      }
+    },
+    {
+      "id": "fr-003",
+      "query": "Zaz Je veux",
+      "lang": "fr",
+      "tags": [],
+      "expected": {
+        "title": "Je veux",
+        "artist": "Zaz",
+        "duration_s": 209
+      }
+    },
+    {
+      "id": "fr-004",
+      "query": "Indila Derniere danse",
+      "lang": "fr",
+      "tags": [
+        "accentless"
+      ],
+      "expected": {
+        "title": "Dernière danse",
+        "artist": "Indila",
+        "duration_s": 213
+      }
+    },
+    {
+      "id": "fr-005",
+      "query": "Christine and the Queens Christine",
+      "lang": "fr",
+      "tags": [],
+      "expected": {
+        "title": "Christine",
+        "artist": "Christine and the Queens",
+        "duration_s": 250
+      }
+    },
+    {
+      "id": "fr-006",
+      "query": "Aya Nakamura Djadja",
+      "lang": "fr",
+      "tags": [],
+      "expected": {
+        "title": "Djadja",
+        "artist": "Aya Nakamura",
+        "duration_s": 170
+      }
+    },
+    {
+      "id": "fr-007",
+      "query": "Stromae Papaoutai",
+      "lang": "fr",
+      "tags": [],
+      "expected": {
+        "title": "Papaoutai",
+        "artist": "Stromae",
+        "duration_s": 232
+      }
+    },
+    {
+      "id": "fr-008",
+      "query": "Jacques Brel Ne me quitte pas",
+      "lang": "fr",
+      "tags": [],
+      "expected": {
+        "title": "Ne me quitte pas",
+        "artist": "Jacques Brel",
+        "duration_s": 227
+      }
+    },
+    {
+      "id": "ko-001",
+      "query": "방탄소년단 Dynamite",
+      "lang": "ko",
+      "tags": [
+        "hangul"
+      ],
+      "expected": {
+        "title": "Dynamite",
+        "artist": "BTS",
+        "duration_s": 199
+      }
+    },
+    {
+      "id": "ko-002",
+      "query": "BTS Dynamite",
+      "lang": "ko",
+      "tags": [
+        "romanized"
+      ],
+      "expected": {
+        "title": "Dynamite",
+        "artist": "BTS",
+        "duration_s": 199
+      }
+    },
+    {
+      "id": "ko-003",
+      "query": "아이유 좋은 날",
+      "lang": "ko",
+      "tags": [
+        "hangul"
+      ],
+      "expected": {
+        "title": "좋은 날",
+        "artist": "아이유",
+        "duration_s": 234
+      }
+    },
+    {
+      "id": "ko-004",
+      "query": "IU Good Day",
+      "lang": "ko",
+      "tags": [
+        "romanized"
+      ],
+      "expected": {
+        "title": "좋은 날",
+        "artist": "IU",
+        "duration_s": 234
+      }
+    },
+    {
+      "id": "ko-005",
+      "query": "블랙핑크 How You Like That",
+      "lang": "ko",
+      "tags": [
+        "hangul"
+      ],
+      "expected": {
+        "title": "How You Like That",
+        "artist": "BLACKPINK",
+        "duration_s": 181
+      }
+    },
+    {
+      "id": "ko-006",
+      "query": "BLACKPINK How You Like That",
+      "lang": "ko",
+      "tags": [
+        "romanized"
+      ],
+      "expected": {
+        "title": "How You Like That",
+        "artist": "BLACKPINK",
+        "duration_s": 181
+      }
+    },
+    {
+      "id": "ko-007",
+      "query": "싸이 강남스타일",
+      "lang": "ko",
+      "tags": [
+        "hangul"
+      ],
+      "expected": {
+        "title": "강남스타일",
+        "artist": "싸이",
+        "duration_s": 219
+      }
+    },
+    {
+      "id": "ko-008",
+      "query": "PSY Gangnam Style",
+      "lang": "ko",
+      "tags": [
+        "romanized"
+      ],
+      "expected": {
+        "title": "Gangnam Style",
+        "artist": "PSY",
+        "duration_s": 219
+      }
+    },
+    {
+      "id": "ja-001",
+      "query": "宇多田ヒカル First Love",
+      "lang": "ja",
+      "tags": [
+        "kana",
+        "kanji"
+      ],
+      "expected": {
+        "title": "First Love",
+        "artist": "宇多田ヒカル",
+        "duration_s": 258
+      }
+    },
+    {
+      "id": "ja-002",
+      "query": "Utada Hikaru First Love",
+      "lang": "ja",
+      "tags": [
+        "romaji"
+      ],
+      "expected": {
+        "title": "First Love",
+        "artist": "Utada Hikaru",
+        "duration_s": 258
+      }
+    },
+    {
+      "id": "ja-003",
+      "query": "米津玄師 Lemon",
+      "lang": "ja",
+      "tags": [
+        "kanji"
+      ],
+      "expected": {
+        "title": "Lemon",
+        "artist": "米津玄師",
+        "duration_s": 256
+      }
+    },
+    {
+      "id": "ja-004",
+      "query": "Kenshi Yonezu Lemon",
+      "lang": "ja",
+      "tags": [
+        "romaji"
+      ],
+      "expected": {
+        "title": "Lemon",
+        "artist": "Kenshi Yonezu",
+        "duration_s": 256
+      }
+    },
+    {
+      "id": "ja-005",
+      "query": "YOASOBI 夜に駆ける",
+      "lang": "ja",
+      "tags": [
+        "kana",
+        "kanji"
+      ],
+      "expected": {
+        "title": "夜に駆ける",
+        "artist": "YOASOBI",
+        "duration_s": 261
+      }
+    },
+    {
+      "id": "ja-006",
+      "query": "YOASOBI Yoru ni Kakeru",
+      "lang": "ja",
+      "tags": [
+        "romaji"
+      ],
+      "expected": {
+        "title": "Yoru ni Kakeru",
+        "artist": "YOASOBI",
+        "duration_s": 261
+      }
+    },
+    {
+      "id": "ja-007",
+      "query": "Official髭男dism Pretender",
+      "lang": "ja",
+      "tags": [
+        "kanji"
+      ],
+      "expected": {
+        "title": "Pretender",
+        "artist": "Official髭男dism",
+        "duration_s": 326
+      }
+    },
+    {
+      "id": "ja-008",
+      "query": "Official Hige Dandism Pretender",
+      "lang": "ja",
+      "tags": [
+        "romaji"
+      ],
+      "expected": {
+        "title": "Pretender",
+        "artist": "Official Hige Dandism",
+        "duration_s": 326
+      }
+    },
+    {
+      "id": "ja-009",
+      "query": "きゃりーぱみゅぱみゅ PONPONPON",
+      "lang": "ja",
+      "tags": [
+        "kana"
+      ],
+      "expected": {
+        "title": "PONPONPON",
+        "artist": "きゃりーぱみゅぱみゅ",
+        "duration_s": 240
+      }
+    },
+    {
+      "id": "ja-010",
+      "query": "Kyary Pamyu Pamyu PONPONPON",
+      "lang": "ja",
+      "tags": [
+        "romaji"
+      ],
+      "expected": {
+        "title": "PONPONPON",
+        "artist": "Kyary Pamyu Pamyu",
+        "duration_s": 240
+      }
+    }
+  ]
+}

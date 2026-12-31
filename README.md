@@ -12,7 +12,7 @@ Há três maneiras de escolher a música:
 
 Depois:
 
-- A letra, com tempos quando existem, vem de uma cascata de fornecedores: cache partilhado (Upstash + Supabase), depois [LRCLIB](https://lrclib.net), opcionalmente [Lyrica API](https://github.com/zhang-hai/lyrica) auto-hospedada e `syncedlyrics`, e só por último o Gemini ouve o áudio.
+- A letra, com tempos quando existem, vem de uma cascata: cache partilhado (Upstash + Supabase), depois [LRCLIB](https://lrclib.net). Se o LRCLIB não tiver letra sincronizada, o backend tenta, **uma fonte de cada vez**, Musixmatch, YouTube Music, NetEase, Megalobiz e Lrcmux, e só por último o Gemini ouve o áudio. O Genius, só texto sem tempos, fica desligado por omissão. Cada fonte alternativa tem um interruptor (`LYRICS_SOURCE_MUSIXMATCH`, `LYRICS_SOURCE_YTMUSIC`, `LYRICS_SOURCE_NETEASE`, `LYRICS_SOURCE_MEGALOBIZ`, `LYRICS_SOURCE_LRCMUX`, `LYRICS_SOURCE_GENIUS`). A ordem vive em `FALLBACK_SOURCES` e pode ser mudada com `LYRICS_SOURCE_ORDER`.
 - O Gemini recebe só o texto da letra e devolve a tradução linha a linha, o significado e as expressões e gírias explicadas.
 - Se a letra não existir no LRCLIB, o Gemini ouve a música inteira e transcreve-a (limite de 4 MB por omissão na Vercel).
 - Com um link sem letra no LRCLIB, o Gemini ouve o próprio vídeo do YouTube (só vídeos públicos, até 10 minutos). Num link do Spotify, a app procura a mesma música no YouTube primeiro. A letra ouvida fica guardada pelo id do vídeo (tabela `heard_lyrics` no Supabase, se `SUPABASE_URL` e `SUPABASE_SERVICE_KEY` estiverem definidos), e a próxima pessoa recebe-a sem o Gemini ouvir outra vez.
@@ -135,9 +135,15 @@ Abra o navegador no endereço exibido (geralmente `http://localhost:5173`) e apr
 | `GEMINI_RATE_LIMIT_WINDOW_SECONDS` | ambiente do backend | Duração da janela do limite por IP, em segundos | `60` |
 | `LYRICA_API_URL` | ambiente do backend | URL base de uma instância Lyrica (ex. no Render Free) | — (opcional) |
 | `LYRICA_TIMEOUT_SECONDS` | ambiente do backend | Tempo máximo por pedido ao Lyrica | `6` |
-| `SYNCEDLYRICS_ENABLED` | ambiente do backend | Usar o pacote `syncedlyrics` na cascata | `true` |
-| `SYNCEDLYRICS_TIMEOUT_SECONDS` | ambiente do backend | Tempo máximo por pesquisa syncedlyrics | `8` |
-| `SYNCEDLYRICS_PROVIDERS` | ambiente do backend | Fornecedores, separados por vírgula | `NetEase,Musixmatch,Megalobiz,Genius` |
+| `LYRICS_SOURCE_MUSIXMATCH` | ambiente do backend | `on`/`off` para Musixmatch depois do LRCLIB | `on` |
+| `LYRICS_SOURCE_YTMUSIC` | ambiente do backend | `on`/`off` para YouTube Music | `on` |
+| `LYRICS_SOURCE_NETEASE` | ambiente do backend | `on`/`off` para NetEase | `on` |
+| `LYRICS_SOURCE_MEGALOBIZ` | ambiente do backend | `on`/`off` para Megalobiz | `on` |
+| `LYRICS_SOURCE_LRCMUX` | ambiente do backend | `on`/`off` para Lrcmux | `on` |
+| `LYRICS_SOURCE_GENIUS` | ambiente do backend | `on`/`off` para Genius, só texto sem tempos | `off` |
+| `LYRICS_SOURCE_ORDER` | ambiente do backend | Ordem das fontes, separada por vírgulas | `musixmatch,ytmusic,netease,megalobiz,lrcmux,genius` |
+| `LYRICS_SOURCE_TIMEOUT_SECONDS` | ambiente do backend | Tempo máximo por fonte alternativa | `4` |
+| `SYNCEDLYRICS_ENABLED` | ambiente do backend | Interruptor geral das fontes `syncedlyrics` | `true` |
 | `VITE_API_URL` | `frontend/.env` / ambiente do frontend | URL base do backend (sem `/api/...`) | `http://localhost:8000` |
 | `VITE_MAX_UPLOAD_MB` | `frontend/.env` / ambiente do frontend | Tamanho máximo do ficheiro enviado inteiro | `4` |
 

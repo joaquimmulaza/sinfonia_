@@ -14,7 +14,13 @@ export function sourceBadgeLabel(source) {
     const labels = {
         lrclib: 'LRCLIB',
         lyrica: 'Lyrica',
-        syncedlyrics: 'Genius',
+        syncedlyrics: 'Outras fontes',
+        musixmatch: 'Musixmatch',
+        ytmusic: 'YouTube Music',
+        netease: 'NetEase',
+        megalobiz: 'Megalobiz',
+        lrcmux: 'Lrcmux',
+        genius: 'Genius',
         gemini_audio: 'IA',
         gemini_video: 'IA',
         gemini: 'IA',
@@ -26,7 +32,13 @@ export function sourceBadgeLabel(source) {
 const ATTRIBUTION = {
     lrclib: { withTranslation: 'Letra do LRCLIB, tradução e sentido por IA', sameLanguage: 'Letra do LRCLIB, sentido por IA' },
     lyrica: { withTranslation: 'Letra da Lyrica, tradução e sentido por IA', sameLanguage: 'Letra da Lyrica, sentido por IA' },
-    syncedlyrics: { withTranslation: 'Letra do Genius, tradução e sentido por IA', sameLanguage: 'Letra do Genius, sentido por IA' },
+    syncedlyrics: { withTranslation: 'Letra de outras fontes, tradução e sentido por IA', sameLanguage: 'Letra de outras fontes, sentido por IA' },
+    musixmatch: { withTranslation: 'Letra do Musixmatch, tradução e sentido por IA', sameLanguage: 'Letra do Musixmatch, sentido por IA' },
+    ytmusic: { withTranslation: 'Letra do YouTube Music, tradução e sentido por IA', sameLanguage: 'Letra do YouTube Music, sentido por IA' },
+    netease: { withTranslation: 'Letra do NetEase, tradução e sentido por IA', sameLanguage: 'Letra do NetEase, sentido por IA' },
+    megalobiz: { withTranslation: 'Letra do Megalobiz, tradução e sentido por IA', sameLanguage: 'Letra do Megalobiz, sentido por IA' },
+    lrcmux: { withTranslation: 'Letra do Lrcmux, tradução e sentido por IA', sameLanguage: 'Letra do Lrcmux, sentido por IA' },
+    genius: { withTranslation: 'Letra do Genius, tradução e sentido por IA', sameLanguage: 'Letra do Genius, sentido por IA' },
     gemini_audio: { withTranslation: 'Letra transcrita, tradução e sentido por IA', sameLanguage: 'Letra transcrita, sentido por IA' },
     gemini_video: { withTranslation: 'Letra ouvida no vídeo, tradução e sentido por IA', sameLanguage: 'Letra ouvida no vídeo, sentido por IA' },
     gemini: { withTranslation: 'Letra por IA, tradução e sentido por IA', sameLanguage: 'Letra por IA, sentido por IA' },
@@ -43,7 +55,7 @@ export function sourceAttributionLine(source, sameLanguage) {
 export function isDatabaseLyricsSource(source) {
     if (!source) return true
     const key = String(source).toLowerCase()
-    return key === 'lrclib' || key === 'lyrica' || key === 'syncedlyrics' || key === 'cache'
+    return key === 'lrclib' || key === 'lyrica' || key === 'syncedlyrics' || key === 'musixmatch' || key === 'ytmusic' || key === 'netease' || key === 'megalobiz' || key === 'lrcmux' || key === 'genius' || key === 'cache'
 }
 
 /** Map GET /api/lyrics JSON into fields stored on song `data`. */

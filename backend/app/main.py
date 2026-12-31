@@ -294,6 +294,11 @@ async def load_lyrics(track_id: int) -> lyrics_resolver.ResolvedLyrics:
         resolved = await lyrics_resolver.resolve_for_lrclib_id(track_id)
     except lrclib.LyricsServiceError:
         raise HTTPException(status_code=502, detail="The lyrics service is not responding. Please try again.")
+    except lyrics_resolver.LyricsTransientError:
+        raise HTTPException(
+            status_code=502,
+            detail="The lyrics service is temporarily unavailable. Please try again.",
+        )
     if resolved is None:
         await redis_cache.set_negative(negative_key)
         raise HTTPException(status_code=404, detail="Song not found.")
@@ -696,6 +701,10 @@ def health():
         "supabase_configured": bool(os.getenv("SUPABASE_URL") and os.getenv("SUPABASE_SERVICE_KEY")),
         "lyrica_configured": lyrics_resolver.lyrica_configured(),
         "syncedlyrics_available": lyrics_resolver.syncedlyrics_available(),
+        "lyrics_sources": {
+            source: lyrics_resolver.source_enabled(source)
+            for source in lyrics_resolver.fallback_source_order()
+        },
         "model": get_model_id(),
         **_spotify_config_flags(),
     }

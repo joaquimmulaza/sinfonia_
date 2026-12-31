@@ -24,7 +24,13 @@ describe('sourceBadgeLabel', () => {
     it('maps known providers', () => {
         expect(sourceBadgeLabel('lrclib')).toBe('LRCLIB')
         expect(sourceBadgeLabel('lyrica')).toBe('Lyrica')
-        expect(sourceBadgeLabel('syncedlyrics')).toBe('Genius')
+        expect(sourceBadgeLabel('syncedlyrics')).toBe('Outras fontes')
+        expect(sourceBadgeLabel('musixmatch')).toBe('Musixmatch')
+        expect(sourceBadgeLabel('ytmusic')).toBe('YouTube Music')
+        expect(sourceBadgeLabel('netease')).toBe('NetEase')
+        expect(sourceBadgeLabel('megalobiz')).toBe('Megalobiz')
+        expect(sourceBadgeLabel('lrcmux')).toBe('Lrcmux')
+        expect(sourceBadgeLabel('genius')).toBe('Genius')
         expect(sourceBadgeLabel('gemini_video')).toBe('IA')
     })
 
@@ -38,7 +44,8 @@ describe('sourceBadgeLabel', () => {
 describe('sourceAttributionLine', () => {
     it('includes translation attribution when languages differ', () => {
         expect(sourceAttributionLine('lyrica', false)).toMatch(/lyrica/i)
-        expect(sourceAttributionLine('syncedlyrics', false)).toMatch(/genius/i)
+        expect(sourceAttributionLine('syncedlyrics', false)).toMatch(/outras fontes/i)
+        expect(sourceAttributionLine('musixmatch', false)).toMatch(/musixmatch/i)
     })
 
     it('shortens when the song is already in the target language', () => {
@@ -49,6 +56,10 @@ describe('sourceAttributionLine', () => {
 describe('isDatabaseLyricsSource', () => {
     it('recognises resolver sources', () => {
         expect(isDatabaseLyricsSource('lyrica')).toBe(true)
+        expect(isDatabaseLyricsSource('musixmatch')).toBe(true)
+        expect(isDatabaseLyricsSource('ytmusic')).toBe(true)
+        expect(isDatabaseLyricsSource('lrcmux')).toBe(true)
+        expect(isDatabaseLyricsSource('genius')).toBe(true)
         expect(isDatabaseLyricsSource('gemini_audio')).toBe(false)
     })
 })

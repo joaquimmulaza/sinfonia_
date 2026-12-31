@@ -44,6 +44,8 @@ const MAX_FULL_UPLOAD_MB = Number(import.meta.env.VITE_MAX_UPLOAD_MB) || 4
 const FINDING_MESSAGES = ['A procurar a música', 'A procurar a letra']
 const IDENTIFY_MESSAGES = ['A preparar um excerto da música', 'A ouvir a música', 'A procurar a letra']
 const LYRICS_MESSAGES = ['A procurar a letra']
+const LYRICS_FALLBACK_MESSAGES = ['A procurar a letra noutras fontes…']
+const LYRICS_FALLBACK_AFTER_MS = 1200
 // No "A traduzir" step: until Gemini answers, the app can't know whether the song needs translating.
 const LISTEN_MESSAGES = ['A ouvir o vídeo e a escrever a letra', 'À procura do sentido']
 const LISTEN_NOTE = 'Esta música não está na base de letras. Pode levar até um minuto.'
@@ -92,13 +94,14 @@ const QUOTA_TEXT = 'O Sinfonia gastou por agora os pedidos que pode fazer ao Gem
 const ERROR_TEXT = [
     [/busy right now/i, BUSY_TEXT],
     [/gemini quota reached/i, QUOTA_TEXT],
-    [/lyrics service is not responding/i, 'O serviço de letras não está a responder. Tenta outra vez daqui a pouco.'],
+    [/lyrics service is not responding|temporarily unavailable/i, 'A pesquisa está temporariamente indisponível. Tenta novamente.'],
     [/took too long/i, 'A análise demorou demasiado. Tenta outra vez.'],
     [/unsupported language/i, 'Esse idioma não está disponível.'],
     [/spotify track link or a youtube video link/i, 'Cola um link de uma música do Spotify ou do Apple Music, ou de um vídeo do YouTube.'],
     [/could not read the song from that link/i, 'Não consegui ler a música desse link.'],
     [/instrumental/i, 'Esta música é instrumental, por isso não tem letra.'],
-    [/no lyrics found|song not found/i, 'Não encontrei a letra desta música.'],
+    [/no lyrics found/i, 'Encontrámos a música, mas ainda não temos a letra desta versão.'],
+    [/song not found/i, 'Não encontrámos esta música com esse nome.'],
     [/too large/i, 'O ficheiro é demasiado grande.'],
     [/failed to (analyze|recognise|translate)/i, 'Não foi possível analisar a música. Tenta outra vez.'],
 ]
@@ -186,7 +189,7 @@ function App() {
 
     const runFullAnalysis = async (file, language) => {
         if (file.size > MAX_FULL_UPLOAD_MB * 1024 * 1024) {
-            setError(`Não encontrei a letra desta música e o ficheiro tem mais de ${MAX_FULL_UPLOAD_MB} MB, por isso não o posso enviar inteiro. Experimenta pesquisar pelo nome.`)
+            setError(`Encontrámos a música, mas ainda não temos a letra desta versão e o ficheiro tem mais de ${MAX_FULL_UPLOAD_MB} MB, por isso não o posso enviar inteiro. Experimenta pesquisar pelo nome.`)
             setView('input')
             return
         }
@@ -357,13 +360,31 @@ function App() {
         setLoadingMessages(LYRICS_MESSAGES)
         setView('loading')
         const started = clockNow()
+        const fallbackTimer = setTimeout(() => {
+            if (pick === pickRef.current) setLoadingMessages(LYRICS_FALLBACK_MESSAGES)
+        }, LYRICS_FALLBACK_AFTER_MS)
         let lyrics
         try {
             lyrics = await getLyrics(track.id)
         } catch (err) {
-            if (pick === pickRef.current) fail(err, 'Não foi possível buscar a letra. Tenta outra vez.')
+            clearTimeout(fallbackTimer)
+            if (pick === pickRef.current) {
+                const status = err?.status
+                if (status === 404) {
+                    const missing = new Error('No lyrics found for this song.')
+                    missing.status = 404
+                    fail(missing, 'Encontrámos a música, mas ainda não temos a letra desta versão.')
+                } else if (status === 429 || status === 502 || status === 503) {
+                    const busy = new Error('The lyrics service is temporarily unavailable. Please try again.')
+                    busy.status = status
+                    fail(busy, 'A pesquisa está temporariamente indisponível. Tenta novamente.')
+                } else {
+                    fail(err, 'Não foi possível buscar a letra. Tenta outra vez.')
+                }
+            }
             return
         }
+        clearTimeout(fallbackTimer)
         if (pick !== pickRef.current) return
         const title = lyrics.title || track.title
         const artist = lyrics.artist || track.artist || ''

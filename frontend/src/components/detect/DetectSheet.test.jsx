@@ -96,7 +96,7 @@ describe('addresses from the extension, the shortcut and the share menu', () => 
     it('?song= with a YouTube video keeps that video', async () => {
         visit('/?song=9bZkp7q19f0')
         render(<App />)
-        expect(await screen.findByText('Qual destas é a tua?')).toBeInTheDocument()
+        expect(await screen.findByText('Encontrámos algumas versões. Qual é a tua?')).toBeInTheDocument()
         expect(api.resolveLink).toHaveBeenCalledWith('https://www.youtube.com/watch?v=9bZkp7q19f0')
         expect(api.getLyrics).not.toHaveBeenCalled()
         expect(window.location.search).toBe('')
@@ -113,7 +113,7 @@ describe('addresses from the extension, the shortcut and the share menu', () => 
     it('?q= searches a name, even with a percent sign', async () => {
         visit(`/?q=${encodeURIComponent('Mary Kiani 100% Love')}`)
         render(<App />)
-        expect(await screen.findByText('Qual destas é a tua?')).toBeInTheDocument()
+        expect(await screen.findByText('Encontrámos algumas versões. Qual é a tua?')).toBeInTheDocument()
         expect(api.searchSongs).toHaveBeenCalledWith('Mary Kiani 100% Love')
     })
 

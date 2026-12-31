@@ -111,44 +111,67 @@ async def test_lyrica_timeout_is_ignored(monkeypatch):
 @pytest.mark.asyncio
 async def test_syncedlyrics_parses_lrc(monkeypatch):
     monkeypatch.setenv("SYNCEDLYRICS_ENABLED", "true")
+    monkeypatch.setenv("LYRICS_SOURCE_MUSIXMATCH", "on")
+    monkeypatch.setenv("LYRICS_SOURCE_YTMUSIC", "off")
+    monkeypatch.setenv("LYRICS_SOURCE_NETEASE", "off")
+    monkeypatch.setenv("LYRICS_SOURCE_MEGALOBIZ", "off")
+    monkeypatch.setenv("LYRICS_SOURCE_LRCMUX", "off")
 
-    with patch.object(lyrics_resolver, "_syncedlyrics_search", return_value=SYNCED_TEXT):
+    with patch.object(lyrics_resolver, "_syncedlyrics_search_one", return_value=(SYNCED_TEXT, "found", None)):
         hit = await lyrics_resolver._try_syncedlyrics("Queen", "Bohemian Rhapsody", 354)
     assert hit is not None
-    assert hit.source == "syncedlyrics"
+    assert hit.source == "musixmatch"
     assert hit.has_timestamps is True
 
 
 @pytest.mark.asyncio
-async def test_syncedlyrics_plain_lyrics(monkeypatch):
+async def test_syncedlyrics_plain_lyrics_are_not_taken_as_synced(monkeypatch):
     monkeypatch.setenv("SYNCEDLYRICS_ENABLED", "true")
     plain = "Bohemian Rhapsody plain opening line\nSecond line with enough lyrics text"
 
-    with patch.object(lyrics_resolver, "_syncedlyrics_search", return_value=plain):
+    monkeypatch.setenv("LYRICS_SOURCE_YTMUSIC", "off")
+    monkeypatch.setenv("LYRICS_SOURCE_LRCMUX", "off")
+    with patch.object(lyrics_resolver, "_syncedlyrics_search_one", return_value=(plain, "found", None)):
         hit = await lyrics_resolver._try_syncedlyrics("Queen", "Bohemian Rhapsody", None)
-    assert hit is not None
-    assert hit.synced is False
+    assert hit is None
 
 
 @pytest.mark.asyncio
 async def test_syncedlyrics_timeout(monkeypatch):
     monkeypatch.setenv("SYNCEDLYRICS_ENABLED", "true")
-    with patch("asyncio.wait_for", side_effect=asyncio.TimeoutError()):
+
+    async def boom(awaitable, timeout):
+        if asyncio.iscoroutine(awaitable):
+            awaitable.close()
+        raise asyncio.TimeoutError()
+
+    with patch("asyncio.wait_for", side_effect=boom):
         assert await lyrics_resolver._try_syncedlyrics("Queen", "Bohemian Rhapsody", None) is None
 
 
 def test_syncedlyrics_default_providers_exclude_genius(monkeypatch):
     monkeypatch.delenv("SYNCEDLYRICS_PROVIDERS", raising=False)
-    assert "Genius" not in lyrics_resolver.syncedlyrics_providers()
+    monkeypatch.setenv("LYRICS_SOURCE_MUSIXMATCH", "on")
+    monkeypatch.setenv("LYRICS_SOURCE_NETEASE", "on")
+    monkeypatch.setenv("LYRICS_SOURCE_MEGALOBIZ", "on")
+    monkeypatch.delenv("LYRICS_SOURCE_GENIUS", raising=False)
+    providers = lyrics_resolver.syncedlyrics_providers()
+    assert "Genius" not in providers
+    assert providers == ["Musixmatch", "NetEase", "Megalobiz"]
 
 
-def test_syncedlyrics_skips_redundant_plain_only_pass(monkeypatch):
+def test_syncedlyrics_searches_one_source_at_a_time(monkeypatch):
     monkeypatch.setenv("SYNCEDLYRICS_ENABLED", "true")
-    import syncedlyrics
+    calls = []
 
-    with patch.object(syncedlyrics, "search", return_value=None) as search:
+    def fake_one(source, artist, title, duration=None):
+        calls.append(source)
+        return None, "no_lyrics", None
+
+    monkeypatch.setenv("LYRICS_SOURCE_GENIUS", "off")
+    with patch.object(lyrics_resolver, "_fetch_source_one", side_effect=fake_one):
         assert lyrics_resolver._syncedlyrics_search("Queen", "Bohemian Rhapsody") is None
-    assert search.call_count == 1
+    assert calls == ["musixmatch", "ytmusic", "netease", "megalobiz", "lrcmux"]
 
 
 def test_syncedlyrics_cache_uses_tmp_not_home(monkeypatch, tmp_path):
@@ -241,8 +264,9 @@ async def test_resolve_lrclib_id_falls_through_to_lyrica(monkeypatch):
         source="lyrica",
         track_key=make_track_key("Queen", "Bohemian Rhapsody", 354),
     )
+    report = lyrics_resolver.ResolveReport(lyrics=lyrica_hit, cache_negative=False)
     with patch.object(lrclib, "get_track_cached", AsyncMock(return_value=empty_track)), \
-         patch.object(lyrics_resolver, "_alternate_providers", AsyncMock(return_value=lyrica_hit)), \
+         patch.object(lyrics_resolver, "_alternate_providers", AsyncMock(return_value=report)), \
          patch.object(lyrics_resolver, "persist_resolved", AsyncMock()) as persist:
         resolved = await lyrics_resolver.resolve_for_lrclib_id(42)
     assert resolved.source == "lyrica"
@@ -257,15 +281,16 @@ async def test_resolve_metadata_lrclib_search_then_syncedlyrics(monkeypatch):
         synced=True,
         title="Bohemian Rhapsody",
         artist="Queen",
-        source="syncedlyrics",
+        source="musixmatch",
         track_key=make_track_key("Queen", "Bohemian Rhapsody", 354),
     )
+    report = lyrics_resolver.ResolveReport(lyrics=sync_hit, cache_negative=False)
     with patch.object(lrclib, "search_with_text", AsyncMock(return_value=[])), \
-         patch.object(lyrics_resolver, "_alternate_providers", AsyncMock(return_value=sync_hit)), \
+         patch.object(lyrics_resolver, "_alternate_providers", AsyncMock(return_value=report)), \
          patch.object(lyrics_resolver, "persist_resolved", AsyncMock()):
         resolved = await lyrics_resolver.resolve_for_metadata(artist="Queen", title="Bohemian Rhapsody", duration=354)
     assert resolved is not None
-    assert resolved.source == "syncedlyrics"
+    assert resolved.source == "musixmatch"
 
 
 @pytest.mark.asyncio
@@ -282,6 +307,28 @@ async def test_persist_resolved_writes_layers():
         await lyrics_resolver.persist_resolved(resolved)
     store.assert_awaited_once()
     assert store.await_args.kwargs["source"] == "lyrica"
+    assert store.await_args.kwargs["synced"] is True
+
+
+@pytest.mark.asyncio
+async def test_persist_resolved_stores_line_timestamps_as_synced():
+    resolved = lyrics_resolver.ResolvedLyrics(
+        lines=[
+            LyricLine(time="0:01.00", text="Hello world with enough text"),
+            LyricLine(time="0:04.00", text="Second timed line with enough text"),
+        ],
+        synced=False,
+        title="T",
+        artist="A",
+        source="ytmusic",
+        track_key=make_track_key("A", "T", None),
+    )
+    with patch("app.services.cache_coordinator.store_lyrics_layers", AsyncMock()) as store:
+        await lyrics_resolver.persist_resolved(resolved)
+    kwargs = store.await_args.kwargs
+    assert kwargs["synced"] is True
+    assert "[00:01.00]" in kwargs["synced_lyrics"]
+    assert kwargs["source"] == "ytmusic"
 
 
 # --- health ---
