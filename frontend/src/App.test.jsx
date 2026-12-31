@@ -17,6 +17,10 @@ vi.mock('./services/api', () => ({
     identifySong: vi.fn(),
     resolveLink: vi.fn(),
     searchSongs: vi.fn(),
+    confirmSearch: vi.fn(() => Promise.resolve()),
+    lyricsMetaFor: (track) => (track && Number(track.id) >= 1500000000
+        ? { title: track.title, artist: track.artist, duration: track.duration }
+        : undefined),
     warmUp: vi.fn(),
     getSpotifyConfig: vi.fn(() => Promise.resolve({ spotify_configured: false, push_configured: false, vapid_public_key: null })),
     getSpotifyAuthUrl: vi.fn(),
@@ -174,7 +178,7 @@ describe('App flows', () => {
             expect(screen.getByText(/Mama, acabei de matar um homem/i)).toBeInTheDocument();
             expect(screen.getByText(/A profound song about regret/i)).toBeInTheDocument();
         }, { timeout: 3000 });
-        expect(api.searchSongs).toHaveBeenCalledWith('queen bohemian');
+        expect(api.searchSongs).toHaveBeenCalledWith('queen bohemian', expect.objectContaining({ signal: expect.any(AbortSignal) }));
         expect(api.getLyrics).toHaveBeenCalledWith(42);
         expect(api.getTranslation).toHaveBeenCalledWith(42, expect.objectContaining({ name: 'Portuguese' }));
         expect(api.getMeaning).toHaveBeenCalledWith(42, expect.objectContaining({ name: 'Portuguese' }));
@@ -359,7 +363,7 @@ describe('App flows', () => {
         await user.type(screen.getByRole('searchbox'), 'zzz unknown');
         await user.click(screen.getByRole('button', { name: /ver o significado/i }));
 
-        expect(await screen.findByText(/experimenta colar o link/i)).toBeInTheDocument();
+        expect(await screen.findByRole('heading', { name: /não encontrámos esta música com esse nome/i })).toBeInTheDocument();
     });
 
     it('file: sends only a clip to identify, then plays along with the local file', async () => {
@@ -478,6 +482,7 @@ describe('App flows', () => {
         await user.click(screen.getByRole('button', { name: /ver o significado/i }));
 
         expect(await screen.findByRole('alert')).toHaveTextContent(/pesquisa está temporariamente indisponível/i);
+        expect(screen.getByLabelText(/nome da música/i)).toHaveValue('queen');
     });
 
     it('says the song name was not found when search is empty', async () => {
@@ -486,7 +491,7 @@ describe('App flows', () => {
         render(<App />);
         await user.type(screen.getByLabelText(/nome da música/i), 'zzz unknown');
         await user.click(screen.getByRole('button', { name: /ver o significado/i }));
-        expect(await screen.findByText('Não encontrámos esta música com esse nome.')).toBeInTheDocument();
+        expect(await screen.findByText('Não encontrámos esta música com esse nome. Tenta título e artista, ou cola um link.')).toBeInTheDocument();
     });
 
     it('asks which version when several matches come back', async () => {
@@ -531,11 +536,54 @@ describe('App flows', () => {
         const err = new Error('No lyrics found for this song.');
         err.status = 404;
         api.getLyrics.mockRejectedValue(err);
+        api.getVideo.mockResolvedValue({ video_id: null });
         render(<App />);
         await user.type(screen.getByLabelText(/nome da música/i), 'queen bohemian');
         await user.click(screen.getByRole('button', { name: /ver o significado/i }));
         await user.click(await screen.findByRole('button', { name: /bohemian rhapsody/i }));
+        expect(api.getVideo).toHaveBeenCalled();
+        expect(api.analyzeVideo).not.toHaveBeenCalled();
         expect(await screen.findByRole('alert')).toHaveTextContent(/ainda não temos a letra desta versão/i);
+    });
+
+    it('after text sources miss, listens to the YouTube video instead of stopping', async () => {
+        const user = userEvent.setup();
+        api.searchSongs.mockResolvedValue(CANDIDATES);
+        const err = new Error('No lyrics found for this song.');
+        err.status = 404;
+        api.getLyrics.mockRejectedValue(err);
+        api.getVideo.mockResolvedValue({ video_id: 'abcdefghijk', title: 'Bohemian Rhapsody', channel: 'Queen' });
+        const listening = deferred();
+        api.analyzeVideo.mockReturnValue(listening.promise);
+        render(<App />);
+        await user.type(screen.getByLabelText(/nome da música/i), 'queen bohemian');
+        await user.click(screen.getByRole('button', { name: /ver o significado/i }));
+        await user.click(await screen.findByRole('button', { name: /bohemian rhapsody/i }));
+        expect(await screen.findByText(/não está na base de letras\. pode levar até um minuto/i)).toBeInTheDocument();
+        listening.resolve({ ...RESULT, source: 'gemini_video' });
+        expect(await screen.findByText(/letra ouvida no vídeo/i)).toBeInTheDocument();
+        expect(api.analyzeVideo).toHaveBeenCalledWith({ videoId: 'abcdefghijk', language: expect.anything() });
+        expect(screen.queryByText(/ainda não temos a letra desta versão/i)).not.toBeInTheDocument();
+        expect(screen.queryByText(/esta música não existe/i)).not.toBeInTheDocument();
+    });
+
+    it('keeps a Gemini limit while listening as a temporary error, not as missing lyrics', async () => {
+        const user = userEvent.setup();
+        api.searchSongs.mockResolvedValue(CANDIDATES);
+        const err = new Error('No lyrics found for this song.');
+        err.status = 404;
+        api.getLyrics.mockRejectedValue(err);
+        api.getVideo.mockResolvedValue({ video_id: 'abcdefghijk', title: 'Bohemian Rhapsody', channel: 'Queen' });
+        const busy = new Error('Gemini quota reached. Please try again later.');
+        busy.status = 429;
+        api.analyzeVideo.mockRejectedValue(busy);
+        render(<App />);
+        await user.type(screen.getByLabelText(/nome da música/i), 'queen bohemian');
+        await user.click(screen.getByRole('button', { name: /ver o significado/i }));
+        await user.click(await screen.findByRole('button', { name: /bohemian rhapsody/i }));
+        expect(await screen.findByText(/não conseguimos ouvir este vídeo/i)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /tentar outra vez/i })).toBeInTheDocument();
+        expect(screen.queryByText(/ainda não temos a letra desta versão/i)).not.toBeInTheDocument();
     });
 });
 

@@ -31,6 +31,19 @@ def clear_spotify_memory():
 
 
 @pytest.fixture(autouse=True)
+def clear_search_cache_memory(monkeypatch):
+    from app.services import musicbrainz, search_cache
+
+    monkeypatch.setenv("SEARCH_QUALITY_V2", "1")
+    monkeypatch.setenv("SEARCH_METADATA_MUSICBRAINZ", "0")
+    search_cache.clear_memory()
+    musicbrainz.clear_memory()
+    yield
+    search_cache.clear_memory()
+    musicbrainz.clear_memory()
+
+
+@pytest.fixture(autouse=True)
 def clear_persistent_cache_memory():
     cache_store._MEMORY_LYRICS.clear()
     cache_store._MEMORY_BY_LRCLIB.clear()

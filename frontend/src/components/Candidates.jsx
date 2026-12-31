@@ -11,14 +11,14 @@ const formatDuration = (seconds) => {
 // "Which of these is yours?": a short list with artist and length. The list appears all at once,
 // without a cascade; the chosen row takes the stage colour before the app moves on.
 export default function Candidates({ result, onPick, onFallback, fallbackLabel, onBack, onSearchByName, fromLink = false }) {
-    const { candidates = [], identified_title, identified_artist, query, recognized } = result
+    const { candidates = [], identified_title, identified_artist, query, recognized, message, status } = result
     // A sent excerpt that could not be recognised with certainty: say so, never a guess.
     const unrecognised = recognized === false
     const heading = unrecognised ? 'Não reconhecemos esta música' : identified_title
         ? `Parece ser “${identified_title}”${identified_artist ? ` de ${identified_artist}` : ''}`
-        : candidates.length ? 'Encontrámos algumas versões. Qual é a tua?'
+        : candidates.length ? (status === 'ambiguous' || !status ? (message || 'Encontrámos algumas versões. Qual é a tua?') : (message || 'Qual destas é a tua?'))
             : fromLink ? 'Encontrámos a música, mas ainda não temos a letra desta versão.'
-                : 'Não encontrámos esta música com esse nome.'
+                : (message || 'Não encontrámos esta música com esse nome. Tenta título e artista, ou cola um link.')
 
     return (
         <div className="mx-auto flex w-full max-w-md flex-col gap-4">
@@ -58,7 +58,10 @@ export default function Candidates({ result, onPick, onFallback, fallbackLabel, 
                                 </span>
                                 <span className="flex shrink-0 flex-col items-end text-xs tabular-nums text-muted-foreground">
                                     {formatDuration(track.duration) && <span>{formatDuration(track.duration)}</span>}
-                                    <span className={track.synced ? 'text-tongue' : ''}>{track.synced ? 'Com tempos' : 'Só texto'}</span>
+                                    {track.version_label && <span>{track.version_label}</span>}
+                                    <span className={track.synced ? 'text-tongue' : ''}>
+                                        {track.has_lyrics === false ? 'Procurar letra' : track.synced ? 'Com tempos' : 'Só texto'}
+                                    </span>
                                 </span>
                             </button>
                         </li>
@@ -71,7 +74,7 @@ export default function Candidates({ result, onPick, onFallback, fallbackLabel, 
                     {fromLink
                         // The link was read, but the lyrics database has nothing for it: don't ask for the link again.
                         ? 'Esta música ainda não está na base de letras que usamos. Se tiveres o ficheiro, carrega-o para a app a ouvir.'
-                        : 'Experimenta colar o link do YouTube, ou carrega o ficheiro para a app a ouvir.'}
+                        : 'Tenta título e artista, ou cola um link.'}
                 </p>
             )}
 

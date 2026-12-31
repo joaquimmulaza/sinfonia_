@@ -1,0 +1,188 @@
+from unittest.mock import AsyncMock, patch
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.models import TrackCandidate
+from app.services import lrclib, musicbrainz, search_cache, song_search
+from app.services.search_normalize import normalize_query, structured_guesses
+from app.services.search_rank import rank_candidates
+
+client = TestClient(app)
+
+
+def test_normalize_keeps_original_and_does_not_strip_version_words():
+    parsed = normalize_query("  Letra de Tití Me Preguntó live  ")
+    assert parsed.display == "Letra de Tití Me Preguntó live"
+    assert parsed.original.startswith("  Letra")
+    assert "live" in parsed.cleaned.casefold()
+    assert "letra" not in parsed.cleaned.casefold()
+    assert "titi me pregunto live" in parsed.key
+    assert "live" in parsed.asked_versions
+
+
+def test_normalize_feat_and_curly_apostrophe():
+    parsed = normalize_query("Daft Punk feat. Pharrell — Get Lucky")
+    assert "feat" in parsed.cleaned.casefold()
+    assert "pharrell" in parsed.cleaned.casefold()
+    curled = normalize_query("Don’t Stop")
+    assert "don" in curled.key
+
+
+def test_normalize_japanese_korean_keep_script():
+    parsed = normalize_query("아이유 좋은 날")
+    assert "아이유" in parsed.cleaned
+    assert "좋은" in parsed.key
+    alias = normalize_query("IU Good Day")
+    assert alias.alias
+    assert "아이유" in alias.alias or "좋은" in alias.alias
+
+
+def test_ranking_prefers_original_over_unasked_remix():
+    remix = TrackCandidate(id=1, title="Get Lucky (Daft Punk Remix)", artist="Daft Punk", duration=633, synced=True)
+    original = TrackCandidate(id=2, title="Get Lucky", artist="Daft Punk", duration=369, synced=True)
+    ranked = rank_candidates([remix, original], "Daft Punk Get Lucky", set())
+    assert ranked[0].id == 2
+
+
+def test_ranking_boosts_live_when_asked():
+    studio = TrackCandidate(id=1, title="Come As You Are", artist="Nirvana", duration=219, synced=True)
+    live = TrackCandidate(id=2, title="Come As You Are (Live)", artist="Nirvana", duration=220, synced=True)
+    ranked = rank_candidates([studio, live], "Nirvana Come As You Are live", {"live"})
+    assert ranked[0].id == 2
+
+
+def test_ranking_prefers_named_artist_over_cover_with_artist_in_title():
+    cover = TrackCandidate(id=1, title="First Love - Utada Hikaru", artist="Chút Chít", duration=255, synced=True)
+    original = TrackCandidate(id=2, title="First Love", artist="Hikaru Utada", duration=257, synced=True)
+    ranked = rank_candidates([cover, original], "Utada Hikaru First Love", set())
+    assert ranked[0].id == 2
+
+
+def test_two_token_title_is_not_split_into_a_fake_artist():
+    assert structured_guesses("Blinding Lights") == []
+    parsed = normalize_query("letra de Blinding Lights")
+    assert parsed.cleaned == "Blinding Lights"
+    assert parsed.artist_guess == ""
+    assert parsed.display == "letra de Blinding Lights"
+
+
+def test_versioned_three_token_query_keeps_live_on_the_title():
+    guesses = structured_guesses("Johnny Cash Hurt live")
+    assert guesses[0] == ("Johnny Cash", "Hurt live")
+    assert "live" in guesses[0][1]
+
+
+def test_ranking_penalizes_channel_names_that_repeat_the_title():
+    junk = TrackCandidate(id=1, title="Blinding Lights", artist="Svniivan, Blaikz & Micano - Blinding Lights", duration=200, synced=True)
+    original = TrackCandidate(id=2, title="Blinding Lights", artist="The Weeknd", duration=200, synced=True)
+    ranked = rank_candidates([junk, original], "The Weeknd Blinding Lights", set())
+    assert ranked[0].id == 2
+
+
+def test_ranking_uses_musicbrainz_artist_hint_for_title_only_queries():
+    cover = TrackCandidate(id=1, title="Blinding Lights", artist="Teddy Swims", duration=215, synced=True)
+    original = TrackCandidate(id=2, title="Blinding Lights", artist="The Weeknd", duration=200, synced=True)
+    ranked = rank_candidates([cover, original], "Blinding Lights", set(), artist_hint="The Weeknd", expected_duration=200)
+    assert ranked[0].id == 2
+
+
+def test_ranking_keeps_metadata_only_below_tracks_with_lyrics():
+    bare = TrackCandidate(id=1, title="Muxima", artist="Os Kiezos", has_lyrics=False, synced=False)
+    lyric = TrackCandidate(id=2, title="Muxima", artist="Os Kiezos", has_lyrics=True, synced=True)
+    ranked = rank_candidates([bare, lyric], "Os Kiezos Muxima", set())
+    assert ranked[0].id == 2
+    assert ranked[1].has_lyrics is False
+
+
+@pytest.mark.asyncio
+async def test_search_catalog_keeps_tracks_without_lyrics(monkeypatch):
+    def handler(request):
+        return httpx.Response(200, json=[
+            {"id": 9, "trackName": "Muxima", "artistName": "Os Kiezos", "instrumental": False,
+             "plainLyrics": None, "syncedLyrics": None, "duration": 200},
+        ])
+
+    def factory():
+        return httpx.AsyncClient(base_url="https://lrclib.test", transport=httpx.MockTransport(handler),
+                                 headers={"User-Agent": lrclib.USER_AGENT})
+
+    monkeypatch.setattr(lrclib, "make_client", factory)
+    kept = await lrclib.search_catalog("Muxima")
+    hidden = await lrclib.search("Muxima")
+    assert [c.id for c in kept] == [9]
+    assert kept[0].has_lyrics is False
+    assert hidden == []
+
+
+@pytest.mark.asyncio
+async def test_search_songs_does_not_emit_no_lyrics_at_search_time():
+    bare = TrackCandidate(id=9, title="Muxima", artist="Os Kiezos", has_lyrics=False)
+    with patch.object(lrclib, "search_catalog", AsyncMock(return_value=[bare])):
+        outcome = await song_search.search_songs("Os Kiezos Muxima")
+    assert outcome.candidates
+    assert outcome.status != "no_lyrics"
+    assert outcome.message != song_search.MSG_NO_LYRICS
+
+
+@pytest.mark.asyncio
+async def test_provider_error_is_not_cached_as_not_found():
+    with patch.object(lrclib, "search_catalog", AsyncMock(side_effect=lrclib.LyricsServiceError("rate limited"))):
+        with pytest.raises(lrclib.LyricsServiceError):
+            await song_search.search_songs("queen bohemian")
+    cached = await search_cache.lookup(normalize_query("queen bohemian").key)
+    assert cached is None
+
+
+@pytest.mark.asyncio
+async def test_empty_search_is_not_found_and_short_negative_cache():
+    with patch.object(lrclib, "search_catalog", AsyncMock(return_value=[])):
+        outcome = await song_search.search_songs("zzzz unknown track xyz")
+    assert outcome.status == "not_found"
+    assert outcome.message == song_search.MSG_NOT_FOUND
+    cached = await search_cache.lookup(normalize_query("zzzz unknown track xyz").key)
+    assert cached and cached.get("miss") is True
+
+
+def test_search_flag_off_uses_legacy_lrclib_search(monkeypatch):
+    monkeypatch.setenv("SEARCH_QUALITY_V2", "0")
+    candidate = TrackCandidate(id=42, title="Bohemian Rhapsody", artist="Queen", synced=True)
+    with patch.object(lrclib, "search", AsyncMock(return_value=[candidate])) as legacy, \
+         patch.object(lrclib, "search_catalog", AsyncMock()) as catalog:
+        response = client.get("/api/search", params={"q": "queen"})
+    assert response.status_code == 200
+    assert response.json()["candidates"][0]["id"] == 42
+    legacy.assert_awaited()
+    catalog.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_musicbrainz_kill_switch(monkeypatch):
+    monkeypatch.setenv("SEARCH_METADATA_MUSICBRAINZ", "0")
+    assert musicbrainz.enabled() is False
+    meta, used, err = await musicbrainz.lookup("Blinding Lights")
+    assert meta is None and used == 0 and err is None
+
+
+@pytest.mark.asyncio
+async def test_title_only_covers_are_ambiguous_not_a_wrong_auto_pick():
+    covers = [
+        TrackCandidate(id=1, title="Blinding Lights", artist="Teddy Swims", duration=215, synced=True),
+        TrackCandidate(id=2, title="Blinding Lights", artist="The Weeknd", duration=261, synced=True),
+        TrackCandidate(id=3, title="Blinding Lights", artist="Saint Asonia", duration=183, synced=True),
+    ]
+    with patch.object(lrclib, "search_catalog", AsyncMock(return_value=covers)):
+        outcome = await song_search.search_songs("letra de Blinding Lights")
+    assert outcome.status == "ambiguous"
+    assert outcome.message == song_search.MSG_AMBIGUOUS
+    assert outcome.query == "letra de Blinding Lights"
+    assert {c.artist for c in outcome.candidates} >= {"The Weeknd", "Teddy Swims"}
+
+
+@pytest.mark.asyncio
+async def test_confirm_pick_caches_explicit_choice():
+    await song_search.confirm_pick("queen bohemian", 42, title="Bohemian Rhapsody", artist="Queen", duration=354)
+    cached = await search_cache.lookup(normalize_query("queen bohemian").key)
+    assert cached and cached.get("track_id") == 42

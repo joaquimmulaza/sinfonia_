@@ -94,6 +94,22 @@ async def test_search_error_raises_service_error(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_search_honours_short_retry_after(monkeypatch):
+    calls = {"n": 0}
+
+    def handler(request):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return httpx.Response(429, headers={"Retry-After": "0"})
+        return httpx.Response(200, json=[TRACK])
+
+    use_transport(monkeypatch, handler)
+    result = await lrclib.search("queen")
+    assert calls["n"] == 2
+    assert result[0].id == 42
+
+
+@pytest.mark.asyncio
 async def test_get_track_returns_none_on_404(monkeypatch):
     use_transport(monkeypatch, lambda r: httpx.Response(404, json={"name": "TrackNotFound"}))
     assert await lrclib.get_track(9) is None

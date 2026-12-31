@@ -259,6 +259,8 @@ def test_health_reports_configuration_without_the_key(monkeypatch):
         "model": "gemini-test",
         "spotify_configured": False,
         "push_configured": False,
+        "search_quality_v2": True,
+        "search_metadata_musicbrainz": False,
     }
     assert "secret-value" not in str(body)
 

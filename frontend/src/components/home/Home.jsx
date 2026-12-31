@@ -23,10 +23,10 @@ const STARTERS = [
     { title: 'Despacito', artist: 'Luis Fonsi', language: 'Espanhol', query: 'Despacito Luis Fonsi' },
 ]
 
-export default function Home({ onAnalyze, onFileChosen, initialMode = 'search', onDetect, error = '', onRetry, offline = false, starters = false, startNote = false, onDismissStart }) {
+export default function Home({ onAnalyze, onFileChosen, initialMode = 'search', initialQuery = '', onDetect, error = '', onRetry, offline = false, starters = false, startNote = false, onDismissStart }) {
     const reduce = useReducedMotion()
     const [language, setLanguage] = useState(languages[1]) // Portuguese
-    const [text, setText] = useState('')
+    const [text, setText] = useState(initialQuery)
     const [file, setFile] = useState(null)
     const [fileError, setFileError] = useState('')
     const [dragging, setDragging] = useState(false)

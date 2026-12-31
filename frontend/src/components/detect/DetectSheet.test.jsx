@@ -114,7 +114,7 @@ describe('addresses from the extension, the shortcut and the share menu', () => 
         visit(`/?q=${encodeURIComponent('Mary Kiani 100% Love')}`)
         render(<App />)
         expect(await screen.findByText('Encontrámos algumas versões. Qual é a tua?')).toBeInTheDocument()
-        expect(api.searchSongs).toHaveBeenCalledWith('Mary Kiani 100% Love')
+        expect(api.searchSongs).toHaveBeenCalledWith('Mary Kiani 100% Love', expect.objectContaining({ signal: expect.any(AbortSignal) }))
     })
 
     it('?q= with a link from the shortcut opens the link', async () => {

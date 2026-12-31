@@ -17,7 +17,7 @@ import Waiting from './components/Waiting'
 import Candidates from './components/Candidates'
 import ListenFailed from './components/ListenFailed'
 import InstallButton from './components/InstallButton'
-import { analyzeMusic, analyzeVideo, getLyrics, getMeaning, getTranslation, getVideo, identifySong, resolveLink, searchSongs, warmUp } from './services/api'
+import { analyzeMusic, analyzeVideo, confirmSearch, getLyrics, getMeaning, getTranslation, getVideo, identifySong, lyricsMetaFor, resolveLink, searchSongs, warmUp } from './services/api'
 import { makeClip } from './lib/audioClip'
 import { saveAnalysis, listAnalyses, getAnalysis, removeAnalysis } from './lib/history'
 import { setReloadGuard } from './lib/registerServiceWorker'
@@ -142,6 +142,8 @@ function App() {
     const online = useOnlineStatus()
     // Each pick gets a number, so answers that arrive after the user moved on are ignored.
     const pickRef = useRef(0)
+    const searchAbortRef = useRef(null)
+    const lyricsMetaRef = useRef(undefined)
     // The clip is made as soon as a file is chosen, while the user is still on the form.
     const clipRef = useRef(null)
     // When the app started the step the person is waiting for, to put the wait in a bucket (never sent as a time).
@@ -216,7 +218,10 @@ function App() {
             let found
             if (payload.mode === 'search') {
                 setLoadingMessages(FINDING_MESSAGES)
-                found = await searchSongs(payload.query)
+                searchAbortRef.current?.abort()
+                const controller = new AbortController()
+                searchAbortRef.current = controller
+                found = await searchSongs(payload.query, { signal: controller.signal })
             } else if (payload.mode === 'link') {
                 setLoadingMessages(FINDING_MESSAGES)
                 found = await resolveLink(payload.url)
@@ -239,6 +244,7 @@ function App() {
             setCandidates(found)
             setView('candidates')
         } catch (err) {
+            if (err?.name === 'AbortError') return
             if (como) trackEvent('musica_nao_encontrada', { como, motivo: err?.status === 429 ? 'limite' : 'erro' })
             fail(err, 'Não foi possível encontrar a música. Tenta outra vez.')
         }
@@ -269,7 +275,7 @@ function App() {
             console.error(err)
             const message = err?.message || ''
             const match = LISTEN_ERROR_TEXT.find(([pattern]) => pattern.test(message))
-            const passing = !match && RETRY_ERRORS.find(([pattern]) => pattern.test(message))
+            const passing = err?.status === 429 || (!match && RETRY_ERRORS.find(([pattern]) => pattern.test(message)))
             setListening(null)
             setListenError({
                 text: match ? match[1] : passing ? passing[1] || message : toPortuguese(message) || 'Tenta outra vez daqui a pouco.',
@@ -308,7 +314,10 @@ function App() {
     }
 
     const loadPart = async (part, trackId, language, pick) => {
-        const fetcher = part === 'translation' ? getTranslation : getMeaning
+        const meta = lyricsMetaRef.current
+        const fetcher = part === 'translation'
+            ? (id, language) => (meta ? getTranslation(id, language, meta) : getTranslation(id, language))
+            : (id, language) => (meta ? getMeaning(id, language, meta) : getMeaning(id, language))
         setData((prev) => (prev && pick === pickRef.current
             ? { ...prev, pending: { ...prev.pending, [part]: true }, errors: { ...prev.errors, [part]: null } }
             : prev))
@@ -357,6 +366,7 @@ function App() {
     const handlePick = async (track, opts = {}) => {
         const pick = ++pickRef.current
         const language = opts.language || request?.language
+        lyricsMetaRef.current = lyricsMetaFor(track)
         setLoadingMessages(LYRICS_MESSAGES)
         setView('loading')
         const started = clockNow()
@@ -365,15 +375,36 @@ function App() {
         }, LYRICS_FALLBACK_AFTER_MS)
         let lyrics
         try {
-            lyrics = await getLyrics(track.id)
+            lyrics = lyricsMetaRef.current
+                ? await getLyrics(track.id, lyricsMetaRef.current)
+                : await getLyrics(track.id)
         } catch (err) {
             clearTimeout(fallbackTimer)
             if (pick === pickRef.current) {
                 const status = err?.status
                 if (status === 404) {
+                    // Text sources missed: keep the existing YouTube/Gemini transcription path.
+                    setLoadingMessages(['A procurar a música no YouTube'])
+                    try {
+                        const video = await getVideo(track.title, track.artist, track.duration)
+                        if (pick !== pickRef.current) return
+                        if (video?.video_id) {
+                            return listenToVideo({ videoId: video.video_id, language })
+                        }
+                    } catch (videoErr) {
+                        if (videoErr?.status === 429 || videoErr?.status === 502 || videoErr?.status === 503) {
+                            const busy = new Error('The lyrics service is temporarily unavailable. Please try again.')
+                            busy.status = videoErr.status
+                            fail(busy, 'A pesquisa está temporariamente indisponível. Tenta novamente.')
+                            return
+                        }
+                        console.warn('No YouTube video for transcription', videoErr)
+                    }
                     const missing = new Error('No lyrics found for this song.')
                     missing.status = 404
                     fail(missing, 'Encontrámos a música, mas ainda não temos a letra desta versão.')
+                } else if (status === 422) {
+                    fail(err, 'Encontrámos a música, mas ainda não temos a letra desta versão.')
                 } else if (status === 429 || status === 502 || status === 503) {
                     const busy = new Error('The lyrics service is temporarily unavailable. Please try again.')
                     busy.status = status
@@ -413,6 +444,15 @@ function App() {
         setLayers(noteSongOpened())
         const como = opts.challenge ? 'desafio' : opts.how || askedHow(request?.mode)
         if (como) trackEvent('letra_mostrada', { como, espera: waitBucket(clockNow() - started) })
+        if (request?.mode === 'search' && request?.query) {
+            confirmSearch({
+                query: request.query,
+                trackId: track.id,
+                title: title,
+                artist,
+                duration: track.duration,
+            })
+        }
         loadPart('translation', track.id, language, pick)
         loadPart('meaning', track.id, language, pick)
         if (!fromFile && !linkedVideo) loadVideo(title, artist, track.duration, pick)
@@ -437,13 +477,19 @@ function App() {
         setRequest({ mode: 'search', language, file: null })
         setView('loading')
         setLoadingMessages(FINDING_MESSAGES)
-        searchSongs(query)
+        searchAbortRef.current?.abort()
+        const controller = new AbortController()
+        searchAbortRef.current = controller
+        searchSongs(query, { signal: controller.signal })
             .then((found) => {
                 if (found.candidates?.length === 1) return handlePick(found.candidates[0], { language, how: 'partilha' })
                 setCandidates(found)
                 setView('candidates')
             })
-            .catch((err) => fail(err, 'Não foi possível encontrar a música. Tenta outra vez.'))
+            .catch((err) => {
+                if (err?.name === 'AbortError') return
+                fail(err, 'Não foi possível encontrar a música. Tenta outra vez.')
+            })
     }
 
     const openFromQuery = () => {
@@ -602,6 +648,7 @@ function App() {
     }
 
     const handleReset = () => {
+        searchAbortRef.current?.abort()
         pickRef.current += 1
         setOpenTab(null)
         setCaderno(null)
@@ -665,6 +712,7 @@ function App() {
                                 <Home onAnalyze={handleAnalyze} onFileChosen={prepareFile} onDetect={() => setDetectOpen(true)} offline={!online}
                                     error={error} onRetry={error ? () => setError(null) : null}
                                     initialMode={request?.mode === 'file' ? 'file' : 'search'}
+                                    initialQuery={request?.query || ''}
                                     starters={layers.reached < 1} startNote={layers.reached < 1 && !noteDismissed(layers, NOTES.start)}
                                     onDismissStart={() => setLayers(dismissNote(NOTES.start))} />
                                 <ContinueCard item={continueItem} onOpen={handleContinue}

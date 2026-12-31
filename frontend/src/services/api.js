@@ -18,6 +18,7 @@ async function request(path, options = {}) {
     try {
         response = await fetch(`${getApiBase()}${path}`, options);
     } catch (error) {
+        if (error?.name === "AbortError") throw error;
         console.error("Request failed:", error);
         if (navigator.onLine === false) {
             throw new Error("Estás offline. Liga-te à internet para analisar uma música nova.", { cause: error });
@@ -74,8 +75,17 @@ export const analyzeVideo = ({ videoId, language }) => {
     return request("/api/analyze", { method: "POST", body: formData });
 };
 
-export const searchSongs = (query) =>
-    request(`/api/search?q=${encodeURIComponent(query.trim())}`);
+export const searchSongs = (query, { signal } = {}) =>
+    request(`/api/search?q=${encodeURIComponent(query.trim())}`, signal ? { signal } : {});
+
+export const confirmSearch = ({ query, trackId, title, artist, duration }) =>
+    postJson("/api/search/confirm", {
+        query,
+        track_id: trackId,
+        title: title || "",
+        artist: artist || "",
+        duration: duration ?? null,
+    }).catch(() => undefined);
 
 export const resolveLink = (url) => postJson("/api/resolve-link", { url: url.trim() });
 
@@ -89,13 +99,38 @@ export const analyzeLyrics = ({ trackId, language }) =>
     postJson("/api/lyrics/analyze", { track_id: trackId, target_language: languageName(language) });
 
 // Progressive loading: lyrics first (about a second), then translation and meaning side by side.
-export const getLyrics = (trackId) => request(`/api/lyrics/${encodeURIComponent(trackId)}`);
+const lyricsMetaQuery = (meta) => {
+    if (!meta || !(meta.title || meta.artist)) return "";
+    const params = new URLSearchParams();
+    if (meta.title) params.set("title", meta.title);
+    if (meta.artist) params.set("artist", meta.artist);
+    if (meta.duration > 0) params.set("duration", String(Math.round(meta.duration)));
+    const qs = params.toString();
+    return qs ? `?${qs}` : "";
+};
 
-export const getTranslation = (trackId, language) =>
-    request(`/api/lyrics/${encodeURIComponent(trackId)}/translation?lang=${encodeURIComponent(languageName(language))}`);
+export const SYNTHETIC_TRACK_BASE = 1500000000;
+export const lyricsMetaFor = (track) =>
+    track && Number(track.id) >= SYNTHETIC_TRACK_BASE
+        ? { title: track.title, artist: track.artist, duration: track.duration }
+        : undefined;
 
-export const getMeaning = (trackId, language) =>
-    request(`/api/lyrics/${encodeURIComponent(trackId)}/meaning?lang=${encodeURIComponent(languageName(language))}`);
+export const getLyrics = (trackId, meta) =>
+    request(`/api/lyrics/${encodeURIComponent(trackId)}${lyricsMetaQuery(meta)}`);
+
+export const getTranslation = (trackId, language, meta) => {
+    const params = new URLSearchParams({ lang: languageName(language) });
+    if (meta?.title) params.set("title", meta.title);
+    if (meta?.artist) params.set("artist", meta.artist);
+    return request(`/api/lyrics/${encodeURIComponent(trackId)}/translation?${params}`);
+};
+
+export const getMeaning = (trackId, language, meta) => {
+    const params = new URLSearchParams({ lang: languageName(language) });
+    if (meta?.title) params.set("title", meta.title);
+    if (meta?.artist) params.set("artist", meta.artist);
+    return request(`/api/lyrics/${encodeURIComponent(trackId)}/meaning?${params}`);
+};
 
 // The song on YouTube (its audio upload first) to play inside the app; { video_id: null } when there is none.
 export const getVideo = (title, artist, duration) => {

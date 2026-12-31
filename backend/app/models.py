@@ -172,6 +172,9 @@ class TrackCandidate(BaseModel):
     album: Optional[str] = None
     duration: Optional[float] = None
     synced: bool = False
+    # False when LRCLIB has the track but no lyrics: the fallback chain still runs after the pick.
+    has_lyrics: bool = True
+    version_label: Optional[str] = None
 
 
 class CandidatesResponse(BaseModel):
@@ -186,6 +189,17 @@ class CandidatesResponse(BaseModel):
     # Only for a Spotify link: the track and artist, to find the same song on YouTube.
     link_title: Optional[str] = None
     link_artist: Optional[str] = None
+    # Search outcome for the name query: ok, ambiguous, not_found, no_lyrics.
+    status: Optional[str] = None
+    message: Optional[str] = None
+
+
+class SearchConfirmRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=500)
+    track_id: int
+    title: str = Field(default="", max_length=200)
+    artist: str = Field(default="", max_length=200)
+    duration: Optional[float] = None
 
 
 class VideoResponse(BaseModel):
