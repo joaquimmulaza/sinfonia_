@@ -77,7 +77,9 @@ def recording_matches_query(query: str, title: str, artist: str) -> bool:
         return False
     if title_tokens and title_tokens <= query_tokens and not (query_tokens - title_tokens):
         return True
-    artist_hit = bool(artist_tokens & query_tokens) or (artist_fold and artist_fold in query_fold)
+    artist_coverage = (len(artist_tokens & query_tokens) / len(artist_tokens)) if artist_tokens else 0.0
+    # A shared surname is not the same artist: "Dino d Santiago" is not "Guilherme & Santiago".
+    artist_hit = bool(artist_fold and artist_fold in query_fold) or artist_coverage >= 0.75
     covered = (title_tokens | artist_tokens) & query_tokens
     coverage = len(covered) / len(query_tokens)
     return bool(artist_hit and coverage >= 0.6)

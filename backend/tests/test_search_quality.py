@@ -171,6 +171,7 @@ def test_musicbrainz_rejects_a_partial_title_overlap():
         "zzqxq nonexistent song 999", "Nonexistent", "Living Sacrifice"
     )
     assert not musicbrainz.recording_matches_query("Slow J Carta", "Slow Train", "Magna Carta")
+    assert not musicbrainz.recording_matches_query("Dino d Santiago Pensa", "Pensa", "Guilherme & Santiago")
 
 
 @pytest.mark.asyncio
