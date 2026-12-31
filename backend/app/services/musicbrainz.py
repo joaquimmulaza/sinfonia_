@@ -51,6 +51,38 @@ async def _throttle() -> None:
         _LAST_CALL = time.monotonic()
 
 
+def recording_matches_query(query: str, title: str, artist: str) -> bool:
+    """Keep a MusicBrainz hit only when the query actually names that recording.
+
+    A single shared word is not enough: "zzqxq nonexistent song 999" must not
+    become the track "Nonexistent". Title-only queries may match on the title.
+    Artist + title queries need both sides, or most of the query explained.
+    """
+    from app.services.search_normalize import fold_latin
+
+    query_fold = fold_latin(query)
+    title_fold = fold_latin(title)
+    artist_fold = fold_latin(artist)
+    query_tokens = {tok for tok in query_fold.split() if len(tok) > 1}
+    title_tokens = {tok for tok in title_fold.split() if len(tok) > 1}
+    artist_tokens = {tok for tok in artist_fold.split() if len(tok) > 1}
+    if not query_tokens or not title_fold:
+        return False
+    title_hit = bool(title_tokens & query_tokens) or title_fold in query_fold or query_fold in title_fold
+    if not title_hit:
+        return False
+    title_coverage = (len(title_tokens & query_tokens) / len(title_tokens)) if title_tokens else 0.0
+    # One shared word is not the same song: "Slow J Carta" is not "Slow Train".
+    if title_coverage < 0.75 and title_fold not in query_fold and query_fold not in title_fold:
+        return False
+    if title_tokens and title_tokens <= query_tokens and not (query_tokens - title_tokens):
+        return True
+    artist_hit = bool(artist_tokens & query_tokens) or (artist_fold and artist_fold in query_fold)
+    covered = (title_tokens | artist_tokens) & query_tokens
+    coverage = len(covered) / len(query_tokens)
+    return bool(artist_hit and coverage >= 0.6)
+
+
 def _artist_credit(recording: dict) -> str:
     credits = recording.get("artist-credit") or []
     names = []
@@ -121,9 +153,6 @@ async def lookup(query: str) -> tuple[Optional[dict], int, Optional[str]]:
     recordings = payload.get("recordings") if isinstance(payload, dict) else None
     if not isinstance(recordings, list):
         return None, 1, None
-    from app.services.search_normalize import fold_latin
-
-    query_fold = fold_latin(term)
     best = None
     best_score = -1.0
     for item in recordings:
@@ -133,12 +162,8 @@ async def lookup(query: str) -> tuple[Optional[dict], int, Optional[str]]:
         artist = _artist_credit(item)
         if not title or not artist:
             continue
-        title_fold = fold_latin(title)
-        if query_fold and title_fold and title_fold not in query_fold and query_fold not in title_fold:
-            query_tokens = set(query_fold.split())
-            title_tokens = set(title_fold.split())
-            if not (query_tokens & title_tokens):
-                continue
+        if not recording_matches_query(term, title, artist):
+            continue
         duration = None
         length = item.get("length")
         if isinstance(length, (int, float)) and length > 0:

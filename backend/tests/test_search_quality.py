@@ -164,6 +164,15 @@ def test_search_flag_off_uses_legacy_lrclib_search(monkeypatch):
     catalog.assert_not_awaited()
 
 
+def test_musicbrainz_rejects_a_partial_title_overlap():
+    assert musicbrainz.recording_matches_query("Os Kiezos Muxima", "Muxima", "Os Kiezos")
+    assert musicbrainz.recording_matches_query("Blinding Lights", "Blinding Lights", "The Weeknd")
+    assert not musicbrainz.recording_matches_query(
+        "zzqxq nonexistent song 999", "Nonexistent", "Living Sacrifice"
+    )
+    assert not musicbrainz.recording_matches_query("Slow J Carta", "Slow Train", "Magna Carta")
+
+
 @pytest.mark.asyncio
 async def test_musicbrainz_kill_switch(monkeypatch):
     monkeypatch.setenv("SEARCH_METADATA_MUSICBRAINZ", "0")
