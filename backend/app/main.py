@@ -23,12 +23,13 @@ from app.models import (
     MeaningResponse,
     PushSubscribeRequest,
     PushUnsubscribeRequest,
+    SearchConfirmRequest,
     SpotifyDisconnectRequest,
     TranslationResponse,
     VideoResponse,
 )
 from app import lyrics_resolver
-from app.services import cache_coordinator, links, lrclib, lyrics_store, metrics, redis_cache, youtube
+from app.services import cache_coordinator, links, lrclib, lyrics_store, metrics, musicbrainz, redis_cache, search_cache, song_search, youtube
 from app.services.challenge_words import attach_challenge_words
 from app.services.verify import heard_words, lyrics_match
 from app.services.gemini_service import (
@@ -204,11 +205,47 @@ async def analyze_endpoint(
 
 
 @app.get("/api/search", response_model=CandidatesResponse)
-async def search_endpoint(response: Response, q: str = Query(..., min_length=2, max_length=200)):
+async def search_endpoint(response: Response, q: str = Query(..., min_length=2, max_length=500)):
     """Search songs by name and/or artist."""
-    candidates = await search_or_502(q)
-    response.headers["Cache-Control"] = SEARCH_CACHE_HEADER
-    return CandidatesResponse(query=q.strip(), candidates=candidates)
+    if not song_search.quality_search_enabled():
+        candidates = await search_or_502(q)
+        response.headers["Cache-Control"] = SEARCH_CACHE_HEADER
+        response.headers["X-Search-Cache"] = "legacy"
+        return CandidatesResponse(query=q.strip(), candidates=candidates)
+    try:
+        outcome = await song_search.search_songs(q)
+    except lrclib.LyricsServiceError as exc:
+        failure = "rate_limited" if "rate limited" in str(exc) else "unavailable"
+        logger.info("search_done status=unavailable failure_type=%s cache=skip upstream=0 zero=0", failure)
+        raise HTTPException(status_code=502, detail="The lyrics service is not responding. Please try again.")
+    response.headers["X-Search-Upstream-Requests"] = str(outcome.upstream_requests)
+    response.headers["X-Search-Cache"] = outcome.cache
+    response.headers["X-Search-Metadata"] = outcome.metadata_source
+    response.headers["X-Search-Failure"] = outcome.failure_type
+    if outcome.candidates:
+        response.headers["Cache-Control"] = SEARCH_CACHE_HEADER
+    else:
+        # Empty results stay short-lived: a miss must not sit on the CDN as a permanent not-found.
+        response.headers["Cache-Control"] = "private, max-age=30"
+    return CandidatesResponse(
+        query=outcome.query,
+        candidates=outcome.candidates,
+        status=outcome.status,
+        message=outcome.message,
+    )
+
+
+@app.post("/api/search/confirm")
+async def search_confirm_endpoint(body: SearchConfirmRequest):
+    """Remember an explicit pick so the same written query resolves to that track next time."""
+    await song_search.confirm_pick(
+        body.query,
+        body.track_id,
+        title=body.title,
+        artist=body.artist,
+        duration=body.duration,
+    )
+    return {"ok": True}
 
 
 @app.post("/api/resolve-link", response_model=CandidatesResponse)
@@ -282,10 +319,40 @@ async def identify_endpoint(request: Request, file: UploadFile = File(...)):
     )
 
 
-async def load_lyrics(track_id: int) -> lyrics_resolver.ResolvedLyrics:
+async def load_lyrics(
+    track_id: int,
+    *,
+    title: str = "",
+    artist: str = "",
+    duration: float | None = None,
+) -> lyrics_resolver.ResolvedLyrics:
     """Cache and multi-provider cascade -> resolved lyrics, or an HTTP error the user can understand."""
-    if track_id <= 0:
-        raise HTTPException(status_code=422, detail="Song not found.")
+    if search_cache.is_synthetic(track_id) or track_id <= 0:
+        meta = await search_cache.metadata_for(track_id) or {}
+        resolved_title = (title or meta.get("title") or "").strip()
+        resolved_artist = (artist or meta.get("artist") or "").strip()
+        resolved_duration = duration if duration is not None else meta.get("duration")
+        if not resolved_title:
+            raise HTTPException(status_code=404, detail="Song not found.")
+        try:
+            resolved = await lyrics_resolver.resolve_for_metadata(
+                artist=resolved_artist,
+                title=resolved_title,
+                duration=resolved_duration,
+            )
+        except lrclib.LyricsServiceError:
+            raise HTTPException(status_code=502, detail="The lyrics service is not responding. Please try again.")
+        except lyrics_resolver.LyricsTransientError:
+            raise HTTPException(
+                status_code=502,
+                detail="The lyrics service is temporarily unavailable. Please try again.",
+            )
+        if resolved is None or not resolved.lines:
+            raise HTTPException(status_code=404, detail="No lyrics found for this song.")
+        if resolved.instrumental:
+            raise HTTPException(status_code=422, detail="This song is instrumental, so it has no lyrics.")
+        return resolved
+
     negative_key = f"lrclib:{track_id}"
     if await redis_cache.is_negative(negative_key):
         raise HTTPException(status_code=404, detail="Song not found.")
@@ -473,11 +540,17 @@ async def listen_to_video(video_id: str, language: str) -> AnalysisResponse:
 
 
 @app.get("/api/lyrics/{track_id}", response_model=LyricsResponse)
-async def lyrics_endpoint(track_id: int, response: Response):
+async def lyrics_endpoint(
+    track_id: int,
+    response: Response,
+    title: str = Query("", max_length=200),
+    artist: str = Query("", max_length=200),
+    duration: float | None = Query(None, ge=0, le=3600),
+):
     """Just the lyrics (about a second): the app shows them while translation and meaning load."""
-    if track_id <= 0:
+    if track_id <= 0 and not search_cache.is_synthetic(track_id):
         raise HTTPException(status_code=422, detail="Song not found.")
-    resolved = await load_lyrics(track_id)
+    resolved = await load_lyrics(track_id, title=title, artist=artist, duration=duration)
     response.headers["Cache-Control"] = LYRICS_CACHE_HEADER
     return LyricsResponse(
         track_id=track_id,
@@ -496,7 +569,11 @@ async def translation_endpoint(
 ):
     language = require_language(lang)
     await enforce_gemini_rate_limit(request)
-    resolved = await load_lyrics(track_id)
+    resolved = await load_lyrics(
+        track_id,
+        title=request.query_params.get("title") or "",
+        artist=request.query_params.get("artist") or "",
+    )
     lines, title, artist, track_key = resolved.lines, resolved.title, resolved.artist, resolved.track_key
     cached = await cache_coordinator.read_translation(track_key, language)
     if cached:
@@ -520,7 +597,11 @@ async def meaning_endpoint(
 ):
     language = require_language(lang)
     await enforce_gemini_rate_limit(request)
-    resolved = await load_lyrics(track_id)
+    resolved = await load_lyrics(
+        track_id,
+        title=request.query_params.get("title") or "",
+        artist=request.query_params.get("artist") or "",
+    )
     lines, title, artist, track_key = resolved.lines, resolved.title, resolved.artist, resolved.track_key
     cached = await cache_coordinator.read_meaning(track_key, language)
     if cached:
@@ -705,6 +786,8 @@ def health():
             source: lyrics_resolver.source_enabled(source)
             for source in lyrics_resolver.fallback_source_order()
         },
+        "search_quality_v2": song_search.quality_search_enabled(),
+        "search_metadata_musicbrainz": musicbrainz.enabled(),
         "model": get_model_id(),
         **_spotify_config_flags(),
     }

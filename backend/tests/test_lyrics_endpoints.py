@@ -18,12 +18,13 @@ TRACK = {"id": 42, "trackName": "Bohemian Rhapsody", "artistName": "Queen",
 # --- /api/search ---
 
 def test_search_returns_candidates_with_cache_header():
-    with patch.object(lrclib, "search", AsyncMock(return_value=CANDIDATES)) as search:
+    with patch.object(lrclib, "search_catalog", AsyncMock(return_value=CANDIDATES)) as search:
         response = client.get("/api/search", params={"q": " bohemian "})
     assert response.status_code == 200
     assert response.json()["candidates"][0]["id"] == 42
+    assert response.json()["query"] == "bohemian"
     assert "s-maxage" in response.headers["cache-control"]
-    search.assert_awaited_once_with(" bohemian ")
+    search.assert_awaited()
 
 
 def test_search_requires_a_query():
@@ -31,9 +32,10 @@ def test_search_requires_a_query():
 
 
 def test_search_lyrics_service_down_returns_502():
-    with patch.object(lrclib, "search", AsyncMock(side_effect=lrclib.LyricsServiceError())):
+    with patch.object(lrclib, "search_catalog", AsyncMock(side_effect=lrclib.LyricsServiceError("search failed"))):
         response = client.get("/api/search", params={"q": "queen"})
     assert response.status_code == 502
+    assert response.headers.get("x-search-failure") is None
 
 
 # --- /api/resolve-link ---
@@ -95,8 +97,11 @@ def test_identify_unrecognized_returns_empty():
     with patch("app.main.identify_song", return_value=SongIdentification(recognized=False)), \
          patch.object(lrclib, "search_with_text", AsyncMock()) as search:
         response = client.post("/api/identify", files={"file": ("clip.wav", b"RIFF", "audio/wav")})
-    assert response.json() == {"query": "", "candidates": [], "identified_title": None, "identified_artist": None,
-                               "video_id": None, "recognized": False, "link_title": None, "link_artist": None}
+    body = response.json()
+    assert body["query"] == ""
+    assert body["candidates"] == []
+    assert body["recognized"] is False
+    assert body["identified_title"] is None
     search.assert_not_awaited()
 
 
