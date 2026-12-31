@@ -140,6 +140,8 @@ async def test_l2_lyrics_hit_by_lrclib_id():
     hit = await cache_store.get_lyrics_by_lrclib_id(42)
     assert hit is not None
     assert hit.lines[0].text == "Is this the real life?"
+    assert hit.synced is True
+    assert hit.has_word_timing is False
 
 
 @pytest.mark.asyncio

@@ -237,6 +237,7 @@ def test_lyrics_endpoint_returns_lines_fast_and_cacheable():
     body = response.json()
     assert response.status_code == 200
     assert body["title"] == "Bohemian Rhapsody" and body["synced"] is True
+    assert body["has_timestamps"] is True
     assert body["lyrics"][0]["text"] == "Is this the real life?"
     assert "s-maxage" in response.headers["cache-control"]
     translate.assert_not_called()
