@@ -6,8 +6,10 @@ from app.services import cache_store, lrclib, youtube
 @pytest.fixture(autouse=True)
 def clear_track_cache():
     lrclib._TRACK_CACHE.clear()
+    lrclib.reset_catalog_client()
     yield
     lrclib._TRACK_CACHE.clear()
+    lrclib.reset_catalog_client()
 
 
 @pytest.fixture(autouse=True)

@@ -116,6 +116,7 @@ async def test_search_catalog_keeps_tracks_without_lyrics(monkeypatch):
                                  headers={"User-Agent": lrclib.USER_AGENT})
 
     monkeypatch.setattr(lrclib, "make_client", factory)
+    lrclib.reset_catalog_client()
     kept = await lrclib.search_catalog("Muxima")
     hidden = await lrclib.search("Muxima")
     assert [c.id for c in kept] == [9]
@@ -226,16 +227,83 @@ async def test_musicbrainz_kill_switch(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_metadata_provider_failure_is_unavailable_not_missing(monkeypatch):
+async def test_metadata_provider_failure_is_not_found_when_lrclib_answered(monkeypatch):
     monkeypatch.setenv("SEARCH_METADATA_MUSICBRAINZ", "1")
     with patch.object(lrclib, "search_catalog", AsyncMock(return_value=[])), \
          patch.object(musicbrainz, "lookup", AsyncMock(return_value=(None, 1, "unavailable"))):
         outcome = await song_search.search_songs("Os Kiezos Muxima")
-    assert outcome.status == "unavailable"
-    assert outcome.message == song_search.MSG_UNAVAILABLE
-    assert outcome.failure_type == "unavailable"
+    assert outcome.status == "not_found"
+    assert outcome.message == song_search.MSG_NOT_FOUND
+    assert outcome.failure_type == "not_found"
+    assert outcome.status != "unavailable"
     cached = await search_cache.lookup(normalize_query("Os Kiezos Muxima").key)
-    assert cached is None
+    assert cached and cached.get("miss") is True
+
+
+@pytest.mark.asyncio
+async def test_musicbrainz_is_not_called_when_lrclib_returned_candidates(monkeypatch):
+    monkeypatch.setenv("SEARCH_METADATA_MUSICBRAINZ", "1")
+    hit = TrackCandidate(id=7, title="Blinding Lights", artist="The Weeknd", synced=True)
+    lookup = AsyncMock(return_value=(None, 1, "unavailable"))
+    with patch.object(lrclib, "search_catalog", AsyncMock(return_value=[hit])), \
+         patch.object(musicbrainz, "lookup", lookup):
+        outcome = await song_search.search_songs("The Weeknd Blinding Lights")
+    assert outcome.candidates
+    lookup.assert_not_awaited()
+
+
+def test_quality_search_stays_off_in_production_until_enabled(monkeypatch):
+    monkeypatch.delenv("SEARCH_QUALITY_V2", raising=False)
+    monkeypatch.setenv("VERCEL_ENV", "production")
+    assert song_search.quality_search_enabled() is False
+    monkeypatch.setenv("VERCEL_ENV", "preview")
+    assert song_search.quality_search_enabled() is True
+
+
+def test_musicbrainz_defaults_off_and_uses_a_contact_user_agent(monkeypatch):
+    monkeypatch.delenv("SEARCH_METADATA_MUSICBRAINZ", raising=False)
+    assert musicbrainz.enabled() is False
+    assert musicbrainz.TIMEOUT_SECONDS == 1.5
+    assert musicbrainz.USER_AGENT.startswith("Sinfonia/")
+    assert "(" in musicbrainz.USER_AGENT and ")" in musicbrainz.USER_AGENT
+
+
+@pytest.mark.asyncio
+async def test_musicbrainz_503_is_not_retried(monkeypatch):
+    monkeypatch.setenv("SEARCH_METADATA_MUSICBRAINZ", "1")
+    calls = {"n": 0}
+
+    class FakeResponse:
+        status_code = 503
+        headers = {}
+
+        def raise_for_status(self):
+            raise AssertionError("503 must not be raised after a silent retry")
+
+        def json(self):
+            return {}
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            assert kwargs.get("timeout") == 1.5
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, *args, **kwargs):
+            calls["n"] += 1
+            return FakeResponse()
+
+    with patch.object(musicbrainz.httpx, "AsyncClient", FakeClient), \
+         patch.object(musicbrainz.redis_cache, "get_json", AsyncMock(return_value=None)):
+        meta, used, err = await musicbrainz.lookup("Os Kiezos Muxima")
+    assert meta is None
+    assert used == 1
+    assert err == "unavailable"
+    assert calls["n"] == 1
 
 
 @pytest.mark.asyncio
@@ -251,6 +319,31 @@ async def test_title_only_covers_are_ambiguous_not_a_wrong_auto_pick():
     assert outcome.message == song_search.MSG_AMBIGUOUS
     assert outcome.query == "letra de Blinding Lights"
     assert {c.artist for c in outcome.candidates} >= {"The Weeknd", "Teddy Swims"}
+
+
+def test_corpus_matcher_accepts_known_aliases():
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "scripts" / "lyrics_corpus" / "measure_search.py"
+    spec = importlib.util.spec_from_file_location("measure_search", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(module)
+
+    iu = {"title": "좋은 날", "artist": "아이유"}
+    romanized = {"title": "Good day (좋은 날)", "artist": "IU"}
+    assert not module.candidate_matches_legacy(romanized, iu)
+    assert module.candidate_matches(romanized, iu)
+    assert module.candidate_matches({"title": "Good Day", "artist": "IU"}, {"title": "좋은 날", "artist": "IU"})
+    assert module.candidate_matches(
+        {"title": "How You Like That", "artist": "블랙핑크 (BLΛƆKPIИK)"},
+        {"title": "How You Like That", "artist": "BLACKPINK"},
+    )
+    jay = {"title": "Empire State of Mind", "artist": "JAY Z"}
+    expected_jay = {"title": "Empire State of Mind", "artist": "Jay-Z"}
+    assert not module.candidate_matches_legacy(jay, expected_jay)
+    assert module.candidate_matches(jay, expected_jay)
 
 
 @pytest.mark.asyncio

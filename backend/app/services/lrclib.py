@@ -16,6 +16,7 @@ USER_AGENT = "Sinfonia (https://github.com/joaquimmulaza/sinfonia_)"
 MAX_CANDIDATES = 8
 TIMEOUT_SECONDS = 10.0
 
+_CATALOG_CLIENT: Optional[httpx.AsyncClient] = None
 _LRC_TIME = re.compile(r"\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]")
 # Word-level timestamps in "enhanced" LRC, e.g. <00:12.30>
 _WORD_TIME = re.compile(r"<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>")
@@ -76,28 +77,52 @@ def _retry_after_seconds(response: httpx.Response) -> Optional[float]:
         return None
 
 
+async def _request_search(client: httpx.AsyncClient, params: dict) -> list:
+    response = await client.get("/api/search", params=params)
+    if response.status_code == 429:
+        wait = _retry_after_seconds(response)
+        if wait is not None and wait <= 2.0:
+            await asyncio.sleep(wait)
+            response = await client.get("/api/search", params=params)
+        if response.status_code == 429:
+            raise LyricsServiceError("rate limited")
+    response.raise_for_status()
+    items = response.json()
+    found = items if isinstance(items, list) else []
+    # LRCLIB returns at most 20 results and has no pagination.
+    return found[:20]
+
+
 async def _search_items(params: dict) -> list:
     """GET /api/search. Honours Retry-After on 429 when the wait is short."""
     try:
         async with make_client() as client:
-            response = await client.get("/api/search", params=params)
-            if response.status_code == 429:
-                wait = _retry_after_seconds(response)
-                if wait is not None and wait <= 2.0:
-                    await asyncio.sleep(wait)
-                    response = await client.get("/api/search", params=params)
-                if response.status_code == 429:
-                    raise LyricsServiceError("rate limited")
-            response.raise_for_status()
-            items = response.json()
+            return await _request_search(client, params)
     except LyricsServiceError:
         raise
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("LRCLIB search failed: %s", exc)
         raise LyricsServiceError("search failed") from exc
-    found = items if isinstance(items, list) else []
-    # LRCLIB returns at most 20 results and has no pagination.
-    return found[:20]
+
+
+def reset_catalog_client() -> None:
+    """Drop the reused catalog client. Tests call this between cases."""
+    global _CATALOG_CLIENT
+    _CATALOG_CLIENT = None
+
+
+async def _search_catalog_items(params: dict) -> list:
+    """Same LRCLIB search, reusing one client so extra attempts skip a new handshake."""
+    global _CATALOG_CLIENT
+    if _CATALOG_CLIENT is None or _CATALOG_CLIENT.is_closed:
+        _CATALOG_CLIENT = make_client()
+    try:
+        return await _request_search(_CATALOG_CLIENT, params)
+    except LyricsServiceError:
+        raise
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("LRCLIB search failed: %s", exc)
+        raise LyricsServiceError("search failed") from exc
 
 
 async def search_with_text(query: str) -> List[Tuple[TrackCandidate, str]]:
@@ -142,7 +167,7 @@ async def search_catalog(
             params["artist_name"] = artist
     else:
         return []
-    items = await _search_items(params)
+    items = await _search_catalog_items(params)
     found: List[TrackCandidate] = []
     seen: set[int] = set()
     for item in items:

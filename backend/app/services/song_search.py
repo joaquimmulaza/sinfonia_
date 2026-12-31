@@ -215,7 +215,9 @@ async def search_songs(query: str) -> SearchOutcome:
     mb_error = None
     mb_meta = None
     expected_duration = None
-    if (not ranked or _low_confidence(ranked, parsed)) and musicbrainz.enabled():
+    # MusicBrainz is optional and only runs when LRCLIB returned nothing after
+    # the cleaned free query and the structured attempts.
+    if not ranked and musicbrainz.enabled():
         mb_meta, used, mb_error = await musicbrainz.lookup(parsed.cleaned or display)
         upstream += used
         if mb_meta:
@@ -237,6 +239,12 @@ async def search_songs(query: str) -> SearchOutcome:
                 parsed.asked_versions,
                 expected_duration=expected_duration,
                 artist_hint=retry_artist if hint_ok else "",
+            )
+        elif mb_error:
+            logger.info(
+                "search_metadata_degraded provider=musicbrainz failure_type=%s upstream=%s",
+                mb_error,
+                upstream,
             )
 
     if not ranked and mb_meta:
@@ -266,23 +274,8 @@ async def search_songs(query: str) -> SearchOutcome:
 
     ranked = ranked[:MAX_CANDIDATES]
     if not ranked:
-        # Do not cache a miss when the metadata provider failed: that is not "not found".
-        if mb_error:
-            logger.info(
-                "search_done status=unavailable failure_type=%s cache=skip upstream=%s zero=0 metadata=musicbrainz",
-                mb_error,
-                upstream,
-            )
-            return SearchOutcome(
-                query=display,
-                candidates=[],
-                status="unavailable",
-                message=MSG_UNAVAILABLE,
-                upstream_requests=upstream,
-                cache="skip",
-                metadata_source="musicbrainz",
-                failure_type=mb_error,
-            )
+        # LRCLIB answered with zero results. A failed optional metadata lookup
+        # stays a normal not-found. unavailable is only for an LRCLIB failure.
         await search_cache.remember_miss(parsed.key)
         logger.info("search_done status=not_found failure_type=not_found cache=miss upstream=%s zero=1", upstream)
         return SearchOutcome(

@@ -1,7 +1,7 @@
 """MusicBrainz recording search used only as a metadata fallback.
 
 One request per second, identifiable User-Agent, cached. Not a lyrics source.
-Kill switch: SEARCH_METADATA_MUSICBRAINZ=0.
+Kill switch: SEARCH_METADATA_MUSICBRAINZ=0. Unset means off.
 """
 from __future__ import annotations
 
@@ -18,8 +18,10 @@ from app.services import redis_cache, search_cache
 logger = logging.getLogger(__name__)
 
 SEARCH_URL = "https://musicbrainz.org/ws/2/recording"
-USER_AGENT = "Sinfonia/1.0 ( https://github.com/joaquimmulaza/sinfonia_ )"
-TIMEOUT_SECONDS = 4.0
+# MusicBrainz asks for Application/version (contact). This form is identifiable;
+# 503s seen from this VM were "server is currently busy", including with other agents.
+USER_AGENT = "Sinfonia/1.0 (https://github.com/joaquimmulaza/sinfonia_)"
+TIMEOUT_SECONDS = 1.5
 MIN_INTERVAL = 1.05
 CACHE_TTL = 7 * 24 * 60 * 60
 
@@ -34,7 +36,7 @@ def enabled() -> bool:
         return False
     if raw in {"1", "true", "on", "yes"}:
         return True
-    return True
+    return False
 
 
 def _cache_key(query: str) -> str:
@@ -125,29 +127,12 @@ async def lookup(query: str) -> tuple[Optional[dict], int, Optional[str]]:
                 params={"query": term, "fmt": "json", "limit": 5, "dismax": "true"},
             )
             if response.status_code == 429:
-                wait_raw = (response.headers.get("Retry-After") or "").strip()
-                try:
-                    wait = float(wait_raw) if wait_raw else 0.0
-                except ValueError:
-                    wait = 0.0
-                if 0 < wait <= 2.0:
-                    await asyncio.sleep(wait)
-                    response = await client.get(
-                        SEARCH_URL,
-                        params={"query": term, "fmt": "json", "limit": 5, "dismax": "true"},
-                    )
-                if response.status_code == 429:
-                    logger.warning("search_failure failure_type=rate_limited provider=musicbrainz")
-                    return None, 1, "rate_limited"
+                logger.warning("search_failure failure_type=rate_limited provider=musicbrainz")
+                return None, 1, "rate_limited"
             if response.status_code >= 500:
-                await _throttle()
-                response = await client.get(
-                    SEARCH_URL,
-                    params={"query": term, "fmt": "json", "limit": 5, "dismax": "true"},
-                )
-            if response.status_code >= 500:
+                # Optional metadata fallback: one attempt, no 503 retry.
                 logger.warning("search_failure failure_type=unavailable provider=musicbrainz status=%s", response.status_code)
-                return None, 2, "unavailable"
+                return None, 1, "unavailable"
             response.raise_for_status()
             payload = response.json()
     except httpx.TimeoutException:
