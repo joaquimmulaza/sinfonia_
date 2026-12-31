@@ -492,6 +492,25 @@ describe('App flows', () => {
         await user.type(screen.getByLabelText(/nome da música/i), 'zzz unknown');
         await user.click(screen.getByRole('button', { name: /ver o significado/i }));
         expect(await screen.findByText('Não encontrámos esta música com esse nome. Tenta título e artista, ou cola um link.')).toBeInTheDocument();
+        expect(screen.queryByText(/esta música não existe/i)).not.toBeInTheDocument();
+    });
+
+    it('says search is temporarily unavailable without claiming the song is missing', async () => {
+        const user = userEvent.setup();
+        api.searchSongs.mockResolvedValue({
+            query: 'Os Kiezos Muxima',
+            candidates: [],
+            status: 'unavailable',
+            message: 'A pesquisa está temporariamente indisponível. Tenta novamente.',
+        });
+        render(<App />);
+        await user.type(screen.getByLabelText(/nome da música/i), 'Os Kiezos Muxima');
+        await user.click(screen.getByRole('button', { name: /ver o significado/i }));
+        expect(await screen.findByText('A pesquisa está temporariamente indisponível. Tenta novamente.')).toBeInTheDocument();
+        expect(screen.queryByText(/não encontrámos esta música/i)).not.toBeInTheDocument();
+        expect(screen.queryByText(/esta música não existe/i)).not.toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: /voltar/i }));
+        expect(screen.getByLabelText(/nome da música/i)).toHaveValue('Os Kiezos Muxima');
     });
 
     it('asks which version when several matches come back', async () => {

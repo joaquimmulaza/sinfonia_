@@ -102,6 +102,8 @@ def fold_latin(text: str) -> str:
 def collapse(text: str) -> str:
     text = _DASH.sub(" ", text or "")
     text = _PUNCT.sub(" ", text)
+    # Auxiliary key only: drop emoji and leftover symbols, keep letters from every script.
+    text = "".join(ch if ch.isalnum() or ch.isspace() else " " for ch in text)
     return _SPACE.sub(" ", text).strip()
 
 

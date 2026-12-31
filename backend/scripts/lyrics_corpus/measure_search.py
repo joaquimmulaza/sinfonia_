@@ -160,6 +160,8 @@ def measure(base_url: str, corpus: dict, delay: float, timeout: float) -> dict:
     buckets: dict[str, dict[str, int]] = {}
     metadata_hits = 0
     metadata_found = 0
+    unavailable = 0
+    failure_types: dict[str, int] = {}
 
     queries = corpus["queries"]
     for index, item in enumerate(queries, start=1):
@@ -210,7 +212,11 @@ def measure(base_url: str, corpus: dict, delay: float, timeout: float) -> dict:
         row["found"] = bool(match)
         row["top1"] = bool(candidates) and candidate_matches(candidates[0], expected) and not is_wrong_version(candidates[0], expected, query)
         row["zero"] = len(candidates) == 0
-        row["false_nf"] = row["zero"]  # corpus tracks are expected to exist
+        failure = str(row.get("failure") or "none")
+        failure_types[failure] = failure_types.get(failure, 0) + 1
+        row["unavailable"] = payload.get("status") == "unavailable" or failure not in {"none", "not_found", ""}
+        # Empty because a provider failed is not a false not-found.
+        row["false_nf"] = bool(row["zero"] and not row["unavailable"])
         if row.get("metadata") == "musicbrainz":
             metadata_hits += 1
             if row["found"]:
@@ -221,11 +227,14 @@ def measure(base_url: str, corpus: dict, delay: float, timeout: float) -> dict:
         if row["top1"]:
             top1 += 1
             buckets[bucket]["top1"] += 1
+        if row["unavailable"]:
+            unavailable += 1
         if row["zero"]:
             zero += 1
-            false_nf += 1
             buckets[bucket]["zero"] += 1
-            buckets[bucket]["false_nf"] += 1
+            if row["false_nf"]:
+                false_nf += 1
+                buckets[bucket]["false_nf"] += 1
         rows.append(row)
         time.sleep(delay)
 
@@ -240,6 +249,8 @@ def measure(base_url: str, corpus: dict, delay: float, timeout: float) -> dict:
         "zero_result": zero,
         "zero_result_rate": round(zero / n, 4) if n else 0,
         "false_not_found": false_nf,
+        "unavailable": unavailable,
+        "failure_types": failure_types,
         "errors": errors,
         "latency_p50_s": None if not latencies else round(percentile(latencies, 0.50) or 0, 3),
         "latency_p95_s": None if not latencies else round(percentile(latencies, 0.95) or 0, 3),

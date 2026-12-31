@@ -225,12 +225,18 @@ async def search_songs(query: str) -> SearchOutcome:
             retry_artist = str(mb_meta.get("artist") or "")
             if retry_title and retry_artist and attempts < MAX_LRCLIB_ATTEMPTS:
                 await run_attempt("structured", track_name=retry_title, artist_name=retry_artist)
+            hint_ok = any(
+                fold_latin(retry_artist) in fold_latin(item.artist)
+                or fold_latin(item.artist) in fold_latin(retry_artist)
+                for item in collected
+                if item.artist
+            )
             ranked = rank_candidates(
                 _dedupe(collected),
                 parsed.cleaned or display,
                 parsed.asked_versions,
                 expected_duration=expected_duration,
-                artist_hint=retry_artist,
+                artist_hint=retry_artist if hint_ok else "",
             )
 
     if not ranked and mb_meta:
@@ -263,17 +269,17 @@ async def search_songs(query: str) -> SearchOutcome:
         # Do not cache a miss when the metadata provider failed: that is not "not found".
         if mb_error:
             logger.info(
-                "search_done status=not_found failure_type=%s cache=skip upstream=%s zero=1 metadata=musicbrainz",
+                "search_done status=unavailable failure_type=%s cache=skip upstream=%s zero=0 metadata=musicbrainz",
                 mb_error,
                 upstream,
             )
             return SearchOutcome(
                 query=display,
                 candidates=[],
-                status="not_found",
-                message=MSG_NOT_FOUND,
+                status="unavailable",
+                message=MSG_UNAVAILABLE,
                 upstream_requests=upstream,
-                cache="miss",
+                cache="skip",
                 metadata_source="musicbrainz",
                 failure_type=mb_error,
             )
@@ -290,14 +296,23 @@ async def search_songs(query: str) -> SearchOutcome:
         )
 
     # Tracks without lyrics stay selectable: the pick tries text sources, then YouTube/Gemini.
-    if is_ambiguous(ranked, parsed.cleaned or display, parsed.asked_versions, expected_duration=expected_duration):
+    query_fold = fold_latin(parsed.cleaned or display)
+    named_artist = any(
+        fold_latin(item.artist) and fold_latin(item.artist) in query_fold
+        for item in ranked[:5]
+    )
+    distinct_artists = {fold_latin(item.artist) for item in ranked[:5] if item.artist}
+    title_only_clash = (not named_artist) and len(distinct_artists) >= 2
+    if title_only_clash or is_ambiguous(
+        ranked, parsed.cleaned or display, parsed.asked_versions, expected_duration=expected_duration
+    ):
         status = "ambiguous"
         message = MSG_AMBIGUOUS
     else:
         status = "ok"
         message = None
 
-    if is_strong_match(ranked, parsed.cleaned or display, parsed.asked_versions, expected_duration=expected_duration):
+    if status == "ok" and is_strong_match(ranked, parsed.cleaned or display, parsed.asked_versions, expected_duration=expected_duration):
         await search_cache.remember_hit(
             parsed.key,
             {

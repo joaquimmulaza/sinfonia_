@@ -23,6 +23,12 @@ def test_normalize_keeps_original_and_does_not_strip_version_words():
     assert "live" in parsed.asked_versions
 
 
+def test_normalize_strips_emoji_only_on_the_auxiliary_query():
+    parsed = normalize_query("🎵 Blinding Lights")
+    assert parsed.display == "🎵 Blinding Lights"
+    assert parsed.cleaned == "Blinding Lights"
+
+
 def test_normalize_feat_and_curly_apostrophe():
     parsed = normalize_query("Daft Punk feat. Pharrell — Get Lucky")
     assert "feat" in parsed.cleaned.casefold()
@@ -164,6 +170,19 @@ async def test_musicbrainz_kill_switch(monkeypatch):
     assert musicbrainz.enabled() is False
     meta, used, err = await musicbrainz.lookup("Blinding Lights")
     assert meta is None and used == 0 and err is None
+
+
+@pytest.mark.asyncio
+async def test_metadata_provider_failure_is_unavailable_not_missing(monkeypatch):
+    monkeypatch.setenv("SEARCH_METADATA_MUSICBRAINZ", "1")
+    with patch.object(lrclib, "search_catalog", AsyncMock(return_value=[])), \
+         patch.object(musicbrainz, "lookup", AsyncMock(return_value=(None, 1, "unavailable"))):
+        outcome = await song_search.search_songs("Os Kiezos Muxima")
+    assert outcome.status == "unavailable"
+    assert outcome.message == song_search.MSG_UNAVAILABLE
+    assert outcome.failure_type == "unavailable"
+    cached = await search_cache.lookup(normalize_query("Os Kiezos Muxima").key)
+    assert cached is None
 
 
 @pytest.mark.asyncio

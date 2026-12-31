@@ -74,7 +74,9 @@ export default function Candidates({ result, onPick, onFallback, fallbackLabel, 
                     {fromLink
                         // The link was read, but the lyrics database has nothing for it: don't ask for the link again.
                         ? 'Esta música ainda não está na base de letras que usamos. Se tiveres o ficheiro, carrega-o para a app a ouvir.'
-                        : 'Tenta título e artista, ou cola um link.'}
+                        : status === 'unavailable'
+                            ? 'Tenta novamente daqui a pouco. A pesquisa continua preenchida.'
+                            : 'Tenta título e artista, ou cola um link.'}
                 </p>
             )}
 
