@@ -9,8 +9,9 @@ from app.services import redis_cache
 
 HIT_TTL_SECONDS = 7 * 24 * 60 * 60
 NEGATIVE_TTL_SECONDS = 90
-PREFIX = "sinfonia:q:"
-META_PREFIX = "sinfonia:meta:"
+# v2: ignore hits stored before the MusicBrainz matcher required title and artist.
+PREFIX = "sinfonia:q:v2:"
+META_PREFIX = "sinfonia:meta:v2:"
 SYNTHETIC_BASE = 1_500_000_000
 
 _MEMORY: dict[str, tuple[Any, float]] = {}

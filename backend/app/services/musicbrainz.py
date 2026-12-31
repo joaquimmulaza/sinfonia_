@@ -38,7 +38,7 @@ def enabled() -> bool:
 
 
 def _cache_key(query: str) -> str:
-    return f"sinfonia:mb:{search_cache.query_hash(query)}"
+    return f"sinfonia:mb:v2:{search_cache.query_hash(query)}"
 
 
 async def _throttle() -> None:
@@ -107,10 +107,15 @@ async def lookup(query: str) -> tuple[Optional[dict], int, Optional[str]]:
     key = _cache_key(term)
     remote = await redis_cache.get_json(key)
     if isinstance(remote, dict) and remote.get("title") and remote.get("artist"):
-        return remote, 0, None
+        if recording_matches_query(term, str(remote.get("title") or ""), str(remote.get("artist") or "")):
+            return remote, 0, None
     cached = _MEMORY.get(key)
     if cached and cached[1] > time.time():
-        return cached[0], 0, None
+        meta = cached[0]
+        if meta is None:
+            return None, 0, None
+        if recording_matches_query(term, str(meta.get("title") or ""), str(meta.get("artist") or "")):
+            return meta, 0, None
 
     await _throttle()
     try:

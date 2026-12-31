@@ -164,6 +164,49 @@ def test_search_flag_off_uses_legacy_lrclib_search(monkeypatch):
     catalog.assert_not_awaited()
 
 
+def test_search_cache_key_is_versioned_away_from_stale_hits():
+    assert search_cache.cache_key("zzqxq nonexistent song 999").startswith("sinfonia:q:v2:")
+    assert musicbrainz._cache_key("zzqxq nonexistent song 999").startswith("sinfonia:mb:v2:")
+
+
+@pytest.mark.asyncio
+async def test_musicbrainz_ignores_a_cached_hit_that_no_longer_matches(monkeypatch):
+    monkeypatch.setenv("SEARCH_METADATA_MUSICBRAINZ", "1")
+    stale = {"title": "Nonexistent", "artist": "Living Sacrifice", "duration": 285.9, "album": None}
+
+    async def fake_get(key):
+        return stale
+
+    class FakeResponse:
+        status_code = 200
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"recordings": []}
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, *args, **kwargs):
+            return FakeResponse()
+
+    with patch.object(musicbrainz.redis_cache, "get_json", fake_get), \
+         patch.object(musicbrainz.httpx, "AsyncClient", FakeClient):
+        meta, used, err = await musicbrainz.lookup("zzqxq nonexistent song 999")
+    assert meta is None
+    assert used == 1
+    assert err is None
+
+
 def test_musicbrainz_rejects_a_partial_title_overlap():
     assert musicbrainz.recording_matches_query("Os Kiezos Muxima", "Muxima", "Os Kiezos")
     assert musicbrainz.recording_matches_query("Blinding Lights", "Blinding Lights", "The Weeknd")
