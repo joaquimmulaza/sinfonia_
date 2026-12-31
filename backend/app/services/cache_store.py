@@ -100,7 +100,17 @@ def _remember_lyrics(cached: CachedLyrics) -> None:
     _MEMORY_LYRICS[cached.track_key] = cached
     _MEMORY_LYRICS.move_to_end(cached.track_key)
     if cached.lrclib_id is not None:
-        _MEMORY_BY_LRCLIB[int(cached.lrclib_id)] = cached.track_key
+        lid = int(cached.lrclib_id)
+        previous_key = _MEMORY_BY_LRCLIB.get(lid)
+        previous = _MEMORY_LYRICS.get(previous_key) if previous_key else None
+        # A plain row must not steal the id mapping from lyrics that already have timestamps.
+        if not (
+            previous is not None
+            and previous_key != cached.track_key
+            and existing_has_synced_lyrics(previous)
+            and not existing_has_synced_lyrics(cached)
+        ):
+            _MEMORY_BY_LRCLIB[lid] = cached.track_key
     if cached.video_id:
         _MEMORY_BY_VIDEO[cached.video_id] = cached.track_key
     while len(_MEMORY_LYRICS) > MEMORY_SIZE:
@@ -206,11 +216,12 @@ async def get_lyrics_by_track_key(track_key: str) -> Optional[CachedLyrics]:
 async def get_lyrics_by_lrclib_id(lrclib_id: int) -> Optional[CachedLyrics]:
     lid = int(lrclib_id)
     tk = _MEMORY_BY_LRCLIB.get(lid)
-    if tk and tk in _MEMORY_LYRICS:
-        return with_line_sync(_MEMORY_LYRICS[tk])
+    memory_hit = with_line_sync(_MEMORY_LYRICS[tk]) if tk and tk in _MEMORY_LYRICS else None
+    if memory_hit and existing_has_synced_lyrics(memory_hit):
+        return memory_hit
     config = supabase_settings()
     if not config:
-        return None
+        return memory_hit
     url, key = config
     try:
         async with make_client() as client:
@@ -223,13 +234,18 @@ async def get_lyrics_by_lrclib_id(lrclib_id: int) -> Optional[CachedLyrics]:
             rows = response.json()
     except (httpx.HTTPError, ValueError, TypeError) as exc:
         logger.warning("Lyrics cache lrclib lookup failed: %s", type(exc).__name__)
-        return None
+        return memory_hit
     if not rows:
-        return None
+        return memory_hit
     cached = _row_to_cached(rows[0])
-    if cached:
+    if cached and (
+        memory_hit is None
+        or existing_has_synced_lyrics(cached)
+        or not existing_has_synced_lyrics(memory_hit)
+    ):
         _remember_lyrics(cached)
-    return cached
+        return cached
+    return memory_hit or cached
 
 
 async def get_lyrics_by_video_id(video_id: str) -> Optional[CachedLyrics]:
@@ -333,6 +349,9 @@ async def save_lyrics(
             response.raise_for_status()
     except httpx.HTTPError as exc:
         logger.warning("Lyrics cache write failed: %s", type(exc).__name__)
+        # The row did not land in L2. Callers must not publish this entry to L1,
+        # or a plain write can hide a synced row that already owns this lrclib id.
+        return False
     return True
 
 

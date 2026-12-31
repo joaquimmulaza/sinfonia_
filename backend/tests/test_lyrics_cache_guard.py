@@ -199,3 +199,83 @@ async def test_resolve_logs_miss_and_provider(caplog):
     assert "lyrics_cache outcome=miss lrclib_id=42" in caplog.text
     assert "lyrics_resolve source=lrclib" in caplog.text
     assert "has_timestamps=True" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_plain_l1_mapping_yields_to_synced_l2_for_same_lrclib_id():
+    plain_key = make_track_key("Dino", "Pensa Na Oji", 230)
+    synced_key = make_track_key("Dino", "Pensa Na Oji (Live)", 212)
+    synced = cache_store.CachedLyrics(
+        track_key=synced_key,
+        title="Pensa Na Oji (Live)",
+        artist="Dino",
+        synced=True,
+        lines=SYNCED_LINES,
+        source="ytmusic",
+        lrclib_id=33500055,
+    )
+    plain_payload = {
+        "title": "Pensa Na Oji",
+        "artist": "Dino",
+        "synced": False,
+        "lines": [line.model_dump() for line in PLAIN_LINES],
+        "source": "lrclib",
+        "lrclib_id": 33500055,
+        "video_id": None,
+    }
+
+    async def fake_get_json(key: str):
+        if key == redis_cache.lyrics_key(plain_key):
+            return plain_payload
+        return None
+
+    with (
+        patch.object(redis_cache, "get_string", AsyncMock(return_value=plain_key)),
+        patch.object(redis_cache, "get_json", side_effect=fake_get_json),
+        patch.object(redis_cache, "set_json", AsyncMock()) as set_json,
+        patch.object(redis_cache, "set_string", AsyncMock()) as set_string,
+        patch.object(cache_store, "get_lyrics_by_lrclib_id", AsyncMock(return_value=synced)),
+    ):
+        hit = await cache_coordinator.lyrics_lookup(lrclib_id=33500055)
+
+    assert hit is not None
+    assert hit.source == "ytmusic"
+    assert hit.lines[0].time == "0:05.00"
+    set_string.assert_awaited()
+    assert set_string.await_args.args[1] == synced_key
+    set_json.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_failed_l2_write_is_not_reported_as_stored(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://proj.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_KEY", "key")
+
+    async def empty_get(*args, **kwargs):
+        class Resp:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return []
+
+        return Resp()
+
+    import httpx
+
+    async def http_boom(*args, **kwargs):
+        raise httpx.ConnectError("down")
+
+    with patch.object(cache_store, "make_client") as mc:
+        mc.return_value.__aenter__.return_value.get = empty_get
+        mc.return_value.__aenter__.return_value.post = http_boom
+        stored = await cache_store.save_lyrics(
+            track_key=TRACK_KEY,
+            title="Pensa Na Oji",
+            artist="Dino",
+            lines=PLAIN_LINES,
+            synced=False,
+            source="lrclib",
+            lrclib_id=33500055,
+        )
+    assert stored is False
