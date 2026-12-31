@@ -60,11 +60,20 @@ async def backfill_lyrics_l1(cached: cache_store.CachedLyrics) -> None:
         redis_cache.DEFAULT_LYRICS_TTL,
     )
     if cached.lrclib_id is not None:
-        await redis_cache.set_string(
-            redis_cache.lrclib_track_key(cached.lrclib_id),
-            cached.track_key,
-            redis_cache.DEFAULT_LYRICS_TTL,
+        mapped_key = await redis_cache.get_string(redis_cache.lrclib_track_key(cached.lrclib_id))
+        mapped = await read_lyrics_l1(mapped_key) if mapped_key else None
+        plain_would_hide_synced = (
+            mapped is not None
+            and mapped_key != cached.track_key
+            and cache_store.existing_has_synced_lyrics(mapped)
+            and not cache_store.existing_has_synced_lyrics(cached)
         )
+        if not plain_would_hide_synced:
+            await redis_cache.set_string(
+                redis_cache.lrclib_track_key(cached.lrclib_id),
+                cached.track_key,
+                redis_cache.DEFAULT_LYRICS_TTL,
+            )
 
 
 async def read_lyrics_l1(track_key: str) -> Optional[cache_store.CachedLyrics]:
@@ -110,12 +119,21 @@ async def lyrics_lookup(
             return hit
     if lrclib_id is not None:
         mapped_key = await redis_cache.get_string(redis_cache.lrclib_track_key(lrclib_id))
+        l1_hit = None
         if mapped_key:
-            hit = _accept_cached_lyrics(await read_lyrics_l1(mapped_key), duration_seconds)
-            if hit:
-                _log_lyrics_cache_hit("l1_hit", hit)
-                return hit
+            l1_hit = _accept_cached_lyrics(await read_lyrics_l1(mapped_key), duration_seconds)
+            if l1_hit and cache_store.existing_has_synced_lyrics(l1_hit):
+                _log_lyrics_cache_hit("l1_hit", l1_hit)
+                return l1_hit
+        # A plain L1 mapping can be stale: L2 may already hold the synced upgrade for this id.
         hit = _accept_cached_lyrics(await cache_store.get_lyrics_by_lrclib_id(lrclib_id), duration_seconds)
+        if hit and (l1_hit is None or cache_store.existing_has_synced_lyrics(hit)):
+            await backfill_lyrics_l1(hit)
+            _log_lyrics_cache_hit("l2_hit", hit)
+            return hit
+        if l1_hit:
+            _log_lyrics_cache_hit("l1_hit", l1_hit)
+            return l1_hit
         if hit:
             await backfill_lyrics_l1(hit)
             _log_lyrics_cache_hit("l2_hit", hit)
