@@ -27,7 +27,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 const openSheet = async (user) => {
-    await user.click(screen.getByRole('button', { name: /detetar o que estás a ouvir/i }))
+    await user.click(screen.getByRole('button', { name: /detetar a música que estás a ouvir/i }))
     return within(screen.getByRole('dialog', { name: /detetar o que estás a ouvir/i }))
 }
 
@@ -42,7 +42,7 @@ describe('detection sheet', () => {
         expect(existsSync(`public${EXTENSION_ZIP}`)).toBe(true)
         await user.keyboard('{Escape}')
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-        expect(screen.getByRole('button', { name: /detetar o que estás a ouvir/i })).toHaveFocus()
+        expect(screen.getByRole('button', { name: /detetar a música que estás a ouvir/i })).toHaveFocus()
     })
 
     it('opens the shortcut on an iPhone, and copies its address', async () => {

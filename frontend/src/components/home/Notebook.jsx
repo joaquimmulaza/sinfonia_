@@ -19,7 +19,7 @@ export default function Notebook({ progress: initial, inline = false, startRevie
         if (autoReview && all.length >= 3) setReview({ items: buildReview(initial, { seed: newSeedFor() }), i: 0, picked: null, right: 0 })
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
-    if (!all.length) return inline ? <p className="text-sm text-muted-foreground">As expressões que percebes nos desafios ficam aqui, com o verso de onde vieram.</p> : null
+    if (!all.length) return inline ? <p className="text-sm text-muted-foreground">As expressões entram ao fazer um desafio. Ficam aqui, com o verso de onde vieram.</p> : null
     const startReview = () => setReview({ items: buildReview(progress, { seed: newSeedFor() }), i: 0, picked: null, right: 0 })
     const answer = (option) => {
         if (!review || review.picked) return

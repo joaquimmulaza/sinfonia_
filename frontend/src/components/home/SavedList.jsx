@@ -8,7 +8,7 @@ const languageLabel = (name) => languages.find((l) => l.name === name)?.label ||
 
 // The saved songs, each with its level (proposal B: the progress lives with the song it belongs to).
 // No bin on every row: deleting is in the song's own menu, with «Desfazer» (Grok's review).
-export default function SavedList({ items, levels = {}, onOpen }) {
+export default function SavedList({ items, levels = {}, onOpen, showLevels = true }) {
     if (!items.length) return null
     return (
         <section className="w-full" aria-labelledby="saved-heading">
@@ -20,13 +20,15 @@ export default function SavedList({ items, levels = {}, onOpen }) {
                         <li key={item.id} className="border-b border-border last:border-b-0">
                             <button type="button" onClick={() => onOpen(item.id)}
                                 className="flex min-h-[60px] w-full items-center gap-3 rounded-voice py-2 text-left pressable hover:bg-card">
-                                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-voice bg-card">
-                                    <LevelMark level={level || 'none'} size={30} />
-                                </span>
+                                {showLevels && (
+                                    <span className="grid h-11 w-11 shrink-0 place-items-center rounded-voice bg-card">
+                                        <LevelMark level={level || 'none'} size={30} />
+                                    </span>
+                                )}
                                 <span className="min-w-0 flex-1">
                                     <span className="block truncate font-medium">{item.title}</span>
                                     <span className="block truncate text-sm text-muted-foreground">
-                                        {[level ? SONG_LEVELS[level] : 'Ainda sem desafio', item.artist, languageLabel(item.language)].filter(Boolean).join(' · ')}
+                                        {[showLevels ? (level ? SONG_LEVELS[level] : 'Ainda sem desafio') : null, item.artist, languageLabel(item.language)].filter(Boolean).join(' · ')}
                                     </span>
                                 </span>
                                 <CaretRight size={18} className="shrink-0 text-muted-foreground" />

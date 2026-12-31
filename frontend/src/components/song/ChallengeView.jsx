@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { MAX_TRIES, buildChallenge, isRight, lineWords, newSeed, resultFor } from '@/lib/challenge'
 import { loadProgress, saveProgress, missedWords, recordPlay } from '@/lib/progress'
+import { noteChallengeDone } from '@/lib/layers'
 import { track, trackUnderstood } from '@/lib/metrics'
 import { DURATION, EASE_OUT } from '@/lib/motion'
 import ChallengeResult from './ChallengeResult'
@@ -137,6 +138,7 @@ export default function ChallengeView({ data, language, timed, clock, playing, c
     const finish = (allResults) => {
         const out = recordPlay(progress, { data, items, results: allResults, language, source: challenge?.source || null, theirs: challenge?.source === 'friend' ? challenge?.toBeat?.results : null })
         saveProgress(out.progress)
+        noteChallengeDone({ friend: challenge?.source === 'friend' })
         try { globalThis.localStorage?.removeItem('sinfonia:desafio:diario') } catch { /* blocked */ }
         setProgress(out.progress)
         setRecord(out)

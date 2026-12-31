@@ -146,6 +146,15 @@ describe('Home', () => {
         expect(screen.getByText(/link do youtube reconhecido/i)).toBeInTheDocument();
         await waitFor(() => expect(screen.queryByRole('button', { name: /escolher um ficheiro/i })).toBeNull());
     });
+
+    it('shows Detetar with a visible label and the same focus ring as the file button', () => {
+        render(<Home onAnalyze={vi.fn()} onDetect={() => {}} />);
+        const detect = screen.getByRole('button', { name: 'Detetar a música que estás a ouvir' });
+        expect(detect).toHaveTextContent('Detetar');
+        expect(detect.className).toMatch(/focus-visible:ring-2/);
+        expect(detect.className).toMatch(/focus-visible:ring-ring/);
+        expect(screen.queryByRole('button', { name: /detetar o que estás a ouvir/i })).toBeNull();
+    });
 });
 
 describe('App flows', () => {
@@ -1088,7 +1097,7 @@ describe('Language challenge', () => {
         await screen.findByText('tradução 1');
 
         await user.click(screen.getByRole('tab', { name: 'Percebido' }));
-        expect(screen.getByText('Como é o desafio')).toBeInTheDocument();
+        expect(screen.getByText(/São 8 perguntas sobre esta letra/)).toBeInTheDocument();
         await user.click(screen.getByRole('button', { name: /fazer o desafio · 8 perguntas/i }));
         await answerAll(user);
 
@@ -1200,13 +1209,16 @@ describe('Proposal B: saved songs, the song menu and the Caderno', () => {
         const user = userEvent.setup();
         await save();
         render(<App />);
-        expect(screen.getByText(/Ainda sem desafio · Queen/)).toBeInTheDocument();
+        expect(screen.getByText(/Queen/)).toBeInTheDocument();
+        expect(screen.queryByText(/Ainda sem desafio/)).toBeNull();
+        expect(screen.queryByRole('button', { name: /caderno de expressões/i })).toBeNull();
 
         await user.click(screen.getByRole('button', { name: /bohemian rhapsody/i }));
         await user.click(await screen.findByRole('tab', { name: 'Percebido' }));
         expect(screen.getByText('Sem nível')).toBeInTheDocument();
         expect(screen.getByText('Ainda não fizeste um desafio nesta música.')).toBeInTheDocument();
-        expect(screen.getByText(/Domino: 8 de 8 depois de 24 horas/)).toBeInTheDocument();
+        expect(screen.getByText(/São 8 perguntas sobre esta letra/)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /fazer o desafio · 8 perguntas/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /fazer o desafio · 8 perguntas/i }).closest('.sticky, .fixed')).toBeNull();
     });
 });
