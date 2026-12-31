@@ -79,8 +79,16 @@ def _headers(key: str) -> dict:
     return {"apikey": key, "Authorization": f"Bearer {key}"}
 
 
+def lines_have_timestamps(lines: List[LyricLine]) -> bool:
+    """True when lyrics can be followed in time: at least one line has a real start stamp.
+
+    Line timestamps are independent of word-level timing. Plain lyrics use an empty `time`.
+    """
+    return any((line.time or "").strip() for line in lines)
+
+
 def existing_has_synced_lyrics(cached: CachedLyrics) -> bool:
-    return bool(cached.synced or cached.has_word_timing)
+    return bool(cached.synced or cached.has_word_timing or lines_have_timestamps(cached.lines))
 
 
 def would_downgrade_synced(existing: Optional[CachedLyrics], *, synced: bool) -> bool:
@@ -121,7 +129,7 @@ def _lines_from_row(row: dict) -> tuple[List[LyricLine], bool]:
     synced_text = row.get("synced_lyrics") or ""
     if synced_text.strip():
         lines = lrclib.parse_synced(synced_text)
-        return lines, True
+        return lines, any(line.words for line in lines)
     plain = row.get("plain_lyrics") or ""
     return lrclib.parse_plain(plain), False
 
@@ -133,7 +141,8 @@ def _row_to_cached(row: dict) -> Optional[CachedLyrics]:
     lines, word_timing = _lines_from_row(row)
     if not lines:
         return None
-    synced = bool(row.get("has_word_timing")) if row.get("has_word_timing") is not None else word_timing
+    # L2 stores has_word_timing, not a synced column. Line stamps decide karaoke/follow-along.
+    synced = lines_have_timestamps(lines)
     return CachedLyrics(
         track_key=track_key,
         title=str(row.get("title") or ""),
@@ -147,10 +156,29 @@ def _row_to_cached(row: dict) -> Optional[CachedLyrics]:
     )
 
 
+def with_line_sync(cached: CachedLyrics) -> CachedLyrics:
+    """Recompute `synced` from line timestamps so stale cache flags cannot leak to the API."""
+    synced = lines_have_timestamps(cached.lines)
+    word_timing = bool(cached.has_word_timing) or any(line.words for line in cached.lines)
+    if cached.synced == synced and cached.has_word_timing == word_timing:
+        return cached
+    return CachedLyrics(
+        track_key=cached.track_key,
+        title=cached.title,
+        artist=cached.artist,
+        synced=synced,
+        lines=cached.lines,
+        source=cached.source,
+        has_word_timing=word_timing,
+        lrclib_id=cached.lrclib_id,
+        video_id=cached.video_id,
+    )
+
+
 async def get_lyrics_by_track_key(track_key: str) -> Optional[CachedLyrics]:
     if track_key in _MEMORY_LYRICS:
         _MEMORY_LYRICS.move_to_end(track_key)
-        return _MEMORY_LYRICS[track_key]
+        return with_line_sync(_MEMORY_LYRICS[track_key])
     config = supabase_settings()
     if not config:
         return None
@@ -179,7 +207,7 @@ async def get_lyrics_by_lrclib_id(lrclib_id: int) -> Optional[CachedLyrics]:
     lid = int(lrclib_id)
     tk = _MEMORY_BY_LRCLIB.get(lid)
     if tk and tk in _MEMORY_LYRICS:
-        return _MEMORY_LYRICS[tk]
+        return with_line_sync(_MEMORY_LYRICS[tk])
     config = supabase_settings()
     if not config:
         return None
@@ -209,7 +237,7 @@ async def get_lyrics_by_video_id(video_id: str) -> Optional[CachedLyrics]:
         return None
     tk = _MEMORY_BY_VIDEO.get(video_id)
     if tk and tk in _MEMORY_LYRICS:
-        return _MEMORY_LYRICS[tk]
+        return with_line_sync(_MEMORY_LYRICS[tk])
     config = supabase_settings()
     if not config:
         return None
@@ -251,7 +279,9 @@ async def save_lyrics(
     if not lines:
         return False
     existing = await get_lyrics_by_track_key(track_key)
-    if would_downgrade_synced(existing, synced=synced):
+    # Guard on the incoming lines, not a stale caller flag: plain text must not replace synced cache.
+    incoming_synced = lines_have_timestamps(lines)
+    if would_downgrade_synced(existing, synced=incoming_synced):
         logger.info(
             "lyrics_cache skip_downgrade track_key=%s existing_lrclib_id=%s new_lrclib_id=%s",
             track_key,
@@ -260,6 +290,8 @@ async def save_lyrics(
         )
         return False
     has_word_timing = any(line.words for line in lines)
+    # Persist the flag the lines actually support, so L1/memory never keep a stale synced=false.
+    synced = incoming_synced
     cached = CachedLyrics(
         track_key=track_key,
         title=title,

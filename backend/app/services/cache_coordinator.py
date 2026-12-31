@@ -74,16 +74,21 @@ async def read_lyrics_l1(track_key: str) -> Optional[cache_store.CachedLyrics]:
     lines = [LyricLine.model_validate(line) for line in raw.get("lines") or []]
     if not lines:
         return None
-    return cache_store.CachedLyrics(
-        track_key=track_key,
-        title=str(raw.get("title") or ""),
-        artist=str(raw.get("artist") or ""),
-        synced=bool(raw.get("synced")),
-        lines=lines,
-        source=str(raw.get("source") or "lrclib"),
-        lrclib_id=raw.get("lrclib_id"),
-        video_id=raw.get("video_id"),
+    cached = cache_store.with_line_sync(
+        cache_store.CachedLyrics(
+            track_key=track_key,
+            title=str(raw.get("title") or ""),
+            artist=str(raw.get("artist") or ""),
+            synced=bool(raw.get("synced")),
+            lines=lines,
+            source=str(raw.get("source") or "lrclib"),
+            lrclib_id=raw.get("lrclib_id"),
+            video_id=raw.get("video_id"),
+        )
     )
+    if bool(raw.get("synced")) != cached.synced:
+        await backfill_lyrics_l1(cached)
+    return cached
 
 
 async def lyrics_lookup(
@@ -138,6 +143,7 @@ async def store_lyrics_layers(
     plain_lyrics: str = "",
     duration: float | None = None,
 ) -> None:
+    synced = cache_store.lines_have_timestamps(lines)
     stored = await cache_store.save_lyrics(
         track_key=track_key,
         title=title,
